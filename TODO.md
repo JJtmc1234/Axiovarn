@@ -16,7 +16,7 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T014 | P2 | CLAIMED | L10 | Linux syscall compatibility plan with executable tests |
 | T015 | P2 | CLAIMED | L09 | Installer design: partitioning, multiboot safety, never erase without authorization |
 | T017 | P3 | CLAIMED | L14 | Review the new docs (ARCHITECTURE, TARGET, PHILOSOPHY) and propose corrections to Archie |
-| T020 | P1 | CLAIMED | L16 | Kernel random number generator and entropy source, needed for AT_RANDOM and stack protection (requested by L05-W13) |
+| T020 | P1 | REVIEW | L16 | Kernel random number generator and entropy source, needed for AT_RANDOM and stack protection (requested by L05-W13) |
 | T021 | P1 | CLAIMED | L07 | tty layer: struct tty, termios, winsize, line discipline, pty pair, console binding (needs T007) |
 | T022 | P1 | CLAIMED | L01 | PCI and PCIe enumeration, config space accessors, BAR assignment and uncached MMIO accessors (needs T005 mapper). Requested by L07 for virtio-blk |
 | T023 | P1 | CLAIMED | L11 | DMA allocator, zeroed physically contiguous memory with bus address, virt-to-phys, memory barriers, and a delay or wait primitive (needs T005) |
