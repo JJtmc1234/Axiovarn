@@ -37,3 +37,5 @@ Goals that need a config (`iso`, `run`, `debug`, `test`, `test-iso`, the kernel 
 It refuses to run on a dirty tree unless `ALLOW_DIRTY=1`, and when HEAD is not on origin/main unless `ALLOW_UNPUSHED=1`. It never runs `git fetch` or `git push`. `RELEASE_DIR` must not be inside `build/`, `.git` or `.worktrees`; a non-empty directory without the marker is refused.
 
 `make release-check` does two clean builds in `build/release-check` with the same `SOURCE_DATE_EPOCH` and compares the kernel and ISO sha256. Without a value, `SOURCE_DATE_EPOCH` is the HEAD commit time (`scripts/version.sh --epoch`), never the wall clock.
+
+Every `make release` leaves its work directory `build/release-work.<random>` (tens of MB), and every `make release-check` its `build/release-check/run.<random>`, in `build/` until `make clean`; `releases/` is never touched by clean.
