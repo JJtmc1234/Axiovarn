@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # kernel/fs/host.mk - HOST test-harness build fragment for the filesystem code (T009). NOT a kernel build fragment: it sets CC ?=, CFLAGS ?= with -Werror -pedantic, LDFLAGS. Include it only from host Makefiles/harnesses.
 # Include from a top-level Makefile or the tests/fs harness. Owner of the real contents: W01
 # (kernel/fs). All tools and flags are variables so the top-level build can override them.
