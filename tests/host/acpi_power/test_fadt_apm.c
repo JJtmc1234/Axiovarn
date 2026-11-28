@@ -42,7 +42,7 @@ int main(void)
 		CHECK_EQ(fi.reset_supported, 1);
 		CHECK_EQ(fi.reset_reg.space_id, APM_GAS_IO);
 		CHECK_EQ(fi.reset_reg.address, c.reset_addr);
-		CHECK_EQ(fi.reset_value, c.reset_value);
+		CHECK_EQ(fi.reset_value, c.reset_value);   /* builder default 0x0f = value observed on real QEMU 11.1.2 q35 (W09 serial log); pc (rev 1) has none, checked below */
 		CHECK_EQ(fi.dsdt_phys, c.x_dsdt);
 		free(t);
 	}
