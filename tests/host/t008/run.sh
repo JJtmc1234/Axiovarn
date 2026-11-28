@@ -46,7 +46,7 @@ rc=$?
 grep -a -E '^(==|AXV-TEST (BEGIN|FAIL|SKIP|END)|# )' "$AX_TMP/t008.log"
 npass=$(grep -a -c '^AXV-TEST PASS' "$AX_TMP/t008.log")
 if [ "$rc" -ne 0 ]; then
-  [ "$rc" = 124 ] && echo "t008: TIMEOUT (110 s)" || { echo "t008: make failed (rc=$rc), build/link output follows"; grep -a -v '^AXV-TEST PASS' "$AX_TMP/t008.log" | tail -40; }
+  [ "$rc" = 124 ] && echo "t008: TIMEOUT (110 s)" || { if grep -a -q '^AXV-TEST FAIL [a-z_]*\.build ' "$AX_TMP/t008.log"; then echo "t008: build or link failure (rc=$rc), output follows"; else echo "t008: a target failed (rc=$rc), output follows"; fi; grep -a -v '^AXV-TEST PASS' "$AX_TMP/t008.log" | tail -40; }
   echo "FAIL t008: rc=$rc, $npass PASS lines"; exit 1
 fi
 if [ -n "$skipped" ]; then echo "PASS t008: ran:$run ($npass PASS lines); NOT RUN (sources not in this tree, see SKIP lines above):$skipped"; exit 0; fi
