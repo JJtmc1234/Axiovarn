@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 14 Advanced layouts (design only)
 
 Owner: L09-W14. Status: DESIGN. Nothing here is implemented or tested yet.

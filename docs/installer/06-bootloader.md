@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 06 Bootloader and ESP design (T015, L09-W06)
 
 Scope: how the installer puts Limine on a target disk (UEFI and legacy BIOS) without damaging other operating systems' boot entries or ESP contents, and how this is tested with a fake NVRAM and fake disks. INV-nn ids are owned by W01 (docs/installer/00-overview.md on branch agent/L09-W01). My BL-nn are design-level refinements; mapping: BL-01,02,07 -> INV-29; BL-03,04 -> INV-30; BL-05 -> INV-30/INV-31; BL-06,08 -> INV-31; BL-01,03 also INV-50 (W12: other OS boot entries and ESP files stay bootable until the commit record is durable, so our NVRAM write and manifest come last) (plus the plan-hash invariants W01/W05 own). Where BL-nn is stricter than an INV, the INV still governs and BL-nn is the testable detail.

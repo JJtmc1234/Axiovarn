@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Licensing policy
 
 Decided by JJ (CEO) on 2026-11-28, question Q94, option B. See LICENSE for the short version and LICENSES/ for the texts.

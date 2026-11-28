@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 04 Installer authorization model
 
 Status: design + host-tested prototype (`tools/installer/authparse.py`, tests in

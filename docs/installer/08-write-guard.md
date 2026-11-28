@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 08 Write guard (T015, L09-W08)
 
 Status: design plus a host-tested C prototype. Nothing here was run in QEMU.

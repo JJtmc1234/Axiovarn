@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # DMA allocator, address translation, barriers, delay (T023)
 
 Headers: `kernel/include/ax/dma.h`, `barrier.h`, `delay.h` (frozen API, changes only via lead L11).

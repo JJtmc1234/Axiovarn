@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 02 Fake disks (T015, owner L09-W02)
 
 Fake disks are ordinary sparse files. No test, tool or installer prototype ever opens a real block device. Evidence level of everything here: host-tested.

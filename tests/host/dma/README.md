@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # tests/host/dma: host test infrastructure for T023 (DMA allocator)
 Owner: L11-W07. Evidence label for everything here: HOST-TESTED (no QEMU).
 

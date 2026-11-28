@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # T017 review of docs/ARCHITECTURE.md (L14-W13)
 
 Checked against main 7467771 (merged into agent/L14-W13 as 91260d9), 2026-11-28. Read only; ARCHITECTURE.md was not edited.

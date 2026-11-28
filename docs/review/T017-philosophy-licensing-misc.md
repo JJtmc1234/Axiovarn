@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # T017 review: PHILOSOPHY, LICENSING, THIRD-PARTY, SYSCALL-ABI, ORGANIZATION
 
 Reviewer: L14-W15. Checked against main 7467771 (re-merged and re-checked after L14's request: main had not moved, `git merge main` reported already up to date; all file:line pins below were re-verified at that commit). Reviewed docs were not modified.
