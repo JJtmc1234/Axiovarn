@@ -44,6 +44,7 @@
 #include <ax/mm.h>           /* W06 T005: ax_mm_early_init */
 #include <ax/mm_cpu.h>       /* W05 T005: ax_mm_cpu_probe/init (PAT, EFER.NXE, CR0.WP) */
 #include <ax/paging.h>       /* W06/W02: ax_paging_init */
+#include <ax/hhdm_nx.h>      /* T034 F1: ax_hhdm_enforce_nx */
 #include <ax/mm_nx_test.h>   /* W14: ax_mm_nx_selftest */
 #include <ax/memmap.h>       /* W11: ax_memmap_boot, struct ax_region */
 #include <ax/mmio.h>         /* W06 T005 */
@@ -129,6 +130,19 @@ static int arch_mm_init(void)
 	rc = ax_paging_init(hhdm);
 	if (rc != 0)
 		MM_FAIL("ax_paging_init", rc);
+	/* T034 F1: Limine maps the whole HHDM read/write/execute; data frames never need X through it.
+	 * MUST run on the BSP before any AP is started: there is no TLB shootdown, so other CPUs would
+	 * keep executable translations. UNTESTED: 1 GiB leaves and RAM above 256 MiB (QEMU only had
+	 * 2 MiB and 4 KiB leaves), and real hardware. */
+	{
+		uint64_t had_nx = 0;
+		int64_t n = ax_hhdm_enforce_nx(hhdm, &had_nx);
+		if (n < 0)
+			ax_log(AX_LOG_WARN, "arch: HHDM left executable (EFER.NXE is off)");
+		else
+			ax_log(AX_LOG_INFO, "arch: HHDM made non-executable (%lld leaves changed, %llu already NX)",
+			       (long long)n, (unsigned long long)had_nx);
+	}
 #if AX_ARCH_MM_SELFTEST
 	ax_mm_nx_selftest();
 #endif

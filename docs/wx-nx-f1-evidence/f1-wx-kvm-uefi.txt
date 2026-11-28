@@ -1,0 +1,82 @@
+Axiovarn kernel booted
+AXV-TEST BEGIN wxaudit
+wxaudit: handoff cr3=0x9fea000 cr0=0x80010011 cr4=0x20 efer=0xd00 | cpu: nx=1 smep=1 smap=1 | on: NXE=1 WP=1 SMEP=0 SMAP=0
+wxaudit: handoff hhdm                   leaves 4K=2498 2M=123 1G=0 bytes=0xffc2000 | RWX=0xffc2000 RW-NX=0x0 RX=0x0 RO-NX=0x0 | global=0x0 user=0x0
+wxaudit: handoff kimg.limine_requests   leaves 4K=1 2M=0 1G=0 bytes=0x1000 | RWX=0x0 RW-NX=0x1000 RX=0x0 RO-NX=0x0 | global=0x0 user=0x0
+wxaudit: handoff kimg.text              leaves 4K=48 2M=0 1G=0 bytes=0x30000 | RWX=0x0 RW-NX=0x0 RX=0x30000 RO-NX=0x0 | global=0x0 user=0x0
+wxaudit: handoff kimg.rodata+ax_fixup   leaves 4K=9 2M=0 1G=0 bytes=0x9000 | RWX=0x0 RW-NX=0x0 RX=0x0 RO-NX=0x9000 | global=0x0 user=0x0
+wxaudit: handoff kimg.data+bss          leaves 4K=257 2M=0 1G=0 bytes=0x101000 | RWX=0x0 RW-NX=0x101000 RX=0x0 RO-NX=0x0 | global=0x0 user=0x0
+wxaudit: handoff RWX range 0xffff800000000000..0xffff8000000a0000 (0xa0000 bytes)
+wxaudit: handoff RWX range 0xffff800000100000..0xffff800000812000 (0x712000 bytes)
+wxaudit: handoff RWX range 0xffff800000813000..0xffff80000ee18000 (0xe605000 bytes)
+wxaudit: handoff RWX range 0xffff80000eed9000..0xffff80000fbda000 (0xd01000 bytes)
+wxaudit: handoff RWX range 0xffff80000fe5a000..0xffff80000fef4000 (0x9a000 bytes)
+wxaudit: handoff RWX range 0xffff80000ff78000..0xffff800010000000 (0x88000 bytes)
+wxaudit: handoff RWX leaves total=2621, listed ranges=6 (cap 6)
+AXV-TEST PASS wxaudit.handoff.cpu_nxe_on
+AXV-TEST PASS wxaudit.handoff.cpu_wp_on
+AXV-TEST FAIL wxaudit.handoff.cpu_smep_on CPU supports SMEP but CR4.SMEP is clear
+AXV-TEST FAIL wxaudit.handoff.cpu_smap_on CPU supports SMAP but CR4.SMAP is clear
+AXV-TEST PASS wxaudit.handoff.kimg_limine_rw_nx
+AXV-TEST PASS wxaudit.handoff.kimg_text_rx
+AXV-TEST PASS wxaudit.handoff.kimg_rodata_ro_nx
+AXV-TEST PASS wxaudit.handoff.kimg_data_rw_nx
+AXV-TEST PASS wxaudit.handoff.kimg_no_huge_pages
+AXV-TEST FAIL wxaudit.handoff.no_rwx_upper_half RWX mapping in the kernel half
+AXV-TEST PASS wxaudit.handoff.no_rwx_lower_half
+AXV-TEST FAIL wxaudit.handoff.hhdm_nx executable HHDM mapping
+AXV-TEST PASS wxaudit.handoff.no_user_in_kernel_half
+AXV-TEST PASS wxaudit.handoff.no_user_wx_anywhere
+mm: cpu init rc=0 pat=1 nx=1
+mm: early init ok, hhdm=0xffff800000000000 usable_regions=9 max_phys=0x10000000000 usable_top=0xe364000
+arch: HHDM made non-executable (2621 leaves changed, 0 already NX)
+arch: GDT/IDT/exceptions/FPU live, mm up; PIC/LAPIC/IOAPIC/IRQ/timer/HPET disabled (AX_ARCH_ENABLE_INTERRUPTS=0)
+wxaudit: postmm cr3=0x9fea000 cr0=0x80010033 cr4=0x6a0 efer=0xd00 | cpu: nx=1 smep=1 smap=1 | on: NXE=1 WP=1 SMEP=0 SMAP=0
+wxaudit: postmm hhdm                   leaves 4K=2434 2M=123 1G=0 bytes=0xff82000 | RWX=0x0 RW-NX=0xff82000 RX=0x0 RO-NX=0x0 | global=0x0 user=0x0
+wxaudit: postmm early-pool(hhdm)       leaves 4K=64 2M=0 1G=0 bytes=0x40000 | RWX=0x0 RW-NX=0x40000 RX=0x0 RO-NX=0x0 | global=0x0 user=0x0
+wxaudit: postmm kimg.limine_requests   leaves 4K=1 2M=0 1G=0 bytes=0x1000 | RWX=0x0 RW-NX=0x1000 RX=0x0 RO-NX=0x0 | global=0x0 user=0x0
+wxaudit: postmm kimg.text              leaves 4K=48 2M=0 1G=0 bytes=0x30000 | RWX=0x0 RW-NX=0x0 RX=0x30000 RO-NX=0x0 | global=0x0 user=0x0
+wxaudit: postmm kimg.rodata+ax_fixup   leaves 4K=9 2M=0 1G=0 bytes=0x9000 | RWX=0x0 RW-NX=0x0 RX=0x0 RO-NX=0x9000 | global=0x0 user=0x0
+wxaudit: postmm kimg.data+bss          leaves 4K=257 2M=0 1G=0 bytes=0x101000 | RWX=0x0 RW-NX=0x101000 RX=0x0 RO-NX=0x0 | global=0x0 user=0x0
+AXV-TEST PASS wxaudit.postmm.cpu_nxe_on
+AXV-TEST PASS wxaudit.postmm.cpu_wp_on
+AXV-TEST FAIL wxaudit.postmm.cpu_smep_on CPU supports SMEP but CR4.SMEP is clear
+AXV-TEST FAIL wxaudit.postmm.cpu_smap_on CPU supports SMAP but CR4.SMAP is clear
+AXV-TEST PASS wxaudit.postmm.kimg_limine_rw_nx
+AXV-TEST PASS wxaudit.postmm.kimg_text_rx
+AXV-TEST PASS wxaudit.postmm.kimg_rodata_ro_nx
+AXV-TEST PASS wxaudit.postmm.kimg_data_rw_nx
+AXV-TEST PASS wxaudit.postmm.kimg_no_huge_pages
+AXV-TEST PASS wxaudit.postmm.no_rwx_upper_half
+AXV-TEST PASS wxaudit.postmm.no_rwx_lower_half
+AXV-TEST PASS wxaudit.postmm.hhdm_nx
+AXV-TEST PASS wxaudit.postmm.no_user_in_kernel_half
+AXV-TEST PASS wxaudit.postmm.no_user_wx_anywhere
+wxaudit: control nx_exec_stack exec at 0xffffffff8004df80: faulted=1 err=0x11 cr2=0xffffffff8004df80
+AXV-TEST PASS wxaudit.postmm.nx_exec_stack
+wxaudit: control nx_exec_bss exec at 0xffffffff800d8330: faulted=1 err=0x11 cr2=0xffffffff800d8330
+AXV-TEST PASS wxaudit.postmm.nx_exec_bss
+wxaudit: control nx_exec_data exec at 0xffffffff8003a0a0: faulted=1 err=0x11 cr2=0xffffffff8003a0a0
+AXV-TEST PASS wxaudit.postmm.nx_exec_data
+wxaudit: control nx_exec_heap exec at 0xffff800009fb2020: faulted=1 err=0x11 cr2=0xffff800009fb2020
+AXV-TEST PASS wxaudit.postmm.nx_exec_heap
+wxaudit: control nx_exec_hhdm_page exec at 0xffff800009fb3000: faulted=1 err=0x11 cr2=0xffff800009fb3000
+AXV-TEST PASS wxaudit.postmm.nx_exec_hhdm_page
+AXV-TEST PASS wxaudit.postmm.kstack_guard_unmapped
+AXV-TEST PASS wxaudit.postmm.kstack_is_nx
+wxaudit: control nx_exec_kstack exec at 0xffffc90000001000: faulted=1 err=0x11 cr2=0xffffc90000001000
+AXV-TEST PASS wxaudit.postmm.nx_exec_kstack
+wxaudit: control text_alias write via HHDM 0xffff80000a070010 (phys 0xa070010): faulted=0
+AXV-TEST FAIL wxaudit.postmm.text_alias_not_writable kernel .text is writable through its HHDM alias
+wxaudit: control wp_write_text write at 0xffffffff80001010: faulted=1 err=0x3 cr2=0xffffffff80001010
+AXV-TEST PASS wxaudit.postmm.wp_write_text
+wxaudit: control wp_write_rodata write at 0xffffffff80031010: faulted=1 err=0x3 cr2=0xffffffff80031010
+AXV-TEST PASS wxaudit.postmm.wp_write_rodata
+AXV-TEST PASS wxaudit.postmm.map_refuses_wx_kernel
+AXV-TEST PASS wxaudit.postmm.map_kernel_rw_is_nx
+AXV-TEST PASS wxaudit.postmm.protect_refuses_wx_kernel
+AXV-TEST PASS wxaudit.postmm.map_refuses_wx_user
+AXV-TEST PASS wxaudit.postmm.map_user_rw_is_nx
+AXV-TEST PASS wxaudit.postmm.protect_refuses_wx_user
+AXV-TEST PASS wxaudit.postmm.map_refuses_user_in_kernel_half
+AXV-TEST END wxaudit pass=39 fail=7 skip=0
