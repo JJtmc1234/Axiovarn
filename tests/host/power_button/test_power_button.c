@@ -16,7 +16,16 @@ size_t ax_boot_memmap_dropped(void) { return 0; }
 void printk(const char *f, ...) { (void)f; }
 
 #include <sys/prctl.h>
-__attribute__((constructor)) static void nodump(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
+#include <signal.h>
+#include <unistd.h>
+static void ax_crash_exit(int sig) { (void)sig; _exit(99); }   /* a crash exits, it never dumps */
+__attribute__((constructor)) static void ax_nodump(void)
+{
+	prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+	int sigs[] = { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL };
+	for (unsigned i = 0; i < sizeof sigs / sizeof sigs[0]; i++)
+		signal(sigs[i], ax_crash_exit);
+}
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
