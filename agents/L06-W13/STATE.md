@@ -64,3 +64,22 @@ BIOS (qemu-system-x86_64 -cdrom build/axiovarn.iso -boot d, no pflash):
   Axiovarn fb: 1280x800 bpp=32
 RSDP: BIOS matches Limine exactly. UEFI: ours equals Limine's XSDP line (0xfe6b014), not the RSDP line (0xfe6b000); Limine reports the XSDP when present.
 Caveat: usable MiB is unrounded sum of USABLE entries; one run each, not repeated. run-qemu.sh is UEFI-only, BIOS run used qemu directly.
+
+## Standing rules (from L06, Archie)
+- Scratch/logs/images under ~/.cache/axiovarn/L06-W13/ (<5 GB), delete after each run, never /tmp.
+- Every QEMU run: explicit `-display none` (or run-qemu.sh --headless), serial to a file. No GUI programs. My earlier runs already used headless/-display none.
+- Pending: L04 timer + LAPIC AXV-TEST suites on agent/L06-W06-arch, waiting on W06 for commit/config/markers.
+
+## L04 arch suites run (agent/L06-W06-arch @ 0d3ea06, detached worktree in ~/.cache/axiovarn/L06-W13/arch)
+Local, uncommitted edit only: extern ax_arch_selftest + call after arch_init() in kernel/core/main.c. Headless, serial to file, one run each.
+KVM (-accel kvm -cpu host, UEFI): exceptions 3/0/0, lapic 8/0/0, spurious 2/0/0, timer 3/0/0 (ticks_advance, time_ns_monotonic, tick_rate_plausible PASS), ioapic pass=2 fail=2: FAIL route, FAIL irq_delivered_via_ioapic. lapic_ticks=103 hz=100, mode_x2apic PASS.
+TCG (-cpu max, UEFI): identical counts/results; ticks 99.
+ioapic failures: expected, not an arch result: trial stub ax_mmio_map returns NULL (kernel/core/trial_mmio_stub.c), so ioapic base is NULL. I did not debug further.
+Not run: BIOS boot of this config; repeat runs; x2APIC-off (xAPIC) path.
+
+## boot suite (AX_BOOT_TEST), commit 8a47a76
+- bootcheck.c emits AXV-TEST BEGIN/PASS|FAIL|SKIP/END for suite `boot` (firmware_known, hhdm_nonzero, rsdp_found|SKIP, memmap_nonempty, memmap_not_truncated, usable_memory_nonzero, fb_present|SKIP) from real values; bootcheck_finish() calls ax_debug_exit(PASS|FAIL) only with -DAX_BOOT_TEST=1.
+- Verified (headless, CFLAGS=-DAX_BOOT_TEST=1, local uncommitted main.c call): UEFI exit 33 pass=7 fail=0 skip=0 (before and after adding reasons); BIOS exit 33 same 7 passes (run before the reason-text edit); deliberate failure (hhdm check inverted, scratch, reverted) gave UEFI exit 35, `FAIL boot.hhdm_nonzero`, END pass=6 fail=1.
+- NOT verified: default build (no AX_BOOT_TEST) idling at runtime, only that it compiles without warnings (same BUILD dir, objects may have been stale); BIOS after the final edit; BIOS fail case.
+- Did not use L08-W12's axv_test.h: it writes COM1 directly (second serial path beside printk) and isn't on my branch; my output format already matches. Revisit if L06 wants it.
+- main.c is W06's: needs `bootcheck_finish();` at end of kmain (before the idle loop). Not committed by me.
