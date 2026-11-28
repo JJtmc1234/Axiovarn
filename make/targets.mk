@@ -69,7 +69,7 @@ define ax_delegate
 	exit "$$rc"
 endef
 
-.PHONY: iso run debug test modules clean distclean
+.PHONY: iso run debug test modules clean distclean test-iso
 
 # $(KERNEL) is built by L06's kernel/Makefile.inc (via the top Makefile). If no rule exists
 # yet, make stops with "No rule to make target": a clear failure, never a fake kernel.
@@ -89,6 +89,22 @@ run: iso
 debug: iso
 	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_abs,$(ISO)) --debug --headless,33)
 
+# test-iso: sub-make builds the boot-test kernel+ISO in TEST_BUILD (own objects, same .config) and runs
+# nothing. BOOT_TIMEOUT defaults to 0 for THIS build only (env or command line still wins); axv-test later
+# sees the user's BOOT_TIMEOUT, not this default. A failed sub-make fails the target (make exits 2; the real
+# status is on the "exited with status N" line). The axv-test fail-fast check is a prerequisite of test-iso
+# only when `test` is a goal, so a plain `make test-iso` does not need axv-test.
+.PHONY: ax-axv-test-ready
+ax-axv-test-ready:
+	$(call ax_check_script,test,$(AXV_TEST),$(AXV_OWNER))
+
+test-iso: $(if $(filter test,$(MAKECMDGOALS)),ax-axv-test-ready)
+	@BOOT_TIMEOUT="$${BOOT_TIMEOUT-0}" $(MAKE) BUILD=$(call ax_sq,$(TEST_BUILD)) KERNEL=$(call ax_sq,$(TEST_BUILD)/kernel.elf) \
+		ISO=$(call ax_sq,$(TEST_BUILD)/axiovarn.iso) CFLAGS=$(call ax_sq,$(CFLAGS) $(TEST_CFLAGS)) iso; rc=$$?; \
+	if [ "$$rc" -ne 0 ]; then \
+		printf 'make test-iso: building the boot-test ISO in %s failed (sub-make exited with status %s)\n' $(call ax_sq,$(TEST_BUILD)) "$$rc" >&2; exit 1; \
+	fi
+
 # Fallback while L08's harness is not merged: when $(AXV_TEST) does not exist, `make test` builds the normal
 # ISO and runs L06's smoke test (banner check only; exit 0 pass, 1 fail, 2 timeout). If $(AXV_TEST) exists
 # (even if not executable) the full flow below is used, so a broken harness is reported, never silently skipped.
@@ -102,15 +118,8 @@ test: iso
 	@echo "make test: axv-test not available, using smoke.sh (banner check only)"
 	$(call ax_delegate,test,$(SMOKE_SH),$(SMOKE_OWNER),-i $(call ax_abs,$(ISO)) -t $(call ax_sq,$(SMOKE_TIMEOUT)) -l $(call ax_abs,$(BUILD)/test-run/smoke.log),,smoke)
 else
-# Sub-make builds the boot-test kernel+ISO in TEST_BUILD (own objects, same .config); a failure there is a
-# failure of `make test` (make exits 2; the real status is on the "exited with status N" line).
-test:
-	$(call ax_check_script,test,$(AXV_TEST),$(AXV_OWNER))
-	@$(MAKE) BUILD=$(call ax_sq,$(TEST_BUILD)) KERNEL=$(call ax_sq,$(TEST_BUILD)/kernel.elf) \
-		ISO=$(call ax_sq,$(TEST_BUILD)/axiovarn.iso) CFLAGS=$(call ax_sq,$(CFLAGS) $(TEST_CFLAGS)) iso; rc=$$?; \
-	if [ "$$rc" -ne 0 ]; then \
-		printf 'make test: building the boot-test ISO in %s failed (sub-make exited with status %s)\n' $(call ax_sq,$(TEST_BUILD)) "$$rc" >&2; exit 1; \
-	fi
+# `make test` (axv-test present) = fail-fast check of axv-test, then test-iso, then axv-test.
+test: ax-axv-test-ready test-iso
 	$(call ax_delegate,test,$(AXV_TEST),$(AXV_OWNER),)
 endif
 

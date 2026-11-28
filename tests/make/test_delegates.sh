@@ -36,7 +36,7 @@ assert_contains "test ISO follows BUILD override (out/test)" "$line" "AXV_ISO=$S
 [ -f "$SB/out/test/kernel.elf" ] && pass "test kernel built under BUILD=out (out/test)" || fail "BUILD=out: out/test/kernel.elf missing"
 rm -rf "$SB/build"; : > "$LOG"; mk test
 [ ! -e "$SB/build/kernel.elf" ] && [ -f "$SB/build/test/kernel.elf" ] && pass "make test builds only the test kernel, not the normal one" || fail "make test mixed test and normal kernels in build/"
-: > "$LOG"; mk iso ISO=custom.iso; assert_contains "ISO override reaches mkiso env" "$(cat "$LOG")" "ISO=$SBR/custom.iso "
+: > "$LOG"; mk iso ISO=custom.iso; assert_contains "ISO override reaches mkiso env" "$(cat "$LOG")" " ISO=$SBR/custom.iso "
 # --headless cannot be switched off from the command line or the environment
 for opt in HEADLESS=0 HEADLESS= GUI=1 DISPLAY=:0; do
   : > "$LOG"; mk run $opt; l=$(grep '^run-qemu ' "$LOG")
