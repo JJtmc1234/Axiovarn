@@ -74,8 +74,16 @@ static struct ax_xhci X; static struct ax_xhci_hw HW, HW_ORIG;
  * been forwarded to the fake (the command/transfer then completes normally), set Host System Error. */
 static uint64_t dcbaa1_at_db0;   /* DCBAA[1] at the last doorbell-0 write */
 static int trig_db0_n, trig_slot_n, seen_db0, seen_slot;
+static int stuck_db0_n, late_db0_n;   /* arm FX_F_CMD_STUCK / post a late command completion BEFORE the Nth doorbell-0 write */
 static void hw_write(void *ctx, uint32_t off, uint8_t w, uint64_t val)
 {
+	if (X.db_off && off == X.db_off) {
+		if (stuck_db0_n && seen_db0 + 1 == stuck_db0_n) fx_fault(FX_CUR, FX_F_CMD_STUCK, 0, 1);
+		if (late_db0_n && seen_db0 + 1 == late_db0_n) {
+			uint32_t ev[4] = { 0xdead0000u, 0, (FX_CC_CMD_ABORTED << 24), (FX_TRB_EV_CMD_COMPLETION << 10) };
+			(void)fx_inject_event_valid(FX_CUR, ev);   /* a late completion for a TRB that is no longer pending */
+		}
+	}
 	HW_ORIG.write(ctx, off, w, val);
 	if (X.db_off && off == X.db_off && X.dcbaa) dcbaa1_at_db0 = X.dcbaa[1];
 	if (X.db_off && off == X.db_off) { seen_db0++; if (trig_db0_n && seen_db0 == trig_db0_n) fx_fault(FX_CUR, FX_F_HSE, 0, 0); }
@@ -91,7 +99,7 @@ static void world(const struct fx_cfg *cfg)
 {
 	FX_CUR = NULL; used = 0; live = 0; bad_free = 0; nblk = 0; memset(blks, 0, sizeof blks); n_warn = n_info = 0; n_dead_lines = 0; up = 0;
 	FX_CUR = fx_new(cfg); fx_set_phys_map(FX_CUR, fx_phys_identity, NULL);
-	HW_ORIG = fx_hw(FX_CUR); HW = HW_ORIG; HW.write = hw_write; trig_db0_n = trig_slot_n = seen_db0 = seen_slot = dead_cmds = 0;
+	HW_ORIG = fx_hw(FX_CUR); HW = HW_ORIG; HW.write = hw_write; trig_db0_n = trig_slot_n = seen_db0 = seen_slot = dead_cmds = stuck_db0_n = late_db0_n = 0;
 	memset(&X, 0, sizeof X); X.hw = &HW; X.mmio_len = 0x10000;
 }
 /* bring the controller up with whatever is attached; returns xhci_bringup's result */
@@ -357,19 +365,54 @@ static void t_mps_update(void)
 	CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); clean(); done(); CHECK_EQ(live, 0);
 }
 
-static void t_wedged(void)
+static void t_abort(void)
 {
-	uint8_t desc[18];
-	printf("MOCK TEST lost command completion wedges the command ring: scan stops, no 5 s wait per port (fake xHCI model, not hardware)\n");
+	uint8_t desc[18]; struct ax_usb_devinfo d; int k;
+	/* A command that is never executed (FX_F_CMD_STUCK) is aborted with CRCR.CA; that one port fails, the others enumerate.
+	 * db0 numbering with two commands per good device: port 1 Enable=#1 Address=#2, port 2 Enable=#3 Address=#4, port 3 Enable=#5. */
+	static const struct { int stuck; int late; const char *name; int bad_port; int slot_on_fake; } c[] = {
+		{ 1, 0, "stuck Enable Slot on the first port", 1, 0 },
+		{ 3, 0, "stuck Enable Slot on the second port", 2, 0 },
+		{ 5, 0, "stuck Enable Slot on the last port", 3, 0 },
+		{ 2, 0, "stuck Address Device on the first port (slot known, released)", 1, 0 },
+		{ 1, 2, "late completion for the aborted command arrives after the abort", 1, 0 },
+	};
+	for (k = 0; k < 5; k++) {
+		int p;
+		printf("MOCK TEST command abort: %s (fake xHCI model, not hardware)\n", c[k].name);
+		fx_cfg_default(&CFG); CFG.max_ports = 4; world(&CFG); desc_for(64, 0, 5, 6, desc);
+		for (p = 1; p <= 3; p++) fx_port_attach(FX_CUR, p, FX_SPEED_HIGH, desc);
+		CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+		stuck_db0_n = c[k].stuck; late_db0_n = c[k].late; seen_db0 = 0;
+		{
+			uint64_t t0 = fx_now_us(FX_CUR);
+			er = xhci_enumerate_ports(&X);
+			CHECK_EQ(er, 1);                                                /* exactly the one stuck port failed, scan went on */
+			CHECK(fx_now_us(FX_CUR) - t0 < 3u * 1000u * 1000u);              /* one command timeout plus a fast abort */
+		}
+		CHECK_EQ(fx_get_stats(FX_CUR)->cmd_aborts, 1);
+		for (p = 1; p <= 3; p++) {
+			if (p == c[k].bad_port) NOINFO(p - 1);
+			else { CHECK_EQ(ax_xhci_dev_info(p - 1, &d), 0); CHECK_EQ(d.vendor, 5); CHECK_EQ(d.port, p); }
+		}
+		CHECK_EQ(n_dead_lines, 0);
+		clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
+	}
+}
+
+static void t_abort_fails(void)
+{
+	uint8_t desc[18]; int p;
+	printf("MOCK TEST command abort fails (completion lost, command executed): scan stops, controller-level failure (fake xHCI model, not hardware)\n");
 	fx_cfg_default(&CFG); CFG.max_ports = 4; world(&CFG); desc_for(64, 0, 5, 6, desc);
-	fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc); fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc); fx_port_attach(FX_CUR, 3, FX_SPEED_HIGH, desc);
+	for (p = 1; p <= 3; p++) fx_port_attach(FX_CUR, p, FX_SPEED_HIGH, desc);
 	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
 	fx_fault(FX_CUR, FX_F_NO_CMD_EVENT, 0, 1);
 	{
 		uint64_t t0 = fx_now_us(FX_CUR);
 		er = xhci_enumerate_ports(&X);
-		CHECK_EQ(er, -1);                                                  /* controller-wide: ring wedged */
-		CHECK(fx_now_us(FX_CUR) - t0 < 3u * 1000u * 1000u);                 /* one timeout, not one per attached port */
+		CHECK_EQ(er, -1);                                                  /* controller-wide: ring stays wedged */
+		CHECK(fx_now_us(FX_CUR) - t0 < 8u * 1000u * 1000u);                 /* one command timeout plus one bounded abort, not one per port */
 	}
 	CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, 1);                          /* only the Enable Slot that lost its event */
 	CHECK(!(fx_peek_portsc(FX_CUR, 2) & FX_PORTSC_PED)); CHECK(!(fx_peek_portsc(FX_CUR, 3) & FX_PORTSC_PED));   /* later ports left alone */
@@ -471,6 +514,6 @@ int main(void)
 	arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	CHECK(arena != MAP_FAILED);
 	t_no_device(); t_good(0); t_good(1); t_reset(); t_reset_timing_and_speed(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults(); t_hse();
-	t_mps_update(); t_dma32_and_late_ccs(); t_dcbaa_order(); t_count(); t_wedged(); t_multi();
+	t_mps_update(); t_dma32_and_late_ccs(); t_dcbaa_order(); t_count(); t_abort(); t_abort_fails(); t_multi();
 	return FBT_END();
 }
