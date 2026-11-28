@@ -88,6 +88,8 @@ typedef struct ax_syscall_entry {
  *  - The return value is written to the user's rax by the stub.
  */
 ax_sysret_t ax_syscall_dispatch(ax_syscall_frame_t *f);
+/* The dispatcher's last step on every handler result (TEMPORARY restart-code mapping, see dispatch.c). Exposed for the host test. */
+ax_sysret_t ax_syscall_final_guard(uint64_t nr, ax_sysret_t r);
 
 /* Register a handler. Returns 0 or -AX_EINVAL (nr not in either range) / -AX_EEXIST
  * (slot already taken). Intended for early init only; the table is read-only

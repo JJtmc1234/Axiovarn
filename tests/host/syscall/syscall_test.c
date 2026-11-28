@@ -113,6 +113,22 @@ static int64_t b_ioctl(int64_t fd, uint64_t cmd, void *kbuf)
 }
 static ax_sysret_t dummy(const ax_syscall_frame_t *f) { (void)f; return 0; }
 
+/* ---- final result guard (c1): fakes that return a configurable code ---- */
+static int64_t g_ret;
+static int64_t gf_wait4(int64_t pid, int *st, uint64_t o) { (void)pid; (void)st; (void)o; return g_ret; }
+static int64_t gf_ioctl(int64_t fd, uint64_t cmd, void *kb) { (void)fd; (void)cmd; (void)kb; return g_ret; }
+static int64_t gf_fdread(int64_t fd, void *k, size_t n) { (void)fd; (void)k; (void)n; return g_ret; }
+static long gf_rng(void *b, size_t n, unsigned fl) { (void)b; (void)n; (void)fl; return (long)g_ret; }
+/* LABELLED COPY of W11's final guard as described by W11 (kernel/proc, agent/L05-W11-sig1; described, not diffed against the
+ * code: proc.h is not in main): restart codes -512,-513,-514,-516 -> -EINTR; every other value in [-4095,-512] (incl. -515) -> -EINVAL;
+ * everything else unchanged. To be diffed against the real function when proc lands. */
+static int64_t w11_final_guard(int64_t r)
+{
+    if (r == -512 || r == -513 || r == -514 || r == -516) return -AX_EINTR;
+    if (r >= -4095 && r <= -512) return -AX_EINVAL;
+    return r;
+}
+
 static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
 {
     ax_syscall_frame_t f; memset(&f, 0, sizeof f);
@@ -586,6 +602,48 @@ int main(void)
       #undef NZ
       (void)typecheck;
       rng_init();   /* leave the RNG unseeded for anything after */
+      ax_syscall_init(&ops);
+    }
+    /* ---- c1: final result guard (restart codes never reach ring 3) ---- */
+    {
+      /* border rows: an off-by-one in the range fails the named row */
+      static const struct { int64_t in, out; const char *n; } B[] = {
+        { -4096, -4096, "m4096_below_range_unchanged" }, { -4095, -AX_EINVAL, "m4095_range_start_einval" },
+        { -516, -AX_EINTR, "m516_restartblock_eintr" }, { -515, -AX_EINVAL, "m515_enoiocmd_einval" },
+        { -514, -AX_EINTR, "m514_restartnohand_eintr" }, { -513, -AX_EINTR, "m513_restartnointr_eintr" },
+        { -512, -AX_EINTR, "m512_restartsys_eintr" }, { -511, -511, "m511_gap_unchanged" },
+        { -134, -134, "m134_gap_unchanged" }, { -133, -133, "m133_errno_unchanged" }, { 0, 0, "zero_unchanged" }, { 1, 1, "one_unchanged" } };
+      for (unsigned i = 0; i < sizeof B / sizeof B[0]; i++) {
+        char nm[64]; snprintf(nm, sizeof nm, "guard_border_%s", B[i].n);
+        check(nm, ax_syscall_final_guard(AX_SYS_getpid, B[i].in) == B[i].out);
+      }
+      /* whole range vs the labelled copy of W11's mapping: equal except ioctl -515 and the -511..-134 gap rule (both mapped by neither) */
+      int diffs = 0, ioctl_diff = 0;
+      for (int64_t r = -4200; r <= 5; r++) {
+        if (ax_syscall_final_guard(AX_SYS_read, r) != w11_final_guard(r)) { diffs++; printf("# guard differs from W11 copy at %lld\n", (long long)r); }
+        int64_t g = ax_syscall_final_guard(AX_SYS_ioctl, r);
+        if (g != w11_final_guard(r)) { if (r == -515 && g == -AX_ENOTTY) ioctl_diff++; else { diffs++; printf("# ioctl guard differs at %lld\n", (long long)r); } }
+      }
+      check("guard_equals_w11_copy_everywhere_except_ioctl_515", diffs == 0 && ioctl_diff == 1);
+      check("guard_ioctl_515_is_enotty_others_einval", ax_syscall_final_guard(AX_SYS_ioctl, -515) == -AX_ENOTTY && ax_syscall_final_guard(AX_SYS_read, -515) == -AX_EINVAL && ax_syscall_final_guard(AX_SYS_wait4, -515) == -AX_EINVAL);
+      /* through real handlers: the guard sits on the dispatcher return path, so every handler is covered */
+      ax_syscall_ops_t og = ops; og.wait4 = gf_wait4; og.ioctl = gf_ioctl; og.fd_read = gf_fdread; og.fds_bound = 1; og.random_fill = gf_rng;
+      ax_syscall_init(&og);
+      static const int64_t codes[] = { -512, -513, -514, -515, -516, -600, -1000 };
+      static const int64_t want[]  = { -AX_EINTR, -AX_EINTR, -AX_EINTR, -AX_EINVAL, -AX_EINTR, -AX_EINVAL, -AX_EINVAL };
+      int ok_w = 1, ok_i = 1, ok_r = 1, ok_g = 1;
+      for (unsigned i = 0; i < sizeof codes / sizeof codes[0]; i++) {
+        g_ret = codes[i];
+        if (call(AX_SYS_wait4, (uint64_t)-1, UBASE + 3000, 0) != want[i]) { ok_w = 0; printf("# wait4 %lld -> wrong\n", (long long)codes[i]); }
+        if (call(AX_SYS_read, 5, UBASE + 3100, 8) != want[i]) { ok_r = 0; printf("# read %lld -> wrong\n", (long long)codes[i]); }
+        if (call(AX_SYS_getrandom, UBASE + 3200, 8, 0) != want[i]) { ok_g = 0; printf("# getrandom %lld -> wrong\n", (long long)codes[i]); }
+        int64_t wi = codes[i] == -515 ? -AX_ENOTTY : want[i];
+        if (call(AX_SYS_ioctl, 1, AX_TCGETS, UBASE + 3300) != wi) { ok_i = 0; printf("# ioctl %lld -> wrong\n", (long long)codes[i]); }
+      }
+      check("guard_wait4_all_codes", ok_w); check("guard_read_all_codes", ok_r); check("guard_getrandom_all_codes", ok_g);
+      check("guard_ioctl_all_codes_515_enotty", ok_i);
+      g_ret = -AX_EINTR; check("guard_real_errno_eintr_unchanged", call(AX_SYS_wait4, (uint64_t)-1, UBASE + 3000, 0) == -AX_EINTR);
+      g_ret = 7; check("guard_success_value_unchanged", call(AX_SYS_wait4, (uint64_t)-1, UBASE + 3000, 0) == 7);
       ax_syscall_init(&ops);
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);

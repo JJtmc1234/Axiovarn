@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Syscall dispatcher: tables, registration, ENOSYS default. See docs/SYSCALL-KERNEL.md. */
 #include <ax/syscall_dispatch.h>
+#include <ax/errno_internal.h>
+
+#ifndef AX_ENOIOCTLCMD
+#define AX_ENOIOCTLCMD 515   /* kernel-internal, never user visible (Linux numbering) */
+#endif
 
 static ax_syscall_entry_t linux_tab[AX_SYSCALL_LINUX_TABLE_SIZE];
 static ax_syscall_entry_t native_tab[AX_SYSCALL_NATIVE_TABLE_SIZE];
@@ -40,12 +45,31 @@ const ax_syscall_entry_t *ax_syscall_lookup(uint64_t nr)
     return (e && e->fn) ? e : NULL;
 }
 
+/* Final result guard (TEMPORARY, see docs/SYSCALL-KERNEL.md section 27): no kernel-internal code may reach ring 3.
+ *   -512 ERESTARTSYS, -513 ERESTARTNOINTR, -514 ERESTARTNOHAND, -516 ERESTART_RESTARTBLOCK -> -EINTR
+ *   -515 ENOIOCTLCMD -> -ENOTTY for ioctl (Linux), -EINVAL for everything else
+ *   every OTHER value in [-4095, -512] (not an errno: Linux errnos stop at 133) -> -EINVAL, as proc's final_guard does
+ *   values in [-511, -134] and everything >= 0 or < -4095 pass through unchanged (a decision, not a Linux fact).
+ * TODO(T025 + W12 ax_user_regs): when the signal delivery hook exists the restart codes must be turned into a restart through
+ * the user-return path (rewind rip to the syscall instruction) instead of -EINTR; remove this mapping then. */
+ax_sysret_t ax_syscall_final_guard(uint64_t nr, ax_sysret_t r)
+{
+    if (r > -(int64_t)AX_MAX_ERRNO - 1 && r <= -512) {
+        if (AX_IS_ERESTART(r))
+            return AX_ERR(AX_EINTR);
+        if (r == -(int64_t)AX_ENOIOCTLCMD && nr == AX_SYS_ioctl)
+            return AX_ERR(AX_ENOTTY);
+        return AX_ERR(AX_EINVAL);
+    }
+    return r;
+}
+
 ax_sysret_t ax_syscall_dispatch(ax_syscall_frame_t *f)
 {
     uint8_t *seen = NULL;
     ax_syscall_entry_t *e = slot(f->nr, &seen);
     if (e && e->fn)
-        return e->fn(f);
+        return ax_syscall_final_guard(f->nr, e->fn(f));
     if (seen && !*seen) {
         *seen = 1;
         if (ax_ops && ax_ops->unknown_syscall)
