@@ -1,4 +1,6 @@
 # L05-W09 HANDOFF
 
-Design: tick hook calls ax_sched_yield() from the ISR (IF=0) and returns the same frame, because W08's scheduler switches kernel stacks. Waiter nodes are on-stack, no allocation. Host test: sh tests/host/sched/run-preempt.sh (fetches sibling headers via git show into build/).
-Next: when L04 lands ax_timer_set_tick_hook and boot exists, call ax_preempt_init() after ax_sched_init()+ax_timer_init(), write an in-QEMU test (two busy threads, count switches, AXV-TEST markers over serial).
+WARNING: preempt.c/waitq.c are not compiled on main until L04's time.c lands (see kernel/sched/README-preempt.md).
+Next: when agent/L04-combo is on main, run `sh tests/qemu/preempt.sh` and `sh tests/qemu/preempt.sh nohook`, record real output,
+then delete the local ax_ticks/ax_timer_hz/ax_timer_set_tick_hook prototypes in kernel/include/ax/preempt.h and include <ax/time.h>.
+API contract: top of kernel/include/ax/preempt.h. Wakeups are not sticky, timeouts are lower bounds, never block while preempt-disabled.
