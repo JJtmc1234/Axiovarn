@@ -2,6 +2,7 @@
  * host (user-mode, on heap stacks). HOST-TESTED only; says nothing about QEMU. */
 #include <stdio.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <ax/sched.h>
 
 long stub_live_allocs(void);
@@ -45,6 +46,7 @@ static void drain(void) { while (ax_sched_ready_count()) ax_sched_yield(); }
 
 int main(void)
 {
+	prctl(PR_SET_DUMPABLE, 0);   /* never leave a core / coredumpctl entry if a test crashes */
 	ax_sched_init();
 	CHECK("init-current-is-idle", ax_sched_current() == ax_sched_idle_thread() && ax_sched_current()->id == 0);
 
