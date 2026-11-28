@@ -1,0 +1,4 @@
+{"v":1,"ts":"2026-11-28T08:15:30.123Z","seq":1,"event":"txn.begin","level":"info","txn":"20261128T081530Z-a3f09c","op":"upgrade","targets":["openssl"],"cmdline":"ax upgrade openssl","dry_run":false,"user":"root"}
+{"v":1,"ts":"2026-11-28T08:15:31.400Z","seq":2,"event":"pkg.verify","level":"info","txn":"20261128T081530Z-a3f09c","pkg":"openssl","ver":"3.4.0-2","ok":true,"trust":"official","key":"AX-CORE-2026"}
+{"v":1,"ts":"2026-11-28T08:15:32.000Z","seq":3,"event":"future.event","level":"debug","txn":"20261128T081530Z-a3f09c","unknown_field":[1,2]}
+{"v":1,"ts":"2026-11-28T08:15:33.002Z","seq":2,"event":"txn.end","level":"info","txn":"20261128T081530Z-a3f09c","result":"ok","duration_ms":2879}
