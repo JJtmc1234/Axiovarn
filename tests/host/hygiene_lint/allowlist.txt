@@ -9,25 +9,75 @@ make/targets.mk:A:4c5aead80f:KNOWN:Archie/L02:2026-12-31:clean removes overridab
 scripts/mkiso.sh:A:217c52b789:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~124
 scripts/rules.sh:T:8f730e3757:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~5
 scripts/run-qemu.sh:A:92a527b4a1:SAFE:L06:-:find limited to -maxdepth 1 -type f -name 'ovmf-vars.*' -mtime +0 inside AX_CACHE, which the script itself refuses unless it resolves under ~/.cache/axiovarn; deletes stale temp OVMF var copies only; reviewed ~194
+tests/ax/axtest.py:B:2d3614b541:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~28
+tests/ax/test_axlog.py:B:fb0fb4fda8:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~109
+tests/ax/test_axtrust_axrepo.py:B:0da083d273:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~4
+tests/ax/test_axtrust_axrepo.py:B:fb0fb4fda8:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~43
+tests/ax/test_axtrust.py:B:ef23ed1f5f:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~8
+tests/ax/test_axtrust.py:B:fb0fb4fda8:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~26
+tests/ax/test_axtrust_real.py:B:66d3e6d9b3:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~4
+tests/ax/test_axtrust_real.py:B:fb0fb4fda8:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~37
 tests/boot/entropy_hw/run.sh:B:dc9307f3f4:KNOWN:L16:2026-12-31:fix pending ~21
 tests/boot/entropy_hw/run.sh:C:1312aa2e8c:KNOWN:L16:2026-12-31:fix pending ~23
 tests/boot/random_judge_test.sh:B:6152984e53:KNOWN:L16:2026-12-31:fix pending ~7
 tests/boot/random_judge_test.sh:B:8c3a6e4737:KNOWN:L16:2026-12-31:fix pending ~6
+tests/boot/selftest.sh:B:2aba7c0ae7:KNOWN:L08:2026-12-31:per-agent path (class B, shell) ~24
 tests/boot/selftest.sh:C:6456bcce96:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~27
+tests/boot/test_axv_case_qemu.py:B:55c0ea61d4:KNOWN:L08:2026-12-31:per-agent path (class B, python) ~36
+tests/boot/test_axv_case_qemu.py:B:75b4a3e884:KNOWN:L08:2026-12-31:per-agent path (class B, python) ~7
 tests/fs/perm/Makefile:A:25f9804ffe:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~33
 tests/host/acpi/run.sh:B:4dc8db7594:KNOWN:L01:2026-12-31:fix pending ~6
 tests/host/entropy_hw/run.sh:B:4b2bf725b3:KNOWN:L16:2026-12-31:fix pending ~15
 tests/host/entropy_hw/run.sh:B:e5144b2d34:KNOWN:L16:2026-12-31:fix pending ~14
+tests/host/hygiene/run.sh:A:5a562bc3cf:SAFE:L05-W08:-:NEG control removes only caller-$s, a directory this script mkdir -p created itself ~15
+tests/host/qemu_runners/mutate.sh:C:080c087731:SAFE:L05-W08:-:removes only its own mktemp dir and the stale-mode dirs it created itself (refuses to run if they pre-exist) ~31
+tests/host/qemu_runners/run.sh:A:b51665cc37:SAFE:L05-W08:-:removes only axv-relbuild.<pid>, checked absent before every runner and created only by a mutated runner ~39
 tests/host/random/check_lock_default.sh:B:6fa81270bd:KNOWN:L16:2026-12-31:fix pending ~14
 tests/host/random/run.sh:B:6fa81270bd:KNOWN:L16:2026-12-31:fix pending ~16
 tests/host/run-all.sh:A:5dd0c4310a:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~80
 tests/host/string/run.sh:B:bdac5bdcce:KNOWN:L06:2026-12-31:fix pending ~9
+tests/installer/adversarial/test_adversarial.py:B:6191ca518b:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~27
+tests/installer/adversarial/test_driver.py:B:66e05649a6:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~23
+tests/installer/adversarial/test_integration_fakedisk.py:B:b252b1c817:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~27
+tests/installer/adversarial/test_real_components.py:B:3d1a205741:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~269
+tests/installer/adversarial/test_real_components.py:B:a137a67b83:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~244
+tests/installer/adversarial/test_real_components.py:B:c0c2c082e1:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~298
+tests/installer/adversarial/test_real_components.py:B:dcee79eb93:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~326
+tests/installer/adversarial/test_real_components.py:B:df0fcb0742:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~293
+tests/installer/bootloader/test_fake_nvram.py:B:b60c5d68a3:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~10
+tests/installer/multiboot/test_detect.py:B:c0f6518d97:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~14
 tests/installer/run-all.sh:B:261823ceb6:KNOWN:L09:2026-12-31:fix pending ~43
 tests/installer/run-qemu-tests.sh:A:1cefe5a910:KNOWN:L09:2026-12-31:fix pending ~63
 tests/installer/run-qemu-tests.sh:B:1c7bc24d11:KNOWN:L09:2026-12-31:fix pending ~40
+tests/installer/static/test_no_raw_open.py:B:5fc9cb5ceb:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~307
+tests/installer/unit/_paths.py:B:62ef2a5445:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~25
 tests/installer/unit/run.sh:B:25f0e91117:KNOWN:L09:2026-12-31:fix pending ~7
 tests/installer/unit/run.sh:B:b2ae65ca97:KNOWN:L09:2026-12-31:fix pending ~8
+tests/installer/unit/test_apply_driver.py:B:15cc5b2499:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~46
+tests/installer/unit/test_apply_driver.py:B:667c1db116:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~5
+tests/installer/unit/test_apply_driver.py:B:9a6e14db7e:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~16
+tests/installer/unit/test_apply_driver.py:B:f9b0141a49:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~15
+tests/installer/unit/test_apply_driver_restore.py:B:15cc5b2499:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~39
+tests/installer/unit/test_apply_driver_restore.py:B:9a6e14db7e:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~20
+tests/installer/unit/test_apply_driver_restore.py:B:f9b0141a49:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~19
+tests/installer/unit/test_gpt.py:B:5fc9cb5ceb:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~120
+tests/installer/unit/test_gpt.py:B:5fc9cb5ceb:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~85
+tests/installer/unit/test_gpt.py:B:afa83d15ff:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~4
+tests/installer/unit/test_mkfakedisk.py:B:57d342e513:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~3
+tests/installer/unit/test_mkfakedisk.py:B:5fc9cb5ceb:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~25
+tests/installer/unit/test_plan_w05_regressions.py:B:2a542c0406:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~107
+tests/installer/unit/test_plan_w05_regressions.py:B:2a542c0406:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~119
+tests/installer/unit/test_plan_w05_regressions.py:B:2a542c0406:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~261
+tests/installer/unit/test_plan_w05_regressions.py:B:2a542c0406:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~290
+tests/installer/unit/test_plan_w05_regressions.py:B:2a542c0406:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~329
+tests/installer/unit/test_protected_vectors_w04.py:B:15cc5b2499:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~34
+tests/installer/unit/test_protected_vectors_w04.py:B:684dcd98e1:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~4
+tests/installer/unit/test_ptbackup.py:B:00e85c69c0:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~10
+tests/installer/unit/test_wguard_c.py:B:118ee7ab04:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~3
+tests/installer/unit/test_wguard_c.py:B:5fc9cb5ceb:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~18
+tests/installer/vectors/test_protected_list_vectors.py:B:2a542c0406:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~23
 tests/make/lib.sh:A:255a0689a4:SAFE:L02:-:rm -rf of $p only after ax_owned_check (marker file created by lib.sh itself); reviewed on main e1ae6459 (bff53d86) ~44
+tests/make/test_axmenuconfig.py:B:1bfbe86f3a:KNOWN:L02:2026-12-31:per-agent path (class B, python) ~11
 tests/make/test_boot_test_build.sh:A:8c58ac18e3:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~33
 tests/make/test_case.sh:A:747455a60f:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~10
 tests/make/test_cflags.sh:A:1343549b85:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~15
@@ -42,7 +92,7 @@ tests/make/test_rm_safety.sh:A:e96b2981f0:SAFE:L02:-:the test builds FAKE Makefi
 tests/make/test_robustness.sh:A:8c58ac18e3:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~28
 tests/make/test_smoke_fallback.sh:A:5307fd1aae:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~21
 tests/serial/run.sh:B:bdac5bdcce:KNOWN:L06:2026-12-31:fix pending ~6
-tests/translation/aarch64/run.sh:B:e18768bfe3:KNOWN:L15:2026-12-31:fix pending ~6
+tools/installer/apply_driver.py:B:ddfdae102a:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~373
 tools/installer/check-guard-bypass.sh:B:b8438e9798:KNOWN:L09:2026-12-31:fix pending ~29
 tools/installer/check-private-data.sh:B:033181948a:KNOWN:L09:2026-12-31:fix pending ~24
 tools/installer/check-private-data.sh:B:62f5db5eca:KNOWN:L09:2026-12-31:fix pending ~13
