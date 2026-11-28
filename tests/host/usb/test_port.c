@@ -33,7 +33,7 @@ static void crash_exit(int sig, siginfo_t *si, void *uc_)
 #ifdef REG_RIP
 	rip = (unsigned long)uc->uc_mcontext.gregs[REG_RIP];
 #endif
-	m[11] = (char)('0' + sig / 10); m[12] = (char)('0' + sig % 10);
+	m[10] = (char)('0' + sig / 10); m[11] = (char)('0' + sig % 10);
 	put_hex(h, (unsigned long)si->si_addr);
 	{ size_t n = strlen(m); memcpy(m + n, h, 16); n += 16; memcpy(m + n, " rip=0x", 7); n += 7; put_hex(h, rip); memcpy(m + n, h, 16); n += 16; m[n++] = '\n'; (void)!write(1, m, n); }
 	_exit(99);
@@ -202,9 +202,12 @@ int xhci_cmd_submit(struct ax_xhci *x, u64 param, u32 status, u32 control, struc
 
 void xhci_ring_doorbell(struct ax_xhci *x, u8 slot, u32 target)
 {
-	struct xhci_ring *r = slot_ring[slot]; struct mport *p = &P[slot_port[slot]];
+	struct xhci_ring *r = slot_ring[slot]; struct mport *p = (slot_port[slot] >= 0 && slot_port[slot] < MAXP) ? &P[slot_port[slot]] : NULL;
 	u32 len = 0; u64 buf = 0, t_data = 0, t_status = 0; int i, got;
 	(void)x; (void)target;
+	/* The driver rang a doorbell for a slot whose Address Device context did not name a valid ring/port
+	 * (e.g. a mutant that built the context wrongly): that is a driver bug, not a reason for the mock to crash. */
+	if (!r || !p) { CHECK(!"doorbell for a slot without a valid EP0 ring in its input context"); return; }
 	for (i = r->done; i < r->n; i++) {
 		u32 type = (r->t[i].control >> 10) & 0x3f;
 		if (type == XHCI_TRB_SETUP) len = (u32)(r->t[i].param >> 48);
