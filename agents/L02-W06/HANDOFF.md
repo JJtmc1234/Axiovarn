@@ -18,3 +18,11 @@ File: make/targets.mk (include from top Makefile; all vars use ?=). Tested only 
 - ISO also depends on $(wildcard boot/limine.conf) (mkiso.sh dependency is in the top Makefile).
 - make's own "Error N" line is NOT the delegate's code; the real code is on the "exited with status N" line.
 - 33 mapping for run/debug: confirmed on a scratch kernel (L06-W04, real KVM boot: outl(0xf4,0x10) -> 33, outl(0xf4,0x00) -> 1); the real kernel has no debug-exit helper yet (ax_debug_exit coming). Status 1 is a failure everywhere. W07 tests/make/test_exit_codes.sh already covers run/debug failing on status 1.
+
+## Update (abs paths, headless)
+- Delegates now get ABSOLUTE ISO, KERNEL, BUILD, AXV_ISO, AXV_BUILD, AXV_CONFIG (realpath -m at run time); run/debug get an absolute --iso. Reason: axv-test chdirs into tests/boot/cases (W15 integration bug). Spaces in BUILD/ISO are unsupported (make splits prerequisites).
+- run and debug ALWAYS pass --headless (agents never open GUI windows; no switch to turn it off in our targets, humans run scripts/run-qemu.sh directly). Need L06-W04's run-qemu.sh to keep accepting --headless.
+- Headless run without a guest debug-exit ends with run-qemu.sh's timeout, status 124: a FAILURE, never mapped to success. 33 is still success for run/debug only.
+- `make help` text lives in the top Makefile (W01): needs "run/debug are always headless; end with 124 (failure) unless the guest writes debug-exit 0x10 (status 33 = pass)".
+- New test: tests/make/test_delegate_paths.sh (11 checks: chdir delegate, BUILD=out, --headless, abs --iso, 124 fails). W07's test_delegates.sh still expects the old relative env values (9 FAIL); W07 to update.
+- Scratch/test output: tests run with TMPDIR=~/.cache/axiovarn/L02-W06 (not /tmp).

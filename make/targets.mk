@@ -20,12 +20,16 @@ AX_MISSING_RC ?= 69
 # Shell-safe single quoting of any value (handles embedded single quotes): $(call ax_sq,<value>)
 ax_sq = '$(subst ','\'',$(1))'
 
-# Env handed to every delegate.
-AX_DELEGATE_ENV = ISO=$(call ax_sq,$(ISO)) KERNEL=$(call ax_sq,$(KERNEL)) BUILD=$(call ax_sq,$(BUILD)) \
-                  AXV_ISO=$(call ax_sq,$(ISO)) AXV_BUILD=$(call ax_sq,$(BUILD)) AXV_CONFIG=$(call ax_sq,$(CONFIG))
+# Absolute path of a value, resolved by the shell at run time (handles spaces; the path need not exist).
+# Delegates may chdir (axv-test runs its cases under tests/boot/cases), so they get ABSOLUTE paths.
+ax_abs = "$$(realpath -m -- $(call ax_sq,$(1)))"
+
+# Env handed to every delegate (all paths absolute).
+AX_DELEGATE_ENV = ISO=$(call ax_abs,$(ISO)) KERNEL=$(call ax_abs,$(KERNEL)) BUILD=$(call ax_abs,$(BUILD)) \
+                  AXV_ISO=$(call ax_abs,$(ISO)) AXV_BUILD=$(call ax_abs,$(BUILD)) AXV_CONFIG=$(call ax_abs,$(CONFIG))
 
 # $(call ax_delegate,<target>,<script>,<owner>,<args>[,<guest-pass-code>])
-# <args> must already be shell-quoted by the caller (use ax_sq).
+# <args> must already be shell-quoted by the caller (use ax_sq / ax_abs).
 # Missing/non-executable script: "make <t>: not yet available: <path> does not exist|is not executable (owner Lxx)".
 # Delegate failure: "make <t>: <script> exited with status N". NOTE: make's own "Error N" line is NOT the
 # delegate's code (make exits 2); the real code is on the "exited with status N" line.
@@ -56,11 +60,14 @@ iso: $(ISO)
 
 # 33 = guest pass via isa-debug-exit ((0x10<<1)|1). Confirmed on a scratch kernel by L06-W04 (KVM boot: outl(0xf4,0x10) -> 33,
 # outl(0xf4,0x00) -> 1); the real kernel has no debug-exit helper yet (ax_debug_exit coming). Status 1 is a FAIL, never a pass.
+# Agents never open GUI windows: run/debug ALWAYS pass --headless (no option to turn it off here; a human
+# can run scripts/run-qemu.sh directly). Without a guest debug-exit, a headless run ends with run-qemu.sh's
+# own timeout, status 124: that is a FAILURE here and is never mapped to success.
 run: iso
-	$(call ax_delegate,run,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_sq,$(ISO)),33)
+	$(call ax_delegate,run,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_abs,$(ISO)) --headless,33)
 
 debug: iso
-	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_sq,$(ISO)) --debug,33)
+	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_abs,$(ISO)) --debug --headless,33)
 
 test: iso
 	$(call ax_delegate,test,$(AXV_TEST),$(AXV_OWNER),)
