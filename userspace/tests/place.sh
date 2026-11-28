@@ -23,7 +23,9 @@ for t in $TESTS; do
 	[ "$(od -An -tu1 -j16 -N1 "$f" | tr -d ' ')" = 2 ] || { echo "place.sh: $f not ET_EXEC (non-PIE static expected)" >&2; exit 1; }
 	if readelf -lW "$f" | rg -q INTERP; then echo "place.sh: $f is dynamic" >&2; exit 1; fi
 done
-rm -rf "$DEST"; mkdir -p "$DEST"
+# Never delete DEST (it may be caller-owned): create it if needed and overwrite
+# only the files this script installs.
+mkdir -p "$DEST"
 for t in $TESTS; do install -m 0755 "$SRC/$t" "$DEST/$t"; done
 echo "place.sh: placed $(echo $TESTS | wc -w) tests in $DEST"
 ls -l "$DEST"

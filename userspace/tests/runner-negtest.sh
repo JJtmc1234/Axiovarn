@@ -7,7 +7,7 @@
 # Work dir is under ~/.cache/axiovarn (never /tmp) and kept for inspection.
 set -u
 R=$1; V=$2; shift 2
-W=$(mktemp -d "${AXV_CACHE:-$HOME/.cache/axiovarn/L05-W07}/negtest.XXXXXX") || exit 2
+W=$(mktemp -d "${AXV_CACHE:-$HOME/.cache/axiovarn}/negtest.XXXXXX") || exit 2
 cp "$V"/* "$W"/
 build() { name=$1; src=$2; printf '%s\n' "$src" > "$W/$name.c"; "${CCV[@]}" -o "$W/$name" "$W/$name.c" "${LIBS[@]}" || { echo "BUILD FAIL $name"; exit 2; }; }
 # split args: everything is the compile+link command; CC flags first, link objects last (any order works)

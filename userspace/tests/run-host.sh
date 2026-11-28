@@ -8,13 +8,15 @@ cd "$(dirname "$0")" || exit 2
 BUILD=${BUILD:-build}
 TESTS="hello argv_env malloc_free string errno_test stdio"
 rc=0
-out=$(mktemp) ; trap 'rm -f "$out"' EXIT
+C=${AXV_CACHE:-$HOME/.cache/axiovarn}; mkdir -p "$C"
+W=$(mktemp -d "$C/run-host.XXXXXX") || exit 2; trap 'rm -rf "$W"' EXIT   # private; only this dir is removed
+out=$W/out
 for t in $TESTS; do
   bin="$BUILD/$t"; suite=$t; [ $t = errno_test ] && suite=errno
   [ -x "$bin" ] || { echo "MISSING $bin"; rc=1; continue; }
   case $t in
     argv_env) AXV_VAR=hello "$bin" a b >"$out" 2>/dev/null; st=$? ;;
-    stdio)    AXV_TMPFILE=${TMPDIR:-/tmp}/axv-stdio-$$ "$bin" >"$out" 2>/dev/null; st=$? ;;
+    stdio)    AXV_TMPFILE=$W/stdio.tmp "$bin" >"$out" 2>/dev/null; st=$? ;;
     *)        "$bin" >"$out" 2>/dev/null; st=$? ;;
   esac
   grep '^AXV-TEST ' "$out" | awk -v suite="$suite" -v st="$st" '

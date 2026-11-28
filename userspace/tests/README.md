@@ -52,7 +52,7 @@ then `ALL OK`, exit 0. `sigstatus` crashes children on purpose, after setting
 PR_SET_DUMPABLE 0, so `coredumpctl list` must not grow.
 
 What was actually verified (W07, 2026-11-28, HOST only): steps 2 and 3 from a
-fresh `git worktree` of main 89fe716 (scratch under ~/.cache/axiovarn/L05-W07),
+fresh `git worktree` of main 89fe716 (scratch under ~/.cache/axiovarn),
 using musl 1.2.6 sysroot libc.a sha256
 7eac7bd5f8faf695456c5c0cd3b80f79658f9a374f4aa8718eca1b7c53674f8b placed at
 `$BUILD/userspace/musl/sysroot`: the make step took 0.46 s with 0 warnings,
