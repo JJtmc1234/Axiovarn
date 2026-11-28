@@ -86,7 +86,7 @@ pass 0, skip 0, exit-ok 0, fail 1, exit-fail 1, badcount 1, triple-fault 1, no-e
 hang 2. The fixture images are boot sectors run with `-drive ...,readonly=on,if=floppy`.
 
 Kernel ISO smoke cases, verified on agent/L08 92fcc193 merged into my branch, 2026-11-28. Build the
-test ISO (needs `make defconfig` first, otherwise the kernel build fails with
+test ISO (needs a config first (`make all` or `make defconfig`), otherwise the kernel build fails with
 `'ax/autoconf.h' file not found`):
 
     BUILD=$HOME/.cache/axiovarn/build-test CFLAGS=-DAX_BOOT_TEST=1 scripts/build-kernel.sh
