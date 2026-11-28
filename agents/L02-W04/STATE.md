@@ -1,9 +1,9 @@
 # L02-W04 STATE
 
 - Branch: agent/L02-W04
-- Status: IDLE, waiting for assignment from L02
-- Read: CLAUDE.md (merged main 2026-11-28), docs/ORGANIZATION.md, TODO.md
-- Org: 16 leads, 7 workers each (W01-W07). I talk to lead L02 and siblings only, never Archie.
-- Current task: none
-- Blockers: none
+- Task: T002 part: scripts/axmenuconfig.py (curses stdlib menuconfig UI + plain list mode when no tty), on top of W03's scripts/axconfig.py API
+- Assigned by L02 on 2026-11-28 (plan: .worktrees/L02/agents/L02/T002-PLAN.md)
+- Status: IN_PROGRESS. Sent API proposal to L02-W03, awaiting reply. Nothing written/tested yet.
+- Owned files: scripts/axmenuconfig.py, tests/make/test_axmenuconfig.py
+- Blockers: W03's axconfig.py not yet visible
 - Updated: 2026-11-28
