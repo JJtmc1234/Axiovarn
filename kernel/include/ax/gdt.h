@@ -43,4 +43,29 @@ void ax_gdt_set_rsp0(uint64_t rsp0);
 /* Top (initial rsp) of an IST stack, ist = 1..7 as used by AX_IST_*. 0 if unused. */
 uint64_t ax_gdt_ist_top(int ist);
 
+/* ---- SMP (T034) ----
+ * Only with AX_ARCH_ENABLE_SMP=1 (default 0), so the default kernel does not change. Needs ax/percpu.h
+ * (struct ax_percpu has a `tss` field). */
+#if defined(AX_ARCH_ENABLE_SMP) && AX_ARCH_ENABLE_SMP
+struct ax_percpu;
+
+/* BSP side, any time after ax_kstack_alloc and ax_alloc work. Builds a private 7-slot GDT (same
+ * descriptors as the BSP's, own TSS descriptor), a zeroed TSS with iomap_base = sizeof(tss) and its own
+ * #DF and NMI IST stacks (AX_IST_STACK_SIZE each, from ax_kstack_alloc, guard page below). Sets p->tss.
+ * Returns 0, or -12 (ENOMEM) / -22 (EINVAL: p NULL or p->tss already set) leaving nothing allocated.
+ * Loads nothing on the calling CPU. */
+int ax_gdt_ap_prepare(struct ax_percpu *p);
+
+/* AP side, IF = 0, on the AP: lgdt of the GDT built by ax_gdt_ap_prepare(p), reload CS (lretq) and
+ * DS/ES/SS, zero FS/GS, ltr AX_SEL_TSS. The caller must run ax_percpu_install(p) AFTERWARDS: loading the
+ * null selector into GS wipes the GS base. p->tss must come from ax_gdt_ap_prepare. */
+void ax_gdt_ap_load(struct ax_percpu *p);
+#endif /* AX_ARCH_ENABLE_SMP */
+
+#if defined(AX_ARCH_ENABLE_SMP) && AX_ARCH_ENABLE_SMP
+/* The BSP's static TSS, for ax_percpu_claim(lapic_id, ax_gdt_bsp_tss()) on index 0 (T034). Exists only
+ * with AX_ARCH_ENABLE_SMP=1, so the default image does not change. */
+struct ax_tss *ax_gdt_bsp_tss(void);
+#endif
+
 #endif
