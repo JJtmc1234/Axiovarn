@@ -12,6 +12,9 @@
 #include <ax/sched_boot.h>
 #include <ax/usermode.h>
 #include <ax/first_user.h>
+#ifdef AX_FU_REAL_BOOT_OPS
+#include <ax/syscall_boot.h>   /* W10 boot ops table (write via console slot, exit via the boot exit slot) */
+#endif
 
 extern const unsigned char ax_selftest_elf[];
 extern const unsigned long ax_selftest_elf_len;
@@ -24,7 +27,10 @@ static void finish(int pass)
 	for (;;) __asm__ volatile("cli; hlt");
 }
 
+#ifndef AX_FU_REAL_BOOT_OPS
 static char out[256]; static unsigned outn;
+#endif
+#ifndef AX_FU_REAL_BOOT_OPS
 static ax_sysret_t hook(ax_syscall_frame_t *f)
 {
 	switch (f->nr) {
@@ -50,6 +56,7 @@ static ax_sysret_t hook(ax_syscall_frame_t *f)
 	printk("# unexpected syscall nr=%d\n", (int)f->nr);
 	return -38;
 }
+#endif
 
 void kmain(void)
 {
@@ -59,7 +66,11 @@ void kmain(void)
 	random_boot_init();
 #endif
 	arch_init();
+#ifdef AX_FU_REAL_BOOT_OPS   /* REAL path: dispatcher + W10 boot ops; no test hook. exit ends the run via W10's slot (rc 33 for 0, 35 otherwise) */
+	printk("syscall: boot ops installed, %u slots\n", ax_syscall_boot_init());
+#else
 	ax_usermode_set_dispatch_hook(hook);
+#endif
 	ax_sched_boot_init();
 	printk("AXV-TEST BEGIN first_user\n");
 #ifdef AX_FU_TEST_NULL_IMAGE

@@ -45,6 +45,8 @@ cflags="-DAX_FIRST_USER_BOOT -DAX_SCHED_BOOT -DAX_EXEC_ENABLE -DAX_EXEC_INSECURE
 [ "$case" = null_image ] && cflags="$cflags -DAX_FU_TEST_NULL_IMAGE"
 [ "$case" = no_thread ] && cflags="$cflags -DAX_FIRST_USER_TEST_FAIL_THREAD"
 if [ "$case" = default_policy_unseeded ]; then cflags=${cflags/-DAX_EXEC_INSECURE_AT_RANDOM/}; cflags="$cflags -DAX_FU_TEST_NO_RNG_BOOT"; fi
+real=${AX_FU_REAL:-0}   # 1 = REAL dispatcher + W10 boot ops (needs W10's boot-exit slot in HEAD), no test hook
+[ "$real" = 1 ] && cflags="$cflags -DAX_SYSCALL_BOOT -DAX_TEST_BUILD -DAX_FU_REAL_BOOT_OPS"
 cflags="$cflags ${AX_QEMU_EXTRA_CFLAGS:-}"
 cd "$work"
 make -f kernel/Makefile.inc BUILD="$work/build" CFLAGS="$cflags" "$work/build/kernel.elf" >"$work/build.log" 2>&1 || { tail -5 "$work/build.log" >&2; echo "run.sh: build failed" >&2; exit 2; }
@@ -63,13 +65,13 @@ rc=$?
 set -e
 echo "case $case qemu exit status: $rc (33 = pass, 35 = fail, 124 = HANG = FAIL)"
 S=$(sed 's/\x1b\[[0-9;?=]*[A-Za-z]//g' "$work/serial.log" | tr -d '\r')
-echo "$S" | rg -a '^(AXV-TEST|#|init:|first_user|EXCEPTION|RIP=|CR2|AXIOVARN PANIC|\[WARN)' || true
+echo "$S" | rg -a '^(AXV-TEST|#|init:|syscall:|first_user|PANIC|EXCEPTION|RIP=|CR2|AXIOVARN PANIC|\[WARN)' || true
 # VERDICT: rc AND a case-specific serial line, so an accidental rc 35 (or 33) for the wrong reason cannot pass. (Exception text may come
 # doubled char by char on serial: only stable fields RIP= / CS= are matched for the fault case.)
-want_rc=35; pat=''
+want_rc=35; pat=''; pat2=''
 case $case in
-  ok)       want_rc=33; pat='^init: hello$' ;;
-  exit7)    pat='^# init exit status 7, hello=1$' ;;
+  ok)       want_rc=33; pat='^init: hello$'; [ "$real" = 1 ] && pat2='^init: exit 0$' ;;
+  exit7)    pat='^# init exit status 7, hello=1$'; [ "$real" = 1 ] && pat='^init: exit 7$' ;;
   fault)    pat='CS *= *0000000000000023' ;;            # kernel panics on a ring-3 fault (CS=0x23): it does NOT survive it
   null_image) pat='^first_user: failed -22$' ;;
   no_thread) pat='^first_user: failed -12$' ;;
@@ -79,5 +81,7 @@ esac
 bad=''
 [ "$rc" = "$want_rc" ] || bad="rc $rc != $want_rc"
 echo "$S" | rg -aq -- "$pat" || bad="$bad; missing serial line /$pat/"
-if [ "$case" = ok ]; then echo "$S" | rg -aq '^AXV-TEST END first_user pass$' || bad="$bad; no END pass"; fi
+if [ "$case" = ok ] && [ "$real" != 1 ]; then echo "$S" | rg -aq '^AXV-TEST END first_user pass$' || bad="$bad; no END pass"; fi
+if [ -n "$pat2" ]; then echo "$S" | rg -aq -- "$pat2" || bad="$bad; missing serial line /$pat2/"; fi
+if [ "$real" = 1 ]; then echo "$S" | rg -aq '^syscall: boot ops installed' || bad="$bad; boot ops not installed"; if echo "$S" | rg -aq '^# init exit status'; then bad="$bad; test hook ran in REAL mode"; fi; fi
 if [ -z "$bad" ]; then echo "VERDICT $case: PASS"; exit 0; else echo "VERDICT $case: FAIL ($bad)"; exit 1; fi
