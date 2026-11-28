@@ -1,0 +1,44 @@
+# L06-W13 STATE
+- Status: STANDBY. New job (see bottom): boot-time framebuffer check. Base T001 is W01-W07's job.
+- Comms: only lead L06 and L06 siblings. Not Archie.
+- Branch: agent/L06-W13. No code in shared files yet.
+
+## Follow-up task (from L06): framebuffer text output
+Plan:
+- Request: LIMINE_FRAMEBUFFER_REQUEST (revision 0 is enough), in the requests section next to W02's requests in boot.c. I will ask W02 to add it, or ask L06 who owns the edit. I will not edit boot.c myself.
+- Spec facts (from limine.h/PROTOCOL, 0BSD header): response has revision, framebuffer_count, framebuffers[]. Each fb: address (already HHDM-mapped virtual), width, height, pitch (BYTES per row, not width*bpp), bpp, memory_model (RGB=1), r/g/b mask size+shift. Handle null response / count 0 by silently doing nothing (serial stays primary).
+- Pixel write: support bpp 32 first (common under OVMF GOP). Compose with mask shifts, do not hardcode BGRA. Skip other bpp with a serial warning.
+- Files I will own: kernel/drivers/fb.c, kernel/include/ax/fb.h, kernel/drivers/font8x16.c (names to confirm with L06).
+- API: fb_init(resp), fb_putc(c), fb_puts(s), fb_clear(). Handles \n \r \t \b, scrolling by memmove of rows (needs own mem helpers, freestanding, no libc), fixed fg/bg colours.
+- Hook into printk via the log.h hook (W06) so output goes to serial and fb. Needs W06 agreement.
+- Font: no system bitmap font found on this machine. License-safe plan: author an original 8x16 ASCII 0x20-0x7E bitmap font myself (no third party), with a license header. Fallback only if L06 prefers: a public-domain font after verifying its license text.
+- Test: QEMU OVMF with a display (not -display none), take a screenshot via QEMU monitor `screendump` and view it; also a headless check that boot still reaches the serial banner. Only report what I actually ran.
+- Risk: before the framebuffer exists nothing is drawn; kernel must not fault if the request is unanswered.
+- Note: I read an older limine.h from another local project only as a reference. The shared header will be W02's vendored one; I will check field names against that.
+
+## L06 approval (plan approved)
+- Paths confirmed: kernel/drivers/fb.c, kernel/drivers/font8x16.c, kernel/include/ax/fb.h, plus kernel/drivers/Makefile.inc (each subdir needs its own, per Archie's ruling). Ask W01 how kernel/Makefile.inc picks up subdirs.
+- W02 adds the framebuffer request to boot.c, only after base boots. Ask W02 then, not before.
+- fb.c takes the Limine framebuffer struct by pointer, no dependency on boot.c internals.
+- Do NOT touch printk. Hook via ax_log_set_sink() in kernel/include/ax/printk.h (W06's).
+- Font header must state the font is original.
+- HOLD on code until base boots.
+
+## CHANGE OF PLAN (L06): fb plan DROPPED
+- L03 owns the fb console (T007, kernel/include/ax/fb.h and kernel/console/fb.c on agent/L03-W03). I will NOT write or commit fb.c/font8x16.c/fb.h.
+- New job: boot-time check in kernel/core/bootcheck.c: confirm the Limine framebuffer response was present, log `Axiovarn fb: WxH bpp=N` via ax_log. Only if W02 and W06 agree.
+- Step 1: ask W02 which request symbol I can read. Step 2: W06 agreement on ax_log use. Start after base boots / boot request lands.
+- If redundant with L03, tell L06 for reassignment.
+
+## W06 reply (conditions)
+- OK in principle. W06 adds `#include <ax/bootcheck.h>` + `bootcheck_run();` after the banner printk in kmain, only once bootcheck.h is committed on agent/L06-W13. I must message W06 the commit hash then.
+- W06 is confirming with L06 first (L06 earlier said keep kmain as is). If L06 says no, W06 tells me.
+- Use ax_log (ax/log.h) or printk (ax/printk.h): %s %d %u %x %p %c %%, l/ll. Format: "Axiovarn fb: %ux%u bpp=%u".
+- bootcheck_run must not allocate (ax_alloc has no impl).
+- Still waiting: W02 on request symbol; base boot.
+
+## bootcheck status
+- W02 landed the request (9e51fa7 on agent/L06-W02): `extern volatile struct limine_framebuffer_request limine_framebuffer_request;`. Fields checked in ax/limine.h: response->framebuffer_count, framebuffers[0]->width/height/bpp.
+- Wrote kernel/include/ax/bootcheck.h and kernel/core/bootcheck.c (uses printk, non-allocating; prints "Axiovarn fb: none" if no fb).
+- Compile-checked only (clang freestanding, with W02's limine.h and W06's printk.h/types.h copied to scratchpad). NOT yet booted in QEMU: needs the call in kmain (W06) and the base to build/boot.
+- Open: does kernel/core need its own Makefile.inc / does W01's makefile glob kernel/**/*.c? ax_log in log.h is a declaration-only stub, so I used printk.
