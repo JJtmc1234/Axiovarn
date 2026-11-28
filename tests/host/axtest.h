@@ -3,6 +3,7 @@
 #ifndef AXTEST_H
 #define AXTEST_H
 #include <stdio.h>
+#include "nocore.h"   /* constructor: non-dumpable before main (see nocore.h) */
 
 struct axt_state { const char *suite; int pass, fail, skip; };
 extern struct axt_state axt;
