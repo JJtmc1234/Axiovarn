@@ -211,7 +211,7 @@ static int get_device_desc(struct ax_xhci *x, int port, u8 slot, struct xhci_rin
 	u64 setup = 0x80ull | (6ull << 8) | (0x0100ull << 16) | ((u64)len << 48);
 	u64 t_data = 0, t_status = 0;
 	struct xhci_xfer_result r;
-	int rc = -1;
+	int rc = -1, wr;
 
 	if (xhci_ring_enqueue(ring, setup, 8, XHCI_TRB_MK(XHCI_TRB_SETUP, TRB_IDT | TRB_TRT_IN), NULL) ||
 	    xhci_ring_enqueue(ring, buf_phys, len, XHCI_TRB_MK(XHCI_TRB_DATA, TRB_DIR_IN | TRB_ISP | TRB_IOC), &t_data) ||
@@ -223,11 +223,10 @@ static int get_device_desc(struct ax_xhci *x, int port, u8 slot, struct xhci_rin
 		goto out;
 	xhci_ring_doorbell(x, slot, 1);   /* DCI 1 = EP0 */
 
-	rc = xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS);
-	if (rc) {
-		if (!died(x, port, rc, "the descriptor data stage completed"))
+	wr = xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS);
+	if (wr) {
+		if (!died(x, port, wr, "the descriptor data stage completed"))
 			ax_log(AX_LOG_WARN, "xhci: port %d: descriptor data stage timed out", port);
-		rc = -1;
 		goto out;
 	}
 	if (!xfer_event_ok(port, "data", &r, t_data, true))
@@ -237,11 +236,10 @@ static int get_device_desc(struct ax_xhci *x, int port, u8 slot, struct xhci_rin
 		goto out;
 	}
 	*got = len - r.residual;
-	rc = xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS);
-	if (rc) {
-		if (!died(x, port, rc, "the descriptor status stage completed"))
+	wr = xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS);
+	if (wr) {
+		if (!died(x, port, wr, "the descriptor status stage completed"))
 			ax_log(AX_LOG_WARN, "xhci: port %d: descriptor status stage timed out", port);
-		rc = -1;
 		goto out;
 	}
 	if (!xfer_event_ok(port, "status", &r, t_status, false))
