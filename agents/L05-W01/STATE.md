@@ -9,4 +9,5 @@
 - merge7: FAT attr and FS_IOC flag ioctls (stacked on merge6).
 - merge8: poll/select/rusage/timezone/clock/grnd/MAP_FIXED_NOREPLACE types (stacked on merge7 41a9cd01).
 - merge9: madvise/mremap/msync (AX_MSYNC_*) constants (stacked on merge8 19d7fb08).
+- merge10: FIONBIO/FIOCLEX/FIONCLEX, termios2 + TCGETS2 family (stacked on merge9 3ad3851f).
 - Scratch: ~/.cache/axiovarn/ only.

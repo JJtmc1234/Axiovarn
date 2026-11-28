@@ -518,4 +518,23 @@ struct ax_timezone { int32_t tz_minuteswest; int32_t tz_dsttime; };
 #define AX_MSYNC_INVALIDATE 2
 #define AX_MSYNC_SYNC 4
 
+/* More ioctls. FIONBIO/FIOCLEX/FIONCLEX take their argument per Linux (FIONBIO: pointer to int). */
+#define AX_FIONBIO  0x5421
+#define AX_FIONCLEX 0x5450
+#define AX_FIOCLEX  0x5451
+
+/* termios2 (TCGETS2 family): kernel struct termios2, 44 bytes = struct ax_termios plus two speed words.
+ * Request numbers are _IOR/_IOW('T', 0x2A..0x2D, struct termios2), so they encode the size 44 (0x2c). */
+struct ax_termios2 {
+    uint32_t c_iflag, c_oflag, c_cflag, c_lflag;
+    uint8_t  c_line;
+    uint8_t  c_cc[AX_NCCS];
+    uint32_t c_ispeed;
+    uint32_t c_ospeed;
+};
+#define AX_TCGETS2 0x802C542A
+#define AX_TCSETS2 0x402C542B
+#define AX_TCSETSW2 0x402C542C
+#define AX_TCSETSF2 0x402C542D
+
 #endif /* AX_ABI_TYPES_H */

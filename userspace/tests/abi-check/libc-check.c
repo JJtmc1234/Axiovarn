@@ -269,6 +269,11 @@ _Static_assert(AX_MSYNC_ASYNC == MS_ASYNC, "AX_MSYNC_ASYNC vs glibc");
 _Static_assert(AX_MSYNC_INVALIDATE == MS_INVALIDATE, "AX_MSYNC_INVALIDATE vs glibc");
 _Static_assert(AX_MSYNC_SYNC == MS_SYNC, "AX_MSYNC_SYNC vs glibc");
 
+/* FIONBIO/FIOCLEX/FIONCLEX vs glibc <sys/ioctl.h>. The TCGETS2 family is NOT compared with glibc: glibc exposes the
+ * macros but leaves struct termios2 incomplete (it lives only in the kernel's asm/termbits.h, which clashes with
+ * <termios.h>), so those are verified against the kernel uapi and an independent recomputation instead. */
+_Static_assert(AX_FIONBIO == FIONBIO && AX_FIOCLEX == FIOCLEX && AX_FIONCLEX == FIONCLEX, "AX_FIO ioctls vs glibc");
+
 static int pass, fail;
 static void t(const char *n, int ok) { printf("AXV-TEST %s abi_libc.%s\n", ok ? "PASS" : "FAIL", n); ok ? pass++ : fail++; }
 

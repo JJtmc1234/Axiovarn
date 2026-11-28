@@ -385,6 +385,16 @@ _Static_assert(0, "AX_MS_ASYNC/INVALIDATE/SYNC must not exist: msync flags are A
 #endif
 _Static_assert(AX_MSYNC_SYNC != AX_MS_SYNCHRONOUS && AX_MSYNC_INVALIDATE != AX_MS_RDONLY, "msync and mount flags are different sets");
 
+VAL(AX_FIONBIO, FIONBIO); VAL(AX_FIONCLEX, FIONCLEX); VAL(AX_FIOCLEX, FIOCLEX);
+SZ(struct ax_termios2, struct termios2);
+_Static_assert(sizeof(struct ax_termios2) == 44, "termios2 is 44 bytes");
+OFF(struct ax_termios2, struct termios2, c_iflag, c_iflag); OFF(struct ax_termios2, struct termios2, c_oflag, c_oflag);
+OFF(struct ax_termios2, struct termios2, c_cflag, c_cflag); OFF(struct ax_termios2, struct termios2, c_lflag, c_lflag);
+OFF(struct ax_termios2, struct termios2, c_line, c_line); OFF(struct ax_termios2, struct termios2, c_cc, c_cc);
+OFF(struct ax_termios2, struct termios2, c_ispeed, c_ispeed); OFF(struct ax_termios2, struct termios2, c_ospeed, c_ospeed);
+VAL(AX_TCGETS2, TCGETS2); VAL(AX_TCSETS2, TCSETS2); VAL(AX_TCSETSW2, TCSETSW2); VAL(AX_TCSETSF2, TCSETSF2);
+_Static_assert(_IOC_SIZE(AX_TCGETS2) == sizeof(struct ax_termios2), "TCGETS2 encodes the termios2 size");
+
 /* DRAFT ax_procinfo: no Linux counterpart, so fixed expected values. */
 _Static_assert(sizeof(struct ax_procinfo) == 80, "ax_procinfo size");
 _Static_assert(offsetof(struct ax_procinfo, pid) == 4 && offsetof(struct ax_procinfo, state) == 20 &&

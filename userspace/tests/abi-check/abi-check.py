@@ -147,6 +147,18 @@ case("ms_msync_prefixes_not_confused",
      len(ms_names) == 17 and "RDONLY" in ms_names and not re.search(r"^#define AX_MS_(ASYNC|INVALIDATE|SYNC)\b", htext, re.M),
      f"AX_MS_* names must be the 17 mount flags and never ASYNC/INVALIDATE/SYNC; got {sorted(ms_names)}")
 
+# tty ioctls added later: FIONBIO/FIOCLEX/FIONCLEX by name vs asm-generic/ioctls.h; TCGETS2 family recomputed from
+# the ioctl encoding with sizeof(struct termios2) = 4*4 + 1 + 19 + 4 + 4 = 44.
+fio_host = hostdefs("/usr/include/asm-generic/ioctls.h", "FIO")
+fio_ours = ours("FIO")
+case("fio_ioctls_match_host", set(fio_ours) == {"FIONREAD", "FIONBIO", "FIONCLEX", "FIOCLEX"} and all(fio_host.get(n) == v for n, v in fio_ours.items()),
+     f"ours {fio_ours} host {fio_host}")
+T2 = 4 * 4 + 1 + 19 + 4 + 4
+want2 = {"TCGETS2": ioc(IOC_R, "T", 0x2A, T2), "TCSETS2": ioc(IOC_W, "T", 0x2B, T2),
+         "TCSETSW2": ioc(IOC_W, "T", 0x2C, T2), "TCSETSF2": ioc(IOC_W, "T", 0x2D, T2)}
+got2 = {n: int(v, 0) for n, v in re.findall(r"^#define AX_(TCGETS2|TCSETS2|TCSETSW2|TCSETSF2)\s+(0x[0-9A-Fa-f]+)", htext, re.M)}
+case("termios2_ioctls_match_encoding", T2 == 44 and got2 == want2, f"ours {got2} want {want2}")
+
 # W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
 TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
          "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "
