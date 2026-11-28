@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Parse-time guards in the top Makefile.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 # clean/distclean must be the ONLY goal (otherwise `make -j8 iso clean` races).

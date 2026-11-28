@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # QEMU test: scheduler core (T008, L05-W08). Builds into build/sched/ only. Needs clang, ld.lld,
 # xorriso, limine, qemu, OVMF (same as scripts/mkiso.sh, scripts/run-qemu.sh).
 #   tests/qemu/sched.sh     pass = QEMU exit code 33 (isa-debug-exit 0x10) and no AXV-TEST FAIL

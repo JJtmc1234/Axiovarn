@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* kmain for the ring 3 dispatcher selftest. Replaces kernel/core/main.c in the overlay build. */
 #include <ax/printk.h>
 #include <ax/serial.h>

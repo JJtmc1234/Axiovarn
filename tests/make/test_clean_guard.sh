@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Guard against destructive clean/distclean. EVERY case here is `make -n` (nothing is deleted); the one real
 # clean runs on a sandbox dir. Refusal = rc 2, "refusing to clean|distclean", and no `rm` command printed.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }

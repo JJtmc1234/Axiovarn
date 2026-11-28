@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # T008 tests (L05-W14)
 
 Run: `make -C tests/t008/host check` (override ROOT_SCHED / ROOT_SYSCALL / ROOT_PROC / ROOT_EXEC to test other

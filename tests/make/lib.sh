@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Shared helpers for tests/make. Sourced, not executed.
 # Every test builds a throwaway sandbox: a copy of the real top-level Makefile and make/*.mk
 # plus STUB delegate scripts that log what they were called with. Nothing here touches the real tree.

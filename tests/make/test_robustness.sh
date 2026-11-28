@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Timeout validation, SMOKE ONLY last line, ISO overrides outside BUILD, flags stamps. Owner: L02-W06.
 # Uses lib.sh from L02-W07. Run: AX_ROOT=<tree with Makefile+make/> bash tests/make/test_robustness.sh
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }

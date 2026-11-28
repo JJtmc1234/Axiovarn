@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # clean removes only build/; distclean also removes .config; neither touches source files.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 populate() { mkdir -p "$SB/build/generated/ax" "$SB/build/obj"; echo x > "$SB/build/kernel.elf"; echo x > "$SB/build/generated/ax/autoconf.h"; }

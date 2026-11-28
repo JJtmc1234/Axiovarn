@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Build and run the ring 3 syscall selftest in QEMU, from THIS checkout (main by default).
 # Usage: run.sh [--negative | --negative-dispatch] [outdir]
 #   (no flag)             expect qemu rc=33 and 'AXV-TEST PASS syscall.ring3_dispatch'

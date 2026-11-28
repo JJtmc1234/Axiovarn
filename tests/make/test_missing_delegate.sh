@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Missing delegate => "make <t>: not yet available: <path> does not exist|is not executable (owner Lxx)", non-zero.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 rm -f "$SB/scripts/mkiso.sh" "$SB/scripts/run-qemu.sh" "$SB/tests/boot/axv-test"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # make -n must show what would run, must not run delegates, must not create build output.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 for t in iso run debug test clean; do

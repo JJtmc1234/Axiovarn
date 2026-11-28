@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # (a) optional userspace/Makefile.inc  (b) ISO input staleness (boot/limine.conf, scripts/mkiso.sh, LIMINE_DIR).
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 # ---- (a) no userspace include ----

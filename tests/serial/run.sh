@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Scratch goes under ~/.cache/axiovarn/L06-W05/ (not /tmp) and is deleted on exit.
 set -e
 cd "$(dirname "$0")/../.."

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # QEMU test: timer preemption, sleep, wait queues (T008, L05-W09). Builds into
 # ~/.cache/axiovarn/<id>/ (never /tmp). Needs clang, ld.lld, xorriso, limine, qemu, OVMF, KVM
 # (x2APIC via -cpu host: the xAPIC path needs ax_mmio_map, which does not exist yet).

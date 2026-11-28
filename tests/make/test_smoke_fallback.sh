@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # `make test` without tests/boot/axv-test falls back to normal iso + tests/boot/smoke.sh (banner check only).
 # With axv-test present it keeps the boot-test-ISO flow. Owner: L02-W06. Uses lib.sh from L02-W07.
 # Run: AX_ROOT=<tree with Makefile+make/> bash tests/make/test_smoke_fallback.sh
