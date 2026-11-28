@@ -25,7 +25,10 @@ Policy (deny by default, conservative on anything it cannot prove safe):
      host_cdrom, driver=nvme (userspace NVMe/VFIO), usb-host, vfio-*,
      scsi-generic, json: pseudo-protocol, fat:rw:, -readconfig, -set,
      -add-fd, -usbdevice, memory-backend-file, writable -virtfs/-fsdev.
-  4. Ambiguous option text (duplicate/contradictory readonly or snapshot
+  4. Headless only (JJ/Archie rule: agents never open GUI windows): argv must
+     contain "-display none" or -nographic; any other -display value and
+     -vnc/-spice/-sdl/-curses/-gtk are rejected.
+  5. Ambiguous option text (duplicate/contradictory readonly or snapshot
      keys, missing option values) is rejected.
 
 Limits (be honest): the guard only sees the command line. It cannot stop a
@@ -237,6 +240,32 @@ def _check_drive(name, value, snap_global, rw, cwd, out):
     out.append('writable drive (needs readonly=on or snapshot): -%s %s' % (name, value))
 
 
+GUI_OPTS = {'vnc': 'VNC server', 'spice': 'SPICE server', 'sdl': 'SDL window',
+            'curses': 'curses display', 'gtk': 'GTK window'}
+
+
+def _check_headless(argv, out):
+    """Agents never open GUI windows: require -display none or -nographic and
+    reject every other display/remote-display option."""
+    headless = False
+    for i, tok in enumerate(argv):
+        name = _opt_name(tok)
+        if name == 'nographic':
+            headless = True
+        elif name == 'display':
+            val = argv[i + 1] if i + 1 < len(argv) else None
+            if val is not None and val.strip().lower() == 'none':
+                headless = True
+            else:
+                out.append('-display %s not allowed: only "-display none"' % (
+                    'is missing its value' if val is None else repr(val)))
+        elif name in GUI_OPTS:
+            out.append('-%s not allowed (%s): agents never open GUI windows' % (
+                name, GUI_OPTS[name]))
+    if not headless:
+        out.append('no explicit headless display: pass "-display none" (or -nographic)')
+
+
 def check(argv, rw_dirs=(), cwd=None):
     """Return a list of violation strings; empty list means the argv is safe."""
     out = []
@@ -264,6 +293,7 @@ def check(argv, rw_dirs=(), cwd=None):
                 out.append('-%s is missing its value' % name)
             else:
                 _check_drive(name, argv[i + 1], snap_global, rw, cwd, out)
+    _check_headless(argv, out)
     seen, res = set(), []
     for m in out:
         if m not in seen:

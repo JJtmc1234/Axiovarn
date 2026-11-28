@@ -31,14 +31,58 @@ class Base(unittest.TestCase):
         with open(self.img, 'wb') as f:
             f.write(b'\0' * 512)
 
+    @staticmethod
+    def _hl(argv):
+        # most tests are about disks: give them a valid headless display
+        if any(a.lstrip('-') in ('display', 'nographic') for a in argv):
+            return list(argv)
+        return ['-display', 'none', *argv]
+
     def bad(self, *argv, **kw):
-        r = guard.check([Q, *argv], **kw)
+        r = guard.check([Q, *self._hl(argv)], **kw)
         self.assertTrue(r, 'expected rejection for %r' % (argv,))
         return r
 
     def ok(self, *argv, **kw):
-        r = guard.check([Q, *argv], **kw)
+        r = guard.check([Q, *self._hl(argv)], **kw)
         self.assertEqual(r, [], 'expected accept for %r, got %r' % (argv, r))
+
+
+class Headless(Base):
+    def test_missing_display_rejected(self):
+        r = guard.check([Q, '-m', '64'])
+        self.assertTrue(any('headless' in m for m in r), r)
+        self.assertTrue(guard.check([Q]))
+
+    def test_display_none_and_nographic_ok(self):
+        self.assertEqual(guard.check([Q, '-display', 'none']), [])
+        self.assertEqual(guard.check([Q, '--display', 'none']), [])
+        self.assertEqual(guard.check([Q, '-nographic']), [])
+        self.assertEqual(guard.check([Q, '-display', 'none', '-nographic']), [])
+
+    def test_gui_displays_rejected(self):
+        for v in ('gtk', 'sdl', 'spice-app', 'cocoa', 'curses', 'egl-headless',
+                  'vnc=:0', 'dbus', 'gtk,gl=on', 'none,x=y', ''):
+            with self.subTest(v=v):
+                self.assertTrue(guard.check([Q, '-display', v]))
+
+    def test_gui_even_with_headless_present(self):
+        self.assertTrue(guard.check([Q, '-display', 'none', '-display', 'gtk']))
+        self.assertTrue(guard.check([Q, '-nographic', '-display', 'sdl']))
+        self.assertTrue(guard.check([Q, '-display', 'gtk', '-display', 'none']))
+
+    def test_remote_display_options_rejected(self):
+        for o in (('-vnc', ':1'), ('-vnc', 'none'), ('-spice', 'port=5900,disable-ticketing=on'),
+                  ('-sdl',), ('-curses',), ('-gtk',)):
+            with self.subTest(o=o):
+                self.assertTrue(guard.check([Q, '-display', 'none', *o]))
+                self.assertTrue(guard.check([Q, '-nographic', *o]))
+
+    def test_display_missing_value(self):
+        self.assertTrue(guard.check([Q, '-nographic', '-display']))
+
+    def test_vga_is_not_a_window(self):
+        self.assertEqual(guard.check([Q, '-display', 'none', '-vga', 'std']), [])
 
 
 class DevicePaths(Base):
@@ -272,7 +316,7 @@ class Escapes(Base):
 
     def test_empty_and_nonstring(self):
         self.assertTrue(guard.check([]))
-        self.assertTrue(guard.check([Q, 5]))
+        self.assertTrue(guard.check([Q, 5, '-display', 'none']))
 
 
 class RealisticCommandLines(Base):
@@ -294,14 +338,14 @@ class RealisticCommandLines(Base):
         self.assertEqual(guard.check(argv, rw_dirs=[run]), [])
 
     def test_same_but_with_one_nvme_smuggled(self):
-        argv = [Q, '-m', '256M', '-cdrom', self.img,
+        argv = [Q, '-display', 'none', '-m', '256M', '-cdrom', self.img,
                 '-drive', 'file=%s,format=raw,if=none,id=x' % FAKE_NVME]
         self.assertTrue(guard.check(argv))
 
 
 class NoSideEffects(Base):
     def test_check_never_opens_files(self):
-        argv = [Q, '-drive', 'file=%s,readonly=on' % self.img, '-hda', FAKE_NVME,
+        argv = [Q, '-display', 'none', '-drive', 'file=%s,readonly=on' % self.img, '-hda', FAKE_NVME,
                 '-drive', 'file=%s,readonly=off' % self.img]
         with mock.patch.object(builtins, 'open', side_effect=AssertionError('open')), \
                 mock.patch.object(os, 'open', side_effect=AssertionError('os.open')):
@@ -309,8 +353,8 @@ class NoSideEffects(Base):
 
     def test_assert_safe(self):
         with self.assertRaises(guard.GuardError):
-            guard.assert_safe([Q, '-hda', self.img])
-        guard.assert_safe([Q, '-hda', self.img, '-snapshot'])
+            guard.assert_safe([Q, '-display', 'none', '-hda', self.img])
+        guard.assert_safe([Q, '-display', 'none', '-hda', self.img, '-snapshot'])
 
 
 class Cli(Base):
@@ -322,24 +366,27 @@ class Cli(Base):
                               capture_output=True, text=True, env=e)
 
     def test_exit_codes(self):
-        p = self.run_cli('--', Q, '-cdrom', self.img)
+        p = self.run_cli('--', Q, '-display', 'none', '-cdrom', self.img)
         self.assertEqual((p.returncode, p.stderr), (0, ''))
-        p = self.run_cli('--', Q, '-hda', FAKE_NVME)
+        p = self.run_cli('--', Q, '-display', 'none', '-hda', FAKE_NVME)
         self.assertEqual(p.returncode, 1)
         self.assertIn('REJECTED', p.stderr)
         p = self.run_cli()
         self.assertEqual(p.returncode, 2)
+        p = self.run_cli('--', Q, '-cdrom', self.img)  # no headless display
+        self.assertEqual(p.returncode, 1)
+        self.assertIn('headless', p.stderr)
 
     def test_without_separator(self):
-        self.assertEqual(self.run_cli(Q, '-hda', self.img).returncode, 1)
-        self.assertEqual(self.run_cli(Q, '-hda', self.img, '-snapshot').returncode, 0)
+        self.assertEqual(self.run_cli(Q, '-display', 'none', '-hda', self.img).returncode, 1)
+        self.assertEqual(self.run_cli(Q, '-display', 'none', '-hda', self.img, '-snapshot').returncode, 0)
 
     def test_rw_dir_option_and_env(self):
         run = os.path.join(self.d, 'run')
         os.mkdir(run)
         v = os.path.join(run, 'V.fd')
         open(v, 'wb').close()
-        argv = [Q, '-drive', 'if=pflash,unit=1,file=' + v]
+        argv = [Q, '-display', 'none', '-drive', 'if=pflash,unit=1,file=' + v]
         self.assertEqual(self.run_cli(*argv).returncode, 1)
         self.assertEqual(self.run_cli('--rw-dir', run, '--', *argv).returncode, 0)
         self.assertEqual(self.run_cli(*argv, env={'AXV_RUN_DIR': run}).returncode, 0)
