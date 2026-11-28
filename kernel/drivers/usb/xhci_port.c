@@ -63,7 +63,7 @@ static bool ctrl_alive(struct ax_xhci *x, const char *before)
 	return xhci_ctrl_check(x, before) == 0;
 }
 
-/* Set when the ring layer reports XHCI_E_BUSY: an earlier command never completed and W06's command ring is wedged.
+/* Set when a command times out or the ring layer reports XHCI_E_BUSY: a command never completed and W06's command ring is wedged.
  * Every later command would fail at once, so the scan stops like for a dead controller; recovery (controller reset and
  * ring re-init) is the core's job, not ours. W06 logs the line. */
 static bool g_wedged;
@@ -256,8 +256,10 @@ static int run_cmd(struct ax_xhci *x, int port, const char *what, u32 control, u
 		g_wedged = true;
 		return -1;
 	}
-	if (rc == XHCI_E_TIMEOUT)
+	if (rc == XHCI_E_TIMEOUT) {
+		g_wedged = true;   /* per W06 a timed-out command wedges the ring: the next command would fail at once */
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s timed out", port, what);
+	}
 	else if (rc == XHCI_E_CC || rc == XHCI_E_NOSLOTS)
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, cc=%u (%s)", port, what, res->cc, xhci_cc_name(res->cc));
 	else
