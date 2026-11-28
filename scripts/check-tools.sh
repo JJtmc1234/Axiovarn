@@ -76,6 +76,23 @@ say "Axiovarn tool check (read only)"
 check_tool "C compiler (clang)"   "$CC"      1 "install clang"                        --version
 check_tool "linker (ld.lld)"      "$LD"      1 "install lld"                          --version
 check_tool "make"                 "$MAKE"    1 "install make"                         --version
+# make must be GNU make 4.3 or newer: the top Makefile uses grouped targets (&:)
+if mpath=$(command -v "$MAKE" 2>/dev/null) && [ -x "$mpath" ]; then
+    mline=$("$mpath" --version 2>&1 | sed -n '1p')
+    mver=$(printf '%s\n' "$mline" | sed -n 's/^GNU Make \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
+    if [ -z "$mver" ]; then
+        printf 'MISSING  make version  "%s" is not GNU Make, need GNU Make 4.3 or newer (found: %s)\n' "$MAKE" "${mline:-no version output}"
+        note_missing "make>=4.3"
+    else
+        set -- $mver
+        if [ "$1" -gt 4 ] || { [ "$1" -eq 4 ] && [ "$2" -ge 3 ]; }; then
+            say "ok       make version  $1.$2 (>= 4.3 needed for grouped targets)"
+        else
+            printf 'MISSING  make version  found GNU Make %s.%s, need 4.3 or newer for grouped targets (&:)\n' "$1" "$2"
+            note_missing "make>=4.3"
+        fi
+    fi
+fi
 check_tool "xorriso"              "$XORRISO" 1 "install xorriso, needed to build the ISO" --version
 check_tool "qemu-system-x86_64"   "$QEMU"    1 "install qemu, needed to run and test" --version
 check_tool "python3"              "$PYTHON3" 1 "install python, needed by axconfig"   --version
