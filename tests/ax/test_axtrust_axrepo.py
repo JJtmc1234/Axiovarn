@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Trust tests against the real tools/ax/axrepo.py signing (W11, e8d2f93a):
 sign_file, verify_sig and the `sign` / `verify --pubkey/--keyring/--require-sig` CLI.
-Host-tested. Throwaway keys and packages are created under ~/.cache/axiovarn/L12-W14.
+Host-tested. Throwaway keys and packages are created under ~/.cache/axiovarn/scratch.
 Cross-checks axrepo against the independent reference in axtrust_ref.py.
 Run: python3 -m unittest tests/ax/test_axtrust_axrepo.py
 """
@@ -40,7 +40,7 @@ class AxrepoSignTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cache = os.path.expanduser("~/.cache/axiovarn/L12-W14")
+        cache = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(cache, exist_ok=True)
         cls._td = tempfile.TemporaryDirectory(dir=cache)
         cls.keys = cls._td.name

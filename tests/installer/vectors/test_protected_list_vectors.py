@@ -20,7 +20,7 @@ def expand(c):
 
 class Vectors(unittest.TestCase):
     def test_file_vectors(self):
-        root = os.path.expanduser("~/.cache/axiovarn/L09-W05"); os.makedirs(root, exist_ok=True)
+        root = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")); os.makedirs(root, exist_ok=True)
         d = tempfile.mkdtemp(dir=root)
         try:
             for v in V["file_vectors"]:

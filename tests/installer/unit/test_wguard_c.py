@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """TST-180..TST-192 run the independent C tests for tools/installer/wguard (wguard_indep.c).
-Builds with cc (ASan+UBSan) in a scratch dir under ~/.cache/axiovarn/L09-W10, runs on image
+Builds with cc (ASan+UBSan) in a scratch dir under ~/.cache/axiovarn/scratch, runs on image
 files only. Host-tested. Set AXIOVARN_INSTALLER_TOOLS to test a sibling worktree."""
 import os, re, shutil, subprocess, tempfile, unittest
 import _paths
@@ -15,7 +15,7 @@ class WGuardC(unittest.TestCase):
         cc = shutil.which("cc") or shutil.which("gcc")
         self.assertTrue(cc, "no C compiler")
         self.assertTrue(os.path.exists(os.path.join(WG, "wguard.c")), f"no wguard.c in {WG}")
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W10")
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(base, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=base) as d:
             exe = os.path.join(d, "wg_indep")

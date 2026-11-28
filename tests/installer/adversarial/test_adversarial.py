@@ -24,7 +24,7 @@ def sha(p):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        cache = os.path.expanduser("~/.cache/axiovarn/L09-W11")
+        cache = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(cache, exist_ok=True)
         self.d = tempfile.mkdtemp(prefix="adv-", dir=cache)
         self.addCleanup(shutil.rmtree, self.d, True)

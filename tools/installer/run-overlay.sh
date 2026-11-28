@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: MIT
 # Overlay the committed tips of agent/L09-W01..W14 (docs/tools/tests/installer only) into a scratch dir,
 # run every installer test there and print per-suite results plus a one-line total.
-# Host-only. Never opens a device. Scratch under SCRATCH (default ~/.cache/axiovarn/L09-W15), removed unless KEEP=1.
+# Host-only. Never opens a device. Scratch under SCRATCH (default ~/.cache/axiovarn/scratch), removed unless KEEP=1.
 # usage: run-overlay.sh   (run from any worktree of the repo)
 set -u
 # Runs compiled code (tests build and load wguard via cc/ctypes) that can fault. Not allowed on Mother until a
 # dumpable=0 / coredumpctl check is wired in (L09 ruling after the wg1 SIGSEGV, 2026-11-28).
 [ "${AXIOVARN_ALLOW_COMPILED:-0}" = 1 ] || { echo "run-overlay.sh: refusing to run compiled code (see header). Set AXIOVARN_ALLOW_COMPILED=1 only once the dumpable rule is wired in." >&2; exit 3; }
-SCRATCH=${SCRATCH:-$HOME/.cache/axiovarn/L09-W15}; mkdir -p "$SCRATCH"
+SCRATCH=${SCRATCH:-${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}}; mkdir -p "$SCRATCH"
 O=$(mktemp -d -p "$SCRATCH" overlay.XXXXXX); [ "${KEEP:-0}" = 1 ] || trap 'rm -rf "$O"' EXIT
 tips=""
 for n in 01 02 03 04 05 06 07 08 09 10 11 12 13 14; do

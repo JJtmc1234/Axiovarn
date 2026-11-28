@@ -241,7 +241,7 @@ class TestPlanEngine(unittest.TestCase):
     def test_INV_03_plan_flag_protected_refuses_any_operation(self):
         p = _plan(); p["device"]["protected"] = True; self.rejects(p)
     def test_INV_57_cli_check_without_or_with_bad_list_refused(self):
-        d = tempfile.mkdtemp(prefix="p57-", dir=os.path.expanduser("~/.cache/axiovarn/L09-W11"))
+        d = tempfile.mkdtemp(prefix="p57-", dir=os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")))
         self.addCleanup(shutil.rmtree, d, True)
         pp = os.path.join(d, "plan.json"); p = _plan()
         with open(pp, "w") as f: json.dump(p, f)
@@ -266,7 +266,7 @@ class TestPlanEngine(unittest.TestCase):
             self.assertNotEqual(run("--protected-serials", unreadable), 0, "list unreadable")
     def test_INV_57_cli_empty_list_file_is_not_an_empty_list(self):
         """Same rule as W08 (!none sentinel): an empty or truncated list file must be refused."""
-        d = tempfile.mkdtemp(prefix="p57e-", dir=os.path.expanduser("~/.cache/axiovarn/L09-W11"))
+        d = tempfile.mkdtemp(prefix="p57e-", dir=os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")))
         self.addCleanup(shutil.rmtree, d, True)
         pp = os.path.join(d, "plan.json"); p = _plan()
         with open(pp, "w") as f: json.dump(p, f)
@@ -290,12 +290,12 @@ def build_wguard():
     src = os.path.join(P_WG, "wguard.c")
     if not os.path.exists(src) or shutil.which("cc") is None:
         return None
-    out = tempfile.mkdtemp(prefix="wg-", dir=os.path.expanduser("~/.cache/axiovarn/L09-W11"))
+    out = tempfile.mkdtemp(prefix="wg-", dir=os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")))
     so = os.path.join(out, "libwg.so")
     r = subprocess.run(["cc", "-shared", "-fPIC", "-O1", "-o", so, src, "-I", P_WG], capture_output=True)
     return (so, out) if r.returncode == 0 else None
 
-os.makedirs(os.path.expanduser("~/.cache/axiovarn/L09-W11"), exist_ok=True)
+os.makedirs(os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")), exist_ok=True)
 _WG = build_wguard()
 import atexit
 if _WG: atexit.register(shutil.rmtree, _WG[1], True)
@@ -323,7 +323,7 @@ class TestWguard(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(_WG[1], True)
     def setUp(self):
-        self.d = tempfile.mkdtemp(prefix="wgt-", dir=os.path.expanduser("~/.cache/axiovarn/L09-W11"))
+        self.d = tempfile.mkdtemp(prefix="wgt-", dir=os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")))
         self.addCleanup(shutil.rmtree, self.d, True)
         self.img = os.path.join(self.d, "t.img")
         with open(self.img, "wb") as f: f.write(os.urandom(1 << 20))

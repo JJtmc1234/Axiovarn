@@ -2,7 +2,7 @@
 # path<TAB>reason; per-file exceptions for check-guard-bypass.sh (INV-19b), re-review on each change
 tests/installer/wguard/test_wguard.c	W08 guard unit test: writes only temp image files it creates itself, needed to exercise the guard (reviewed by W15)
 tests/installer/multiboot/test_detect.py	W03 detection test: writes only fake images it builds in a temp dir (W15 reviewed)
-tests/installer/unit/test_ptbackup.py	W12 test: writes only fake images in a mkdtemp dir under ~/.cache/axiovarn/L09-W12, removed in cleanup; /dev/null only asserted as refused (W15 checked a1d6cbd2)
+tests/installer/unit/test_ptbackup.py	W12 test: writes only fake images in a mkdtemp dir under ~/.cache/axiovarn/scratch, removed in cleanup; /dev/null only asserted as refused (W15 checked a1d6cbd2)
 tests/installer/wguard/test_protected_vectors.c	W08 test: own mkdtemp dir under TMPDIR, writes only disk.img/list/audit it creates there, removes them; vectors JSON from argv opened read-only (W15 read the file)
 tools/installer/apply_driver.py	W04: only opens the audit log file (O_APPEND, O_NOFOLLOW, refuses /dev); disk writes are expected to go through the guard. Per-file allow hides new opens in this file: re-review each round (W15 read lines 130-138)
 tools/installer/ptbackup.py	W12: remaining write-opens are the restore journal and audit log (text files), image restore now goes via the guard per W12 (W15 read journal/audit sites, did not audit the restore path)

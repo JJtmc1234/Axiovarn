@@ -7,7 +7,7 @@ from fakenvram import FakeNvram, NvramError
 
 class T(unittest.TestCase):
     def setUp(self):
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W06")  # scratch rule: never /tmp
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))  # scratch rule: never /tmp
         os.makedirs(base, exist_ok=True)
         self.d = tempfile.mkdtemp(prefix="nvram-", dir=base)
         self.addCleanup(shutil.rmtree, self.d, ignore_errors=True)

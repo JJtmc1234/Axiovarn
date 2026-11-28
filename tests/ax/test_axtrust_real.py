@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for tools/ax/axtrust.py (W04, 86c34107) against docs/ax/TRUST.md draft 4.
 Host-tested. Needs the openssl CLI (skipped cleanly if missing). Throwaway keys
-live in a temp dir under ~/.cache/axiovarn/L12-W14. axtrust_ref.py is used only
+live in a temp dir under ~/.cache/axiovarn/scratch. axtrust_ref.py is used only
 as an independent cross-check of the signature format.
 Run: python3 -m unittest tests/ax/test_axtrust_real.py
 """
@@ -34,7 +34,7 @@ NOW = epoch("2026-11-28T12:00:00Z")
 class TrustRealTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cache = os.path.expanduser("~/.cache/axiovarn/L12-W14")
+        cache = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(cache, exist_ok=True)
         cls._td = tempfile.TemporaryDirectory(dir=cache)
         cls.keydir = cls._td.name

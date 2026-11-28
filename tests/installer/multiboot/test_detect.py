@@ -11,7 +11,7 @@ Run: python3 -I tests/installer/multiboot/test_detect.py   (exit 3 if tests were
 import hashlib, importlib.machinery, importlib.util, os, shutil, struct, subprocess, sys, tempfile, unittest, zlib
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-SCRATCH = os.path.expanduser("~/.cache/axiovarn/L09-W03")
+SCRATCH = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
 
 
 def load(path, name):

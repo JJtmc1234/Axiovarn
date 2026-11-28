@@ -25,11 +25,11 @@ def load_tool(name):
 
 
 def mkdtemp(prefix="axtest-"):
-    """Scratch dir under ~/.cache/axiovarn/L12-W13 (project rule: not /tmp).
+    """Scratch dir under ~/.cache/axiovarn/scratch (project rule: not /tmp).
 
     Callers remove it themselves (addCleanup(shutil.rmtree, d, True)).
     """
     import tempfile
-    root = os.path.join(os.path.expanduser("~"), ".cache", "axiovarn", "L12-W13")
+    root = os.path.join(os.path.expanduser("~"), ".cache", "axiovarn", "scratch")
     os.makedirs(root, exist_ok=True)
     return tempfile.mkdtemp(prefix=prefix, dir=root)

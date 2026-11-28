@@ -22,13 +22,13 @@ static void pj(char *o, size_t n, const char *dir, const char *name)
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
-/* Scratch never under /tmp: $TMPDIR if set, else ~/.cache/axiovarn/L09-W08. */
+/* Scratch never under /tmp: $TMPDIR if set, else ~/.cache/axiovarn/scratch. */
 static const char *scratch_root(char *buf, size_t n)
 {
 	const char *t = getenv("TMPDIR");
 	if (t && *t) return t;
 	const char *h = getenv("HOME");
-	snprintf(buf, n, "%s/.cache/axiovarn/L09-W08", h ? h : ".");
+	snprintf(buf, n, "%s/.cache/axiovarn/scratch", h ? h : ".");
 	mkdir(buf, 0700);
 	return buf;
 }

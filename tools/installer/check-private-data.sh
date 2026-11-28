@@ -10,7 +10,7 @@
 set -u
 umask 077
 if [ "${1:-}" = "--selftest" ]; then
-  me=$(readlink -f "$0"); d=$(mktemp -d -p "${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/L09-W15}" selftest.XXXXXX) || exit 2
+  me=$(readlink -f "$0"); d=$(mktemp -d -p "${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}" selftest.XXXXXX) || exit 2
   trap 'rm -rf "$d"' EXIT
   printf 'ZZTESTSERIAL99\n' > "$d/p.local"; printf 'a line with zztestserial99 inside\n' > "$d/bad.txt"; printf 'nothing here\n' > "$d/good.txt"
   mkdir "$d/clean"; cp "$d/good.txt" "$d/clean/"; fail=0
@@ -21,7 +21,7 @@ if [ "${1:-}" = "--selftest" ]; then
   out=$(AXIOVARN_PRIVATE_PATTERNS="$d/p.local" "$me" "$d/clean" 2>&1); [ $? -eq 0 ] || { echo "selftest: clean tree flagged"; fail=1; }
   [ $fail -eq 0 ] && echo "selftest: ok (host-tested)"; exit $fail
 fi
-SC=${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/L09-W15}; mkdir -p "$SC" || exit 2
+SC=${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}; mkdir -p "$SC" || exit 2
 pf=$(mktemp -p "$SC" pat.XXXXXX) || exit 2
 trap 'rm -f "$pf"' EXIT
 python3 -I - "$pf" "${AXIOVARN_PRIVATE_PATTERNS:-$HOME/.config/axiovarn/private-patterns.local}" <<'PY'

@@ -26,7 +26,7 @@ scan() {
   return $bad
 }
 selftest() {
-  mkdir -p "${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/L09-W15}"; t=$(mktemp -d -p "${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/L09-W15}") || exit 2; trap 'rm -rf "$t"' EXIT
+  mkdir -p "${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}"; t=$(mktemp -d -p "${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}") || exit 2; trap 'rm -rf "$t"' EXIT
   mkdir -p "$t/tools/installer/wguard" "$t/tests/installer"
   echo 'int f(){ return open("x", O_WRONLY); }' > "$t/tools/installer/wguard/ok.c"       # inside guard: ignored
   echo 'import os; os.open(p, os.O_RDWR)' > "$t/tools/installer/bad1.py"

@@ -4,8 +4,8 @@
 # A pass here is evidence level "host-tested". Fails if zero tests ran.
 set -eu
 cd "$(dirname "$0")"
-mkdir -p "$HOME/.cache/axiovarn/L09-W10"
-out=$(mktemp -p "$HOME/.cache/axiovarn/L09-W10" axv-unit.XXXXXX)
+mkdir -p "${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}"
+out=$(mktemp -p "${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}" axv-unit.XXXXXX)
 trap 'rm -f "$out"' EXIT
 rc=0
 python3 -I -B -m unittest discover -v -s . -p 'test_*.py' >"$out" 2>&1 || rc=$?

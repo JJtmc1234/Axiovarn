@@ -2,7 +2,7 @@
 """End-to-end INV-57 tests for tools/installer/apply_driver.py. HOST-TESTED, fake image files only.
 
 Oracle: sha256 of the whole image, and byte comparison outside the plan's write ranges.
-Scratch: ~/.cache/axiovarn/L09-W04/, removed after each test.
+Scratch: ~/.cache/axiovarn/scratch/, removed after each test.
 """
 import hashlib, importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
 
@@ -12,8 +12,8 @@ MKF = os.path.join(TOOLS, "mkfakedisk")
 MiB = 1 << 20
 
 
-_CACHE = tempfile.mkdtemp(prefix="gc-", dir=(os.makedirs(os.path.expanduser("~/.cache/axiovarn/L09-W04"), exist_ok=True)
-                                              or os.path.expanduser("~/.cache/axiovarn/L09-W04")))
+_CACHE = tempfile.mkdtemp(prefix="gc-", dir=(os.makedirs(os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")), exist_ok=True)
+                                              or os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))))
 os.environ["APPLY_DRIVER_GUARD_CACHE"] = _CACHE
 import atexit; atexit.register(shutil.rmtree, _CACHE, True)
 
@@ -43,7 +43,7 @@ auth, plan_mod = load("authparse"), load("plan")
 
 class T(unittest.TestCase):
     def setUp(self):
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W04"); os.makedirs(base, exist_ok=True)
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")); os.makedirs(base, exist_ok=True)
         self.d = tempfile.mkdtemp(prefix="drvt-", dir=base)
         self.addCleanup(shutil.rmtree, self.d, True)
         self.byid = os.path.join(self.d, "by-id")
