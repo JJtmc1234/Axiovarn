@@ -203,6 +203,23 @@ static void drain(void) { while (ax_sched_ready_count() || !(waiter_done && slee
  * FOREVER, so nothing but that IRQ's handler can end the wait (the tick cannot: no timeout). With
  * -DAX_PREEMPT_IRQ_NOPRODUCER the handler sets the state but never calls wake_one: the wait never ends and
  * the checks FAIL (negative control, QEMU rc 35). x2APIC only: xAPIC would need ax_mmio_map (not in tree). */
+
+#ifdef AX_WAIT_BIND_SELFTEST
+/* --- test 7: the axfs/wait.h binder (kernel/sched/wait_bind.c) --------------------------------------------------
+ * Built only when L07's axfs/wait.h is in the tree (tests/qemu/preempt.sh adds -DAX_WAIT_BIND_SELFTEST then).
+ * A channel waiter sleeps FOREVER in ax_wait_until; only the self-IPI handler's ax_wake can end it. */
+#include <ax/syscall.h>          /* AX_EINTR */
+#include <axfs/wait.h>
+uint64_t ax_tty_now_ms(void);
+static volatile int bind_flag, bind_rc = 99, bind_done, bind_irq_runs;
+static volatile int bind_i_rc = 99, bind_i_done;
+static struct ax_thread *bind_i_target;
+static int bind_chan_a, bind_chan_b;
+static int bind_cond(void *arg) { (void)arg; return bind_flag; }
+static void bind_thread(void *arg) { (void)arg; bind_rc = ax_wait_until(&bind_chan_a, bind_cond, 0); bind_done = 1; }
+static void bind_i_thread(void *arg) { (void)arg; bind_i_rc = ax_wait_until(&bind_chan_b, bind_cond, 0); bind_i_done = 1; }
+#endif
+
 static struct ax_waitq wq2 = AX_WAITQ_INIT;
 static volatile int irq_mode, irq_runs, irq_flag, irq_queued, irq_cur_is_target, irq_r1, irq_r2;
 static struct ax_thread *irq_target, *irq_t2;
@@ -280,18 +297,6 @@ static void hk_thread(void *arg)
 
 
 #ifdef AX_WAIT_BIND_SELFTEST
-/* --- test 7: the axfs/wait.h binder (kernel/sched/wait_bind.c) --------------------------------------------------
- * Built only when L07's axfs/wait.h is in the tree (tests/qemu/preempt.sh adds -DAX_WAIT_BIND_SELFTEST then).
- * A channel waiter sleeps FOREVER in ax_wait_until; only the self-IPI handler's ax_wake can end it. */
-#include <axfs/wait.h>
-uint64_t ax_tty_now_ms(void);
-static volatile int bind_flag, bind_rc = 99, bind_done, bind_irq_runs;
-static volatile int bind_i_rc = 99, bind_i_done;
-static struct ax_thread *bind_i_target;
-static int bind_chan_a, bind_chan_b;
-static int bind_cond(void *arg) { (void)arg; return bind_flag; }
-static void bind_thread(void *arg) { (void)arg; bind_rc = ax_wait_until(&bind_chan_a, bind_cond, 0); bind_done = 1; }
-static void bind_i_thread(void *arg) { (void)arg; bind_i_rc = ax_wait_until(&bind_chan_b, bind_cond, 0); bind_i_done = 1; }
 static volatile uint64_t bm_t0, bm_t1; static volatile int bm_rc = 99, bm_done;
 static void bind_ms_thread(void *arg)
 {
