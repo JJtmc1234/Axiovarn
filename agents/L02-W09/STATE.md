@@ -1,14 +1,13 @@
 # L02-W09 STATE
 
-Worker L02-W09 under lead L02. Branch agent/L02-W09. Project is now Axiovarn.
+Branch agent/L02-W09. Task: T002 sub-task, scripts/check-tools.sh and `make doctor` target text.
 
 ## Status
-IDLE. Merged main (new CLAUDE.md, docs, scripts). Read CLAUDE.md, ORGANIZATION.md, PHILOSOPHY.md, TODO.md.
-No task assigned. Waiting for L02 to assign work.
-
-## Task
-None.
+REVIEW. scripts/check-tools.sh written and run on Mother.
+Run results: all present gives rc 0, forced missing clang/OVMF/limine files gives rc 1 listing exactly those, bad flag rc 2.
+Not run: inside a real Makefile (no top Makefile on my branch yet). Target text sent to W01 and L02.
 
 ## Notes
-Org is 8 leads with 15 workers each. I talk only to L02 and my siblings under L02, never to Archie.
-TODO.md has T001 to T019, all AVAILABLE. Claims go through L02.
+Required: clang, ld.lld, make, xorriso, qemu-system-x86_64, python3, limine, OVMF CODE, limine data files.
+Optional notes: git, qemu-img, /dev/kvm.
+Read only. Overrides by env: CC LD MAKE XORRISO QEMU PYTHON3 LIMINE OVMF_CODE LIMINE_DIR.
