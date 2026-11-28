@@ -175,6 +175,42 @@ dt_ours = {n: int(v) for n, v in re.findall(r"^#define AX_DT_(\w+)\s+(\d+)\s*$",
 dt_host = {n: int(v) for n, v in re.findall(r"^\s*DT_(\w+)\s*=\s*(\d+)", read("/usr/include/dirent.h"), re.M)} if os.path.exists("/usr/include/dirent.h") else {}
 case("dt_types_match_glibc_dirent_h", len(dt_ours) == 9 and dt_ours == dt_host, f"ours {dt_ours} host {dt_host}")
 
+# futex / arch_prctl / flock / sigaltstack / rlimit constants by name against the host header text.
+def hostdefs2(paths, prefix):
+    out = {}
+    for path in paths:
+        if os.path.exists(path):
+            for n, v in re.findall(r"^#\s*define\s+(" + prefix + r"\w*)\s+\(?\s*(-?(?:0x[0-9A-Fa-f]+|\d+))\s*\)?\s*(?:/\*.*)?$", read(path), re.M):
+                out[n] = int(v, 0)
+    return out
+for name, prefix, paths, expect in [
+        ("futex", "FUTEX_", ["/usr/include/linux/futex.h"], 4),
+        ("arch_prctl", "ARCH_", ["/usr/include/asm/prctl.h"], 4),
+        ("flock", "LOCK_", ["/usr/include/asm-generic/fcntl.h"], 4),
+        ("sigaltstack", "SS_", ["/usr/include/linux/signal.h"], 2),
+        ("rlimit", "RLIMIT_", ["/usr/include/asm-generic/resource.h"], 16)]:
+    o, h = ours(prefix), hostdefs2(paths, prefix)
+    want = {"futex": {"WAIT", "WAKE", "PRIVATE_FLAG", "CLOCK_REALTIME"}}.get(name)
+    bad = [(n, v, h.get(prefix + n)) for n, v in o.items() if h.get(prefix + n) != v] if False else [(n, v, h.get(n)) for n, v in o.items() if h.get(n) != v]
+    case(f"{name}_constants_match_host", len(o) == expect and not bad, f"ours {len(o)} (want {expect}); mismatches (name, ours, host): {bad}")
+mss = ours("MINSIGSTKSZ")
+case("minsigstksz_matches_host", mss == hostdefs2(["/usr/include/asm/signal.h"], "MINSIGSTKSZ") and len(mss) == 1, f"ours {mss}")
+rinf = re.search(r"^#define AX_RLIM_INFINITY\s+\(~0ULL\)\s*$", htext, re.M)
+case("rlim_infinity_is_all_ones", bool(rinf) and "(~0UL)" in read("/usr/include/asm-generic/resource.h"), "AX_RLIM_INFINITY must be (~0ULL) like the kernel's (~0UL)")
+case("rlimit_names_complete", {n[7:] for n in ours("RLIMIT_")} == {"CPU", "FSIZE", "DATA", "STACK", "CORE", "RSS", "NPROC", "NOFILE", "MEMLOCK", "AS", "LOCKS", "SIGPENDING", "MSGQUEUE", "NICE", "RTPRIO", "RTTIME"}, "all 16 RLIMIT_* names")
+
+# L10's names: explicit lists compared by name and value with the host header text (kernel uapi; fcntl also glibc's bits).
+for name, nl, paths in [
+        ("clone_flags", ["CLONE_VM", "CLONE_FS", "CLONE_FILES", "CLONE_SIGHAND", "CLONE_THREAD", "CLONE_SETTLS", "CLONE_PARENT_SETTID", "CLONE_CHILD_CLEARTID", "CLONE_CHILD_SETTID"], ["/usr/include/linux/sched.h"]),
+        ("fcntl_cmds", ["F_DUPFD", "F_GETFD", "F_SETFD", "F_GETFL", "F_SETFL", "FD_CLOEXEC"], ["/usr/include/asm-generic/fcntl.h"]),
+        ("fcntl_dupfd_cloexec", ["F_DUPFD_CLOEXEC"], ["/usr/include/bits/fcntl-linux.h"]),
+        ("map_more_flags", ["MAP_GROWSDOWN", "MAP_NORESERVE", "MAP_POPULATE", "MAP_STACK"], ["/usr/include/asm-generic/mman.h", "/usr/include/asm-generic/mman-common.h"]),
+        ("timer_abstime", ["TIMER_ABSTIME"], ["/usr/include/linux/time.h"]),
+        ("access_modes", ["R_OK", "W_OK", "X_OK", "F_OK"], ["/usr/include/unistd.h"])]:
+    h = hostdefs2(paths, "(?:" + "|".join(nl) + ")")
+    o = {n: v for n, v in ours("(?:" + "|".join(nl) + ")").items() if n in nl}
+    case(f"{name}_match_host", set(o) == set(nl) and all(h.get(n) == o[n] for n in nl), f"ours {o} host {h}")
+
 # W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
 TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
          "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "

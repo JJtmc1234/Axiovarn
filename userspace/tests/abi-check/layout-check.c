@@ -16,6 +16,12 @@
 #include <linux/fs.h>
 #include <linux/time.h>
 #include <linux/resource.h>
+#include <linux/futex.h>
+#include <linux/sched.h>
+#include <linux/times.h>
+#include <asm/mman.h>
+#include <asm/prctl.h>
+#include <linux/signal.h>
 #include <linux/random.h>
 #include <linux/posix_types.h>
 #include <asm/poll.h>
@@ -401,6 +407,47 @@ VAL(AX_AT_NO_AUTOMOUNT, AT_NO_AUTOMOUNT);
 VAL(AX_AT_EMPTY_PATH, AT_EMPTY_PATH);
 VAL(AX_AT_EACCESS, AT_EACCESS);
 VAL(AX_AT_REMOVEDIR, AT_REMOVEDIR);
+
+VAL(AX_FUTEX_WAIT, FUTEX_WAIT); VAL(AX_FUTEX_WAKE, FUTEX_WAKE);
+VAL(AX_FUTEX_PRIVATE_FLAG, FUTEX_PRIVATE_FLAG); VAL(AX_FUTEX_CLOCK_REALTIME, FUTEX_CLOCK_REALTIME);
+VAL(AX_ARCH_SET_GS, ARCH_SET_GS); VAL(AX_ARCH_SET_FS, ARCH_SET_FS); VAL(AX_ARCH_GET_FS, ARCH_GET_FS); VAL(AX_ARCH_GET_GS, ARCH_GET_GS);
+VAL(AX_LOCK_SH, LOCK_SH); VAL(AX_LOCK_EX, LOCK_EX); VAL(AX_LOCK_NB, LOCK_NB); VAL(AX_LOCK_UN, LOCK_UN);
+VAL(AX_SS_ONSTACK, SS_ONSTACK); VAL(AX_SS_DISABLE, SS_DISABLE); VAL(AX_MINSIGSTKSZ, MINSIGSTKSZ);
+SZ(struct ax_stack_t, stack_t);
+_Static_assert(sizeof(struct ax_stack_t) == 24, "stack_t is 24 bytes");
+OFF(struct ax_stack_t, stack_t, ss_sp, ss_sp); OFF(struct ax_stack_t, stack_t, ss_flags, ss_flags); OFF(struct ax_stack_t, stack_t, ss_size, ss_size);
+VAL(AX_RLIMIT_CPU, RLIMIT_CPU);
+VAL(AX_RLIMIT_FSIZE, RLIMIT_FSIZE);
+VAL(AX_RLIMIT_DATA, RLIMIT_DATA);
+VAL(AX_RLIMIT_STACK, RLIMIT_STACK);
+VAL(AX_RLIMIT_CORE, RLIMIT_CORE);
+VAL(AX_RLIMIT_RSS, RLIMIT_RSS);
+VAL(AX_RLIMIT_NPROC, RLIMIT_NPROC);
+VAL(AX_RLIMIT_NOFILE, RLIMIT_NOFILE);
+VAL(AX_RLIMIT_MEMLOCK, RLIMIT_MEMLOCK);
+VAL(AX_RLIMIT_AS, RLIMIT_AS);
+VAL(AX_RLIMIT_LOCKS, RLIMIT_LOCKS);
+VAL(AX_RLIMIT_SIGPENDING, RLIMIT_SIGPENDING);
+VAL(AX_RLIMIT_MSGQUEUE, RLIMIT_MSGQUEUE);
+VAL(AX_RLIMIT_NICE, RLIMIT_NICE);
+VAL(AX_RLIMIT_RTPRIO, RLIMIT_RTPRIO);
+VAL(AX_RLIMIT_RTTIME, RLIMIT_RTTIME);
+VAL(AX_RLIM_NLIMITS, RLIM_NLIMITS);
+_Static_assert(AX_RLIM_INFINITY == (unsigned long long)RLIM_INFINITY, "AX_RLIM_INFINITY");
+SZ(struct ax_rlimit, struct rlimit);
+_Static_assert(sizeof(struct ax_rlimit) == 16, "rlimit is 16 bytes");
+OFF(struct ax_rlimit, struct rlimit, rlim_cur, rlim_cur); OFF(struct ax_rlimit, struct rlimit, rlim_max, rlim_max);
+
+VAL(AX_TIMER_ABSTIME, TIMER_ABSTIME);
+VAL(AX_MAP_GROWSDOWN, MAP_GROWSDOWN); VAL(AX_MAP_NORESERVE, MAP_NORESERVE); VAL(AX_MAP_POPULATE, MAP_POPULATE); VAL(AX_MAP_STACK, MAP_STACK);
+VAL(AX_F_DUPFD, F_DUPFD); VAL(AX_F_GETFD, F_GETFD); VAL(AX_F_SETFD, F_SETFD); VAL(AX_F_GETFL, F_GETFL); VAL(AX_F_SETFL, F_SETFL);
+VAL(AX_F_DUPFD_CLOEXEC, F_DUPFD_CLOEXEC); VAL(AX_FD_CLOEXEC, FD_CLOEXEC);
+VAL(AX_CLONE_VM, CLONE_VM); VAL(AX_CLONE_FS, CLONE_FS); VAL(AX_CLONE_FILES, CLONE_FILES); VAL(AX_CLONE_SIGHAND, CLONE_SIGHAND);
+VAL(AX_CLONE_THREAD, CLONE_THREAD); VAL(AX_CLONE_SETTLS, CLONE_SETTLS); VAL(AX_CLONE_PARENT_SETTID, CLONE_PARENT_SETTID);
+VAL(AX_CLONE_CHILD_CLEARTID, CLONE_CHILD_CLEARTID); VAL(AX_CLONE_CHILD_SETTID, CLONE_CHILD_SETTID);
+SZ(struct ax_tms, struct tms); _Static_assert(sizeof(struct ax_tms) == 32, "tms is 32 bytes");
+OFF(struct ax_tms, struct tms, tms_utime, tms_utime); OFF(struct ax_tms, struct tms, tms_stime, tms_stime);
+OFF(struct ax_tms, struct tms, tms_cutime, tms_cutime); OFF(struct ax_tms, struct tms, tms_cstime, tms_cstime);
 
 /* DRAFT ax_procinfo: no Linux counterpart, so fixed expected values. */
 _Static_assert(sizeof(struct ax_procinfo) == 80, "ax_procinfo size");
