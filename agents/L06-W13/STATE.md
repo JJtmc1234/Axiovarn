@@ -1,6 +1,17 @@
 # L06-W13 STATE
-- Status: IDLE, waiting for assignment from L06
-- Merged main (Axiovarn rename, 8 leads x 15 workers). Read CLAUDE.md, docs/ORGANIZATION.md, TODO.md (T001-T019 all AVAILABLE, none owned).
-- Comms: talk only to lead L06 and L06 siblings. Not Archie.
-- Branch: agent/L06-W13
-- Current task: none
+- Status: STANDBY (prep only). Base T001 is W01-W07's job; I start after it boots.
+- Comms: only lead L06 and L06 siblings. Not Archie.
+- Branch: agent/L06-W13. No code in shared files yet.
+
+## Follow-up task (from L06): framebuffer text output
+Plan:
+- Request: LIMINE_FRAMEBUFFER_REQUEST (revision 0 is enough), in the requests section next to W02's requests in boot.c. I will ask W02 to add it, or ask L06 who owns the edit. I will not edit boot.c myself.
+- Spec facts (from limine.h/PROTOCOL, 0BSD header): response has revision, framebuffer_count, framebuffers[]. Each fb: address (already HHDM-mapped virtual), width, height, pitch (BYTES per row, not width*bpp), bpp, memory_model (RGB=1), r/g/b mask size+shift. Handle null response / count 0 by silently doing nothing (serial stays primary).
+- Pixel write: support bpp 32 first (common under OVMF GOP). Compose with mask shifts, do not hardcode BGRA. Skip other bpp with a serial warning.
+- Files I will own: kernel/drivers/fb.c, kernel/include/ax/fb.h, kernel/drivers/font8x16.c (names to confirm with L06).
+- API: fb_init(resp), fb_putc(c), fb_puts(s), fb_clear(). Handles \n \r \t \b, scrolling by memmove of rows (needs own mem helpers, freestanding, no libc), fixed fg/bg colours.
+- Hook into printk via the log.h hook (W06) so output goes to serial and fb. Needs W06 agreement.
+- Font: no system bitmap font found on this machine. License-safe plan: author an original 8x16 ASCII 0x20-0x7E bitmap font myself (no third party), with a license header. Fallback only if L06 prefers: a public-domain font after verifying its license text.
+- Test: QEMU OVMF with a display (not -display none), take a screenshot via QEMU monitor `screendump` and view it; also a headless check that boot still reaches the serial banner. Only report what I actually ran.
+- Risk: before the framebuffer exists nothing is drawn; kernel must not fault if the request is unanswered.
+- Note: I read an older limine.h from another local project only as a reference. The shared header will be W02's vendored one; I will check field names against that.
