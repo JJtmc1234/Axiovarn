@@ -32,6 +32,7 @@ struct rf {
 	unsigned hse_on_db0;              /* >0: the Nth doorbell-0 write finds the controller dying: HSE+HCH, nothing processed */
 	unsigned db0_seen;
 	unsigned n_usbsts_reads;
+	unsigned n_bad_dma;               /* the driver gave the controller an address that is not in a live DMA block */
 	int slot_override;                /* >=0: Enable Slot returns this slot id */
 	uint8_t next_slot;
 	/* observations */

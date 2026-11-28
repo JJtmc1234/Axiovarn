@@ -21,10 +21,14 @@ void rf_free(struct rf *f) { free(f); }
 static void ev_load(struct rf *f)             /* learn the event ring from ERSTBA when it is first needed */
 {
 	if (f->ev || !f->erstba) return;
-	const uint32_t *e = (const uint32_t *)H(f->erstba);
-	f->ev_bus = ((uint64_t)e[1] << 32) | e[0];
+	const uint32_t *e = (const uint32_t *)rfmem_host(f->erstba, 16);
+	if (!e) { f->n_bad_dma++; return; }
+	uint64_t eb = ((uint64_t)e[1] << 32) | e[0];
+	uint32_t en = e[2] & 0xFFFF;
+	if (!rfmem_host(eb, (size_t)en * 16)) { f->n_bad_dma++; return; }
+	f->ev_bus = eb;
 	f->ev = (struct xhci_trb *)H(f->ev_bus);
-	f->ev_n = e[2] & 0xFFFF;
+	f->ev_n = en;
 	f->prod = 0; f->pcs = 1;
 }
 
@@ -69,7 +73,8 @@ static void run_cmd_ring(struct rf *f)
 {
 	if (!f->cmd_armed) return;
 	for (int guard = 0; guard < 4096; guard++) {
-		volatile struct xhci_trb *t = (volatile struct xhci_trb *)H(f->cdeq);
+		volatile struct xhci_trb *t = (volatile struct xhci_trb *)rfmem_host(f->cdeq, 16);
+		if (!t) { f->n_bad_dma++; return; }
 		if ((int)(t->control & 1) != f->ccs) { f->n_cmd_stalls++; return; }   /* the controller sees no new TRB */
 		uint32_t type = XHCI_TRB_TYPE(t->control);
 		if (type == XHCI_TRB_LINK) {

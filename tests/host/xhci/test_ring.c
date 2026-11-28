@@ -27,6 +27,7 @@ static int setup(struct T *t, u32 cmd_n, u32 ev_n)
 }
 static void teardown(struct T *t)
 {
+	CHECK_EQ(t->f->n_bad_dma, 0);                                  /* every address given to the controller was inside a DMA block */
 	xhci_rings_free(&t->x);
 	CHECK_EQ(rfmem.live, 0);
 	CHECK_EQ(rfmem.allocs, rfmem.frees);

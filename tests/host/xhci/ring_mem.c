@@ -44,6 +44,16 @@ void ax_dma_free(void *virt, size_t size)
 		}
 	fprintf(stderr, "MOCK: ax_dma_free of unknown pointer\n"); abort();
 }
+/* Bus address -> host pointer, or NULL when [bus, bus+len) is not inside a live DMA block. The fake uses this so a
+ * driver that hands out a wrong address makes a check fail instead of crashing the test. */
+void *rfmem_host(uint64_t bus, size_t len)
+{
+	if (bus < rfmem.bus_off) return NULL;
+	uintptr_t h = (uintptr_t)(bus - rfmem.bus_off);
+	for (struct blk *b = blks; b; b = b->next)
+		if (h >= (uintptr_t)b->user && h + len <= (uintptr_t)b->user + b->size) return (void *)h;
+	return NULL;
+}
 void *ax_kzalloc(size_t n) { return calloc(1, n); }
 void ax_kfree(void *p) { free(p); }
 
