@@ -26,3 +26,14 @@ Goals that need a config (`iso`, `run`, `debug`, `test`, `test-iso`, the kernel 
     make test    boot tests (axv-test on a boot-test ISO in build/test)
 
 `make help` lists all targets and variables (`BUILD=`, `CONFIG=`, `J=`, `V=1`, ...). `make check-make` tests the build system itself with stub tools.
+
+## Releases
+
+    make release          build, test and package a release
+    make release-check    check that two clean builds are byte-identical
+
+`make release` builds a clean normal ISO in `build/release-work`, runs the full test flow, then packages into `releases/<version>/` (`RELEASE_DIR`): the ISO, `SHA256SUMS`, `manifest.json` and `RELEASE-NOTES.md`. `releases/latest-good` moves only when everything passed. `releases/` survives `make clean`.
+
+It refuses to run on a dirty tree unless `ALLOW_DIRTY=1`, and when HEAD is not on origin/main unless `ALLOW_UNPUSHED=1`.
+
+`make release-check` does two clean builds with the same `SOURCE_DATE_EPOCH` (default: the HEAD commit time) and compares the kernel and ISO sha256.
