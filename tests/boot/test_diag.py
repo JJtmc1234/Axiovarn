@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Real-QEMU tests for diag.py (owner L08-W13). Skips if qemu is missing.
 Boot sectors are built in a temp dir; QEMU runs with -snapshot, so nothing
 is ever written to any image or disk."""

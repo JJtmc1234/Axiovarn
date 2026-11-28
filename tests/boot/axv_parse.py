@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """AXV-TEST serial marker parser (T004, owner L08-W02).
 
 Marker format (lines at column 0, no spaces inside <suite>/<case>):

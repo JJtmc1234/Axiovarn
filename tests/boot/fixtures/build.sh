@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Build the 512-byte boot-sector fixtures into ${1:-tests/boot/fixtures/out}.
 # Needs only GNU binutils (as, ld, objcopy). No nasm, no root, no disk access.
 # Output: <name>.img (exactly 512 bytes, ends 55 AA), one per fixture.

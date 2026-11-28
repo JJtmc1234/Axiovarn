@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 # Boot-sector test guests for the Axiovarn QEMU boot harness (T004, L08-W06).
 # One source, one guest per -defsym CASE=<n>. Built by build.sh (GNU as + ld, no nasm).
 # Real mode, loaded by BIOS at 0x7C00. All output goes to COM1 (0x3F8) as raw bytes.

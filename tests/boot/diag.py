@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Axiovarn boot-test failure diagnostics over a QEMU QMP socket (owner L08-W13).
 
   diag.py dump  --run-dir D [--tail N]

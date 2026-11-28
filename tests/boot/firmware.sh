@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Axiovarn boot-test harness: OVMF (UEFI) firmware discovery and per-run VARS copy.
 # Owner: L08-W11. See agents/L08/T004-PLAN.md.
 #
@@ -83,7 +84,7 @@ case $mode in
     done
     exit 0 ;;
   --code|--vars|--env) ;;
-  -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+  -h|--help) sed -n '3,21p' "$0"; exit 0 ;;
   *) die "unknown option: $mode" 2 ;;
 esac
 

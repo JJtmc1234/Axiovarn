@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /*
  * axv_test.h - AXV-TEST serial markers for Axiovarn boot tests.
  *
@@ -37,6 +38,11 @@ typedef struct axv_test_ctx {
 
 #ifdef AXV_TEST_PUTC
 #define AXV_TEST__CUSTOM_PUTC 1
+#elif defined(__STDC_HOSTED__) && __STDC_HOSTED__
+/* Hosted (non -ffreestanding) build without a putc: the default port I/O
+ * (outb/inb on COM1) raises SIGSEGV in userspace. Kernel/guest builds are
+ * -ffreestanding (__STDC_HOSTED__ == 0) and are not affected. */
+#error "axv_test.h: host build needs -DAXV_TEST_PUTC=putchar (port I/O faults in userspace); guests must build with -ffreestanding"
 #endif
 #if defined(__x86_64__) || defined(__i386__)
 #define AXV_TEST__X86 1

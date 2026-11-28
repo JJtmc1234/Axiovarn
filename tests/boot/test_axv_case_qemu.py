@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Real-QEMU check of the shipped fixture case (L08-W04).
 
 Runs cases/fixtures/fixture-pass.case through axv-test and asserts PASS, rc 0.

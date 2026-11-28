@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # axv_test.h usage
 
 Header-only, freestanding C, no libc. Copy-free: `#include "axv_test.h"`
@@ -27,8 +28,16 @@ made, not from anything you pass in.
 Overrides (define before including): `AXV_TEST_PUTC(c)`, `AXV_TEST_COM1_BASE`,
 `AXV_TEST_NO_UART_INIT` (firmware already set up the UART), `AXV_TEST_SPIN_LIMIT`.
 
-Example: `tests/boot/examples/axv_test_example.c`. Host check:
-`cc -DAXV_EXAMPLE_HOST -DAXV_TEST_PUTC=putchar tests/boot/examples/axv_test_example.c`
+Example: `tests/boot/examples/axv_test_example.c`.
+
+**Host build (safe, run this):**
+`cc -DAXV_EXAMPLE_HOST '-DAXV_TEST_PUTC(c)=putchar(c)' tests/boot/examples/axv_test_example.c -o ex && ./ex`
+
+**Never run a host build without `AXV_TEST_PUTC`.** The default output is x86 port I/O
+(`outb 0x3F8`), which faults (SIGSEGV, core dump) in userspace. The header now stops such
+a build with `#error` when `__STDC_HOSTED__` is 1 and no `AXV_TEST_PUTC` is defined, so
+guest/kernel code must be built `-ffreestanding` (as kernels already are). Do not work
+around the error by running the binary anyway.
 
 Guest build flags: `-ffreestanding -fno-stack-protector -fno-pie -mno-red-zone`
 (kernel code) so no libc symbol such as `__stack_chk_fail` is referenced.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Unit tests for the axv-test entry point's judging logic (no QEMU)."""
 import importlib.machinery
 import importlib.util

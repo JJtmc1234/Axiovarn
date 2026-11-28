@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """guard.py - safety gate for QEMU command lines (T004, owner L08-W10).
 
 Purpose: make it impossible for the boot test harness to hand a physical

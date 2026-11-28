@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """End-to-end verdict regression tests for axv-test (T004, written by L01 for L08).
 
 Runs the real axv-test, supervise.py and axv_parse against a fake runner

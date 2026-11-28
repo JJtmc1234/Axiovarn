@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # tests/boot/Makefile - owned by L08-W15 (reviewer/integrator).
 # Targets: check (lint + unit tests), selftest (harness on fixtures), test (both).
 # Missing tools or missing sibling files are errors, never silent passes.
