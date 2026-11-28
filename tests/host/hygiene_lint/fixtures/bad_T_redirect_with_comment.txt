@@ -1,0 +1,2 @@
+#!/bin/sh
+echo x > /tmp/y # not a comment hiding it

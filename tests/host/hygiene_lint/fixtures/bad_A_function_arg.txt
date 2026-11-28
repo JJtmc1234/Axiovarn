@@ -1,0 +1,3 @@
+#!/bin/sh
+rmdir_all() { rm -rf "$1"; }
+rmdir_all "$BUILD"

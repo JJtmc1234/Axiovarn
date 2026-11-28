@@ -1,0 +1,3 @@
+#!/bin/sh
+out=${AX_TMP:-$HOME/scratch}
+rm -rf "$out"

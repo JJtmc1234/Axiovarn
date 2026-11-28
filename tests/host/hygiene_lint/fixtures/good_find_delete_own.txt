@@ -1,0 +1,3 @@
+#!/bin/sh
+T=$(mktemp -d "$X/t.XXXXXX") || exit 2
+find "$T" -mindepth 1 -delete

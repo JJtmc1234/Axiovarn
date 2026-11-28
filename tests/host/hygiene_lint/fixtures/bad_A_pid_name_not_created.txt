@@ -1,0 +1,3 @@
+#!/bin/sh
+C=$1/work.$$
+rm -rf "$C"

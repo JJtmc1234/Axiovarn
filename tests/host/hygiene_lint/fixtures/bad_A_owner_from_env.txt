@@ -1,0 +1,4 @@
+#!/bin/sh
+OWN=${OWN:-}
+[ -n "$X" ] && OWN=$(mktemp -d "$ROOT/x.XXXXXX")
+cleanup() { [ -n "$OWN" ] && rm -rf "$OWN"; }

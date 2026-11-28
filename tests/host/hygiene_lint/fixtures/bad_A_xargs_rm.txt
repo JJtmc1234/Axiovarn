@@ -1,0 +1,2 @@
+#!/bin/sh
+ls "$X" | xargs rm -rf

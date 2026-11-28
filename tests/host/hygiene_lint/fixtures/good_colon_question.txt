@@ -1,0 +1,2 @@
+#!/bin/sh
+T=$(mktemp -d "$X/t.XXXXXX"); trap 'rm -rf "${T:?}"' EXIT

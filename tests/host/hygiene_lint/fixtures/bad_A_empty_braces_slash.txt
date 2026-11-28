@@ -1,0 +1,4 @@
+#!/bin/sh
+OWN=""
+[ -n "$X" ] && OWN=$(mktemp -d "$ROOT/x.XXXXXX")
+rm -rf "${OWN}"/

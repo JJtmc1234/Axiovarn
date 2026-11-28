@@ -1,0 +1,33 @@
+# path:class:hash10:status:owner:expires:reason ~line   (key = path + class + sha1 of the matched line text; line only a hint)
+# KNOWN = real violation, fix pending (WARN until expiry, then FAIL); SAFE = reviewed, not a violation; NEW = unreviewed (FAIL).
+# A listed entry that matches nothing is only a WARN ("FIXED"): fix branches may leave their entry for the merger to prune with --regen.
+# Regenerate after merges: sh tests/host/hygiene_lint/lint.sh --regen   then review any NEW entries.
+kernel/fs/lock/Makefile:A:25f9804ffe:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~27
+kernel/fs/pipefs/Makefile:A:25f9804ffe:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~29
+kernel/fs/tmpfs/Makefile:A:25f9804ffe:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~31
+make/targets.mk:A:4c5aead80f:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~249
+scripts/mkiso.sh:A:217c52b789:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~124
+scripts/rules.sh:T:8f730e3757:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~5
+scripts/run-qemu.sh:A:92a527b4a1:SAFE:L06:-:find limited to -maxdepth 1 -type f -name 'ovmf-vars.*' -mtime +0 inside AX_CACHE, which the script itself refuses unless it resolves under ~/.cache/axiovarn; deletes stale temp OVMF var copies only; reviewed ~194
+tests/boot/selftest.sh:C:6456bcce96:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~27
+tests/fs/perm/Makefile:A:25f9804ffe:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~33
+tests/host/hygiene/run.sh:A:5a562bc3cf:SAFE:L05-W08:-:NEG control removes only caller-$s, a directory this script mkdir -p created itself ~21
+tests/host/qemu_runners/mutate.sh:C:080c087731:SAFE:L05-W08:-:removes only its own mktemp dir and the stale-mode dirs it created itself (refuses to run if they pre-exist) ~31
+tests/host/qemu_runners/run.sh:A:b51665cc37:SAFE:L05-W08:-:removes only axv-relbuild.<pid>, checked absent before every runner and created only by a mutated runner ~41
+tests/host/run-all.sh:A:5dd0c4310a:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~80
+tests/installer/run-qemu-tests.sh:A:1cefe5a910:KNOWN:L09:2026-12-31:fix pending ~63
+tests/make/lib.sh:A:255a0689a4:SAFE:L02:-:rm -rf of $p only after ax_owned_check (marker file created by lib.sh itself); reviewed on main e1ae6459 (bff53d86) ~44
+tests/make/test_axmenuconfig.py:B:1bfbe86f3a:KNOWN:L02:2026-12-31:per-agent path (class B, python) ~11
+tests/make/test_boot_test_build.sh:A:8c58ac18e3:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~33
+tests/make/test_case.sh:A:747455a60f:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~10
+tests/make/test_cflags.sh:A:1343549b85:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~15
+tests/make/test_cflags.sh:A:9ce5b3bb55:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~22
+tests/make/test_cflags.sh:A:ec3113ec8d:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~30
+tests/make/test_cflags.sh:A:ee18d2cadf:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~19
+tests/make/test_cleanup_hygiene.sh:A:a6ad339fa0:SAFE:L02:-:rm only of sentinel paths matching "$HOME/.cache/axiovarn"/.axhyg-sentinel-* (case guard), which the test planted itself; reviewed ~26
+tests/make/test_delegates.sh:A:2c8fa93c92:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~38
+tests/make/test_exit_codes.sh:A:9fa6b87ae1:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~38
+tests/make/test_rm_safety.sh:A:486705c774:SAFE:L02:-:the test builds FAKE Makefiles inside its own mktemp sandbox to prove rm safety ~20
+tests/make/test_rm_safety.sh:A:e96b2981f0:SAFE:L02:-:the test builds FAKE Makefiles inside its own mktemp sandbox to prove rm safety ~24
+tests/make/test_robustness.sh:A:8c58ac18e3:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~28
+tests/make/test_smoke_fallback.sh:A:5307fd1aae:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~21

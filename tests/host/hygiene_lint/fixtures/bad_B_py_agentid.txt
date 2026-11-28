@@ -1,0 +1,3 @@
+import os
+base = os.environ.get('AGENT_ID', 'L09-W10')
+p = f"{os.environ['HOME']}/.cache/axiovarn/{os.environ.get('AGENT_ID', 'x')}"

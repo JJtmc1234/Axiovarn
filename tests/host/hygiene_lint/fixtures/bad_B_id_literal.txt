@@ -1,0 +1,3 @@
+#!/bin/bash
+ID=L16-W05
+OUT=${X:-$HOME/.cache/axiovarn/$ID}

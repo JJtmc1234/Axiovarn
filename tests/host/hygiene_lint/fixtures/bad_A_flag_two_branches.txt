@@ -1,0 +1,4 @@
+#!/bin/sh
+own=0
+if [ -n "$BUILD_DIR" ]; then B=$BUILD_DIR; own=1; else B=$(mktemp -d "$ROOT/x.XXXXXX"); own=1; fi
+cleanup() { [ "$own" = 1 ] && rm -rf "$B"; }

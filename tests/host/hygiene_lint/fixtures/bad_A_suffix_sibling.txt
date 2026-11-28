@@ -1,0 +1,3 @@
+#!/bin/sh
+B1=$(mktemp -d "$X/t.XXXXXX")
+rm -rf -- "${B1}x"
