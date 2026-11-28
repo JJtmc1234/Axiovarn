@@ -5,7 +5,7 @@
 # SYS_ROOT (optional) tree with kernel/syscall/{dispatch,usercopy,handlers}.c and its headers (W10): adds the dispatch_adv suite
 # KROOT     checkout of a tree that boots (kernel/Makefile.inc, scripts/mkiso.sh, scripts/run-qemu.sh, boot/)
 # EXEC_ROOT tree holding kernel/exec/elf.c and kernel/include/ax/elf.h (W13)
-# Everything is built under $KROOT/build/t008 (KROOT must be a scratch copy, e.g. under ~/.cache/axiovarn/L05-W14,
+# Everything is built under $KROOT/build/t008 (KROOT must be a scratch copy, e.g. under a private mktemp -d in ~/.cache/axiovarn,
 # never /tmp). Pass = QEMU status 33, an END marker and no FAIL marker. QEMU runs under timeout and is reaped.
 set -eu
 KROOT=$(cd "$1" && pwd); EXEC_ROOT=$(cd "$2" && pwd); SYS_ROOT=""; [ $# -ge 3 ] && SYS_ROOT=$(cd "$3" && pwd)

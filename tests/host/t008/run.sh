@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Host suites for T008 (scheduler, syscall dispatcher, ELF parser, ax_procinfo): wraps `make -C tests/t008/host check`.
 # Contract for tests/host/<name>/run.sh: exit 0 = pass, 77 = skip (reason on the LAST line), anything else = fail.
-# Writes only under $AX_TMP (fresh mktemp dir under ~/.cache/axiovarn/L05-W14 if the caller did not set one; removed on exit).
+# Writes only under $AX_TMP (fresh private mktemp dir under ~/.cache/axiovarn if the caller did not set one, removed on exit; a caller-given AX_TMP is never deleted).
 # Targets whose sources are not in this tree print `AXV-TEST SKIP t008.<target> ... (file missing)`, never dropped silently. Result:
 #   any runnable target fails -> exit 1;  at least one ran and all runnable ones pass -> exit 0 (skips stay visible as SKIP lines);
 #   nothing could run -> exit 77 (reason on the last line).
@@ -13,8 +13,8 @@ ROOTDIR=$(pwd)
 for t in cc make; do command -v "$t" >/dev/null 2>&1 || { echo "SKIP t008: required tool '$t' not found"; exit 77; }; done
 OWN_TMP=0
 if [ -z "${AX_TMP:-}" ]; then
-  mkdir -p "$HOME/.cache/axiovarn/L05-W14" || exit 2
-  AX_TMP=$(mktemp -d -p "$HOME/.cache/axiovarn/L05-W14" t008run.XXXXXX) || exit 2
+  mkdir -p "$HOME/.cache/axiovarn" || exit 2
+  AX_TMP=$(mktemp -d -p "$HOME/.cache/axiovarn" t008run.XXXXXX) || exit 2
   OWN_TMP=1
 fi
 [ "$OWN_TMP" = 1 ] && trap 'rm -rf "$AX_TMP"' EXIT

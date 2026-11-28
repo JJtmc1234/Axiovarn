@@ -2,7 +2,7 @@
 # Host tests for T008 (L05-W14). `make check` builds and runs them with the host gcc.
 # ROOT = tree holding kernel/ (default: this repo). Each component can come from a different tree
 # while the branches are not merged:  make check ROOT_SCHED=... ROOT_SYSCALL=... ROOT_PROC=... ROOT_EXEC=...
-# Scratch trees belong under ~/.cache/axiovarn/<id>/, never /tmp. Nothing here spawns background jobs.
+# Scratch trees belong under a private mktemp -d under ~/.cache/axiovarn/, never /tmp. Nothing here spawns background jobs.
 ROOT         ?= ../../..
 ROOT_SCHED   ?= $(ROOT)
 ROOT_SYSCALL ?= $(ROOT)
@@ -47,4 +47,6 @@ $(OUT)/test_procinfo_adv_plain: test_procinfo_adv.c t.h fakeuser.h $(SYS_SRC) $(
 	$(CC) $(CFLAGS) -O0 $(PROC_INC) -o $@ test_procinfo_adv.c $(SYS_SRC) $(PROC_SRC)
 
 clean:
-	rm -rf $(OUT)
+	@# remove only what this Makefile builds; never the whole (possibly caller-supplied) OUT dir
+	rm -f $(addprefix $(OUT)/,$(TESTS))
+	-rmdir $(OUT) 2>/dev/null
