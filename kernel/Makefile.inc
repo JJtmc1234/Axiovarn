@@ -28,7 +28,13 @@ AX_CONFIG_CFLAGS ?=
 KLDFLAGS_BASE := -nostdlib -static -z max-page-size=0x1000 -T $(KLINKER) --no-dynamic-linker --fatal-warnings
 LDFLAGS ?=
 
+# Per-subsystem fragments (kernel/<subdir>/Makefile.inc) may set KSRC_EXCLUDE (paths as
+# printed by find, e.g. kernel/console/fb_x.c). The top Makefile normally includes them
+# before this file; include any it has not (standalone use), never twice.
+-include $(filter-out $(MAKEFILE_LIST),$(wildcard $(KERNEL_DIR)/*/Makefile.inc))
+
 KSRC := $(shell find $(KERNEL_DIR) -name '*.c' 2>/dev/null | sort)
+KSRC := $(filter-out $(KSRC_EXCLUDE),$(KSRC))
 KOBJ := $(patsubst $(KERNEL_DIR)/%.c,$(BUILD)/kobj/%.o,$(KSRC))
 
 $(BUILD)/kobj/%.o: $(KERNEL_DIR)/%.c
