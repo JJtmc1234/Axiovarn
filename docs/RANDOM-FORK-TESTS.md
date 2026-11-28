@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Test plan: RNG behaviour across fork, clone and exec
 
-Author: L16-W10. Written against main 59dddc80. Companion design doc by L16-W09: docs/RANDOM-FORK.md (not read; this file does not depend on it). Status: PLAN ONLY. No test below has been written or run by this change. Nothing here claims a result.
+Author: L16-W10. Written against main 59dddc80. Companion design doc by L16-W09: docs/RANDOM-FORK.md on agent/L16-W09-randfork (read at that branch; its section "Checks to run once forks work" is mapped in the table at the end of this file). Status: PLAN ONLY. No test below has been written or run by this change. Nothing here claims a result.
 
 ## What main has today (read from the tree, not run)
 - `ax_rng_getrandom(buf, n, flags)` in kernel/core/random.c, contract in kernel/include/ax/random.h. One global pool, no per-process state, so fork and clone cannot duplicate RNG state by themselves. `n` max 256, flags `AX_RNG_NONBLOCK` 1, `AX_RNG_RANDOM` 2, `AX_RNG_INSECURE` 4.
 - `ax_do_getrandom` in kernel/syscall/handlers.c: validates flags, rejects RANDOM|INSECURE together (-EINVAL), checks the user range, chunks by 256 and calls `OPS->random_fill`. Host-tested via tests/host/syscall/ with a contract stub (ax_random_contract.h), not the real RNG.
-- kernel/syscall/ops_wire.c names `.fork = ax_proc_sys_fork` and `.clone = ax_proc_sys_clone`, but I found no definition of either on main (`git grep` shows only the wiring lines). **So fork and clone cannot run in QEMU yet** (L05 dependency).
+- kernel/syscall/ops_wire.c names `.fork = ax_proc_sys_fork` and `.clone = ax_proc_sys_clone`, but I found no definition of either on main (`git grep` shows only the wiring lines). **So fork and clone cannot run in QEMU from main yet** (L05 dependency). Per W09's note, fork/clone live on `agent/L05-W11-main1` and exec on `agent/L05-W13-main1`, not merged; I did not read those branches.
 - `usermode_stack.c` writes AT_RANDOM pointing at 16 caller-supplied bytes (`random16`). I found no caller on main that fills `random16` from the RNG. **AT_RANDOM freshness per exec is therefore untestable end to end yet** (L05 dependency: the exec path must call the RNG).
 - `OPS->random_fill` is declared but I did not find it assigned to `ax_rng_getrandom` on main. If it is unassigned, `getrandom` returns ENOSYS. Check before any QEMU run.
 
@@ -68,7 +68,7 @@ All **host-now**. Build as tests/host/random/run.sh does (random.c + test file, 
 | D3 | QEMU-needs-L05 | ring 3 program reads auxv (walk past envp NUL) and prints the 16 bytes at AT_RANDOM; run it 5 times via exec from a launcher | all 5 distinct, none all zero. The AT_RANDOM pointer must be inside the stack mapping and 16 bytes readable |
 | D4 | QEMU-needs-L05 | child forks then execs the same program | AT_RANDOM of the exec'd image differs from the pre-exec (forked) image's AT_RANDOM and from the parent's |
 | D5 | QEMU-needs-L05 | fork only, no exec: child prints AT_RANDOM | **equal to parent's** (design fact 2). This is an expectation test, not a bug test. If L05 chooses to re-randomise it, update the plan and say so |
-| D6 | QEMU-needs-L05 | exec when the pool is unseeded (`-cpu qemu64`) | document the outcome. L05 must choose and state: fail exec, use INSECURE bytes, or boot-time fallback. The test passes only if the behaviour matches that stated choice, and the plan records which one |
+| D6 | QEMU-needs-L05 | exec when the pool is unseeded (`-cpu qemu64`) | per W09 K3: exec still succeeds, the AT_RANDOM bytes come from the INSECURE path, and exactly one warning line is printed per boot. Pass = exec succeeds, warning line present once, bytes not all zero and differ between two execs. The test records that these bytes are predictable and make no secrecy claim |
 
 ### E. Not covered, listed so nobody assumes it
 - VM snapshot restore or QEMU clone: a restored VM resumes the same pool state (docs/RANDOM.md says reseed-after-restore is not implemented). A test would boot, snapshot, restore twice, draw getrandom, and expect different bytes. It will FAIL today. Listed as a known gap for L16, not a test to schedule.
@@ -77,14 +77,31 @@ All **host-now**. Build as tests/host/random/run.sh does (random.c + test file, 
 - Real hardware.
 
 ## Summary: what can run when
-- **Now, on host:** A1 to A9, B1 to B4, C1, D1 (check and extend existing tests/host/random/ and tests/host/usermode/). A10 and A11 now if tests/host/syscall can link the real `ax_rng_getrandom` instead of the stub.
+- **Now, on host:** A1 to A9, B1 to B4, C1, D1, F2 (check and extend existing tests/host/random/ and tests/host/usermode/). A10 and A11 now if tests/host/syscall can link the real `ax_rng_getrandom` instead of the stub.
 - **Needs L05 code, host seam:** D2.
-- **Needs L05 dispatcher wired to the RNG, fork/clone and exec, plus a ring 3 test program, in QEMU:** B5, C2 to C6, D3 to D6.
+- **Needs L05 dispatcher wired to the RNG, fork/clone and exec, plus a ring 3 test program, in QEMU:** B5, C2 to C6, D3 to D6, F1, F3.
+
+### F. Added from W09's spec: canary and concurrency
+| ID | Where | Test | Pass criteria |
+|---|---|---|---|
+| F1 | QEMU-needs-L05 | fork child reads its stack canary (first 8 bytes of `__stack_chk_guard` or the TLS canary slot, via a small ring 3 program that prints it) | equals the parent's. Documents the shared canary (W09 design fact). If it differs, something re-randomised it: report, don't silently accept |
+| F2 | host-now | RNG_LOCK concurrency. Build random.c with `RNG_LOCK`/`RNG_UNLOCK` defined as a pthread mutex (tests/host/random/lock_hook.h and test_lock.c already exist; extend them), 2 and 4 threads each draw 10000 x 32 bytes | no duplicate 32-byte output across all threads. Run under ThreadSanitizer too. Control: the same test with the default no-op lock is a race and may or may not show duplicates; it is nondeterministic, so it is a demonstration run, not a pass/fail gate, and the doc must not claim it fails reliably |
+| F3 | QEMU-needs-L05 | two kernel tasks (or ring 3 processes) hammer getrandom with preemption on, `RNG_LOCK` = irqsave | no duplicate outputs. Single CPU only until SMP exists; log says CPU count. A single-CPU pass shows the hook is wired, not that SMP is safe |
+
+## Mapping of W09's five checks
+| W09 check | Plan IDs |
+|---|---|
+| 1. parent and child getrandom(32, 0) differ, repeated | C2, C5, C6 (not all zero added to the C2 criteria); host model C1 |
+| 2. two fork+exec of same binary: AT_RANDOM differs between children and from parent's | D3, D4 (D4 extended: compare both children and the parent) |
+| 3. fork child canary equals parent's | F1, D5 |
+| 4. concurrent getrandom with RNG_LOCK hooked, no duplicates | F2 (host), F3 (QEMU) |
+| 5. `-cpu qemu64`: getrandom(…, 0) = -EAGAIN, exec still succeeds, K3 warning appears | A1 (host), D6 (QEMU) |
 
 ## Dependencies on L05 (to be relayed by L16)
 1. Define and wire `ax_proc_sys_fork` and `ax_proc_sys_clone` (referenced in ops_wire.c, not defined on main).
 2. Assign `OPS->random_fill = ax_rng_getrandom` at boot, or `getrandom` returns ENOSYS.
-3. Make exec fill AT_RANDOM from the RNG and state what happens when unseeded.
+3. Make exec fill AT_RANDOM from `ax_rng_getrandom(buf,16,0)`, falling back to INSECURE plus one warning line when unseeded (W09 K2/K3; the exec_glue.c stopgap on agent/L05-W13-main1 is not cryptographic).
+3b. Define `RNG_LOCK`/`RNG_UNLOCK` (irqsave) for the build of random.c (W09 K1).
 4. A way to run a ring 3 program that prints to serial (tests/qemu/syscall-ring3 is the closest existing harness; it is not fork-capable on its own).
 
 ## Pass/fail reporting rules for QEMU runs
