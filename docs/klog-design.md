@@ -77,6 +77,7 @@ void klog_panic_dump(void);                        /* lock-free text dump of the
 `ax_vprintk` writes through one global sink, which is not reentrant and not safe to swap per call. I need a formatter that writes into a buffer. Two options for L06:
 
 - **Option A (recommended for v1, zero edits to L06 files):** I add `kernel/core/klog_fmt.c` with a ~70 line `ax_vsnprintk` that supports the same specifiers as the documented contract (`%s %d %u %x %p %c %%`, `l`, `ll`, and `%lu %lx %llu %llx` already covered). Duplicates ~60 lines of printk.c. A host test compares both formatters on the same inputs so they cannot drift.
+- **Formatter rules as implemented (`kernel/log/klog_fmt.c`)**: `%[flags # 0 -][width][l|ll|z]conv`, conv `d i u x X o c s p %`. `#` gives `0x`/`0X` for non-zero x/X and a leading `0` for o; zero prints plain `0`; ignored elsewhere. Anything unrecognised (other flags, `.`, `*`, `h`, `j`, `t`, unknown conversion, a spec cut off by the end of the string) is printed literally and consumes no argument; it is never guessed. A caller that passes an argument for an unsupported spec still shifts later arguments, so use only the listed specs. Tested against libc `snprintf` as an oracle (tests/klog/fmt_test.c).
 - **Option B (cleaner long term):** L06 refactors `printk.c` so `puts_s`/`put_u` take a writer context and exports `ax_vsnprintk`; I delete my copy. Small, but it is their file and their call.
 
 ### 6.2 Console output and recursion
