@@ -810,7 +810,7 @@ static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 			if (fx->c.strict_order) { if (o == FX_CRCR) fx->lo_seen[0] = 1; else { if (!fx->lo_seen[0]) viol(fx, "CRCR high dword written before low dword"); fx->lo_seen[0] = 0; } }
 			if (o == FX_CRCR && (v & (uint32_t)(FX_CRCR_CA | FX_CRCR_CS))) {
 				if (fx->crr) {
-					/* xHCI 4.6.1.2: stop the ring; CA also aborts the command being executed (event cc 25 first),
+					/* UNVERIFIED, from memory of xHCI 4.6.1.2 (no spec text offline): stop the ring; CA also aborts the command being executed (event cc 25 first),
 					 * then Command Ring Stopped (cc 24). Both carry the stopped TRB's address. */
 					int ca = (v & (uint32_t)FX_CRCR_CA) != 0;
 					uint64_t at = fx->stuck_at;

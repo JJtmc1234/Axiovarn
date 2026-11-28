@@ -583,6 +583,10 @@ static void strictness(void)
 	done();
 }
 
+/* UNVERIFIED (from memory of xHCI 4.6.1.2, no spec text available offline): (a) CA while CRR=1 posts cc 25 (Command
+ * Aborted) and then cc 24 (Command Ring Stopped), CS only cc 24, both pointing at the stopped TRB; (b) the CRCR pointer
+ * is 64-byte aligned (bits 63:6), so the restart address in this test is placed at a 64-byte boundary; how a restart
+ * at an unaligned TRB works on real hardware is not modelled. */
 static void command_abort(void)
 {
 	struct fx_cfg c; struct env e; uint32_t ev[4];

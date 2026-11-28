@@ -205,7 +205,7 @@ enum fx_fault {
 	FX_F_HSE,             /* Host System Error: set USBSTS.HSE, halt (HCH=1) */
 	FX_F_EVENT_SLOT,      /* next transfer/command event carries slot id = arg instead of the real one */
 	FX_F_EVENT_PTR,       /* next event's TRB pointer is replaced by arg (stale/unknown TRB) */
-	FX_F_CMD_STUCK,       /* the next command TRB reached is not executed: CRR stays 1 until Command Abort/Stop (xHCI 4.6.1.2) */
+	FX_F_CMD_STUCK,       /* UNVERIFIED model (xHCI 4.6.1.2 from memory): the next command TRB reached is not executed: CRR stays 1 until Command Abort/Stop (xHCI 4.6.1.2) */
 	FX_F_XFER_RESIDUAL,   /* next transfer event carries residual = arg (may exceed the request length) */
 };
 void fx_fault(struct fakexhci *fx, enum fx_fault kind, uint64_t arg, int count);
