@@ -8,6 +8,16 @@
 #include "t.h"
 
 static long live_allocs;
+/* Fake of L06's noreturn ax_panic (sched.c calls it on a dead thread resuming): report and _exit, no abort, no core dump. Weak. */
+#include <stdarg.h>
+#include <unistd.h>
+__attribute__((weak, noreturn)) void ax_panic(const char *fmt, ...) {
+	va_list ap; va_start(ap, fmt);
+	fputs("\nAXV-TEST FAIL sched.ax_panic called: ", stdout); vprintf(fmt, ap); va_end(ap);
+	t_fail++;
+	printf("\nAXV-TEST END sched pass=%d fail=%d skip=%d (aborted by ax_panic)\n", t_pass, t_fail, t_skip);
+	fflush(stdout); _exit(3);
+}
 void *ax_alloc(size_t n) { void *p = calloc(1, n ? n : 1); if (p) live_allocs++; return p; }
 void ax_free(void *p) { if (p) { live_allocs--; free(p); } }
 
