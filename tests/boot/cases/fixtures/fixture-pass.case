@@ -2,7 +2,7 @@
 name=fixture-pass
 image=../../fixtures/out/pass.img
 timeout=20
-expect_suites=fixture
+expect_suites=fx
 accel=tcg
 firmware=bios
 memory=64M
