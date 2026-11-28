@@ -6,6 +6,7 @@ Layout of one run dir ($AXV_RUN_DIR):
   qemu.cmdline   the exact QEMU argv, one shell-quoted line
   stderr         QEMU/harness stderr
   meta.json      git commit, image sha256, host accel, versions, timestamps
+  supervise.json (optional) written by supervise.py
 `latest` symlink in the parent directory points at the newest run dir.
 
 CLI:
@@ -25,35 +26,44 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 
 VERSION = 1
 FILES = ("serial.log", "qemu.cmdline", "stderr", "meta.json")
+OPTIONAL_FILES = ("supervise.json",)  # written by supervise.py (W03)
 
 
 def default_base():
+    """$AXV_RUN_BASE, else ${AXV_BUILD:-<repo>/build}/test-run (L02's contract).
+    The base must be gitignored (build/ is)."""
     if os.environ.get("AXV_RUN_BASE"):
-        return os.environ["AXV_RUN_BASE"]
-    # agreed with L08: <repo>/build/test-runs (build/ must stay out of git)
-    here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(here, "..", "..", "build", "test-runs")
+        return os.path.abspath(os.environ["AXV_RUN_BASE"])
+    build = os.environ.get("AXV_BUILD")
+    if not build:
+        here = os.path.dirname(os.path.abspath(__file__))
+        build = os.path.join(here, "..", "..", "build")
+    return os.path.abspath(os.path.join(build, "test-run"))
 
 
-def new_run_dir(base=None, name=None):
-    """Create a unique run dir (mkdir is atomic, so parallel runs never collide)."""
-    base = os.path.abspath(base or default_base())  # normalizes ../..
+def new_run_dir(case=None, base=None, link=True):
+    """Create a unique run dir <base>/<timestamp>-<case>[-<pid>[-<n>]].
+    mkdir is atomic, so parallel runs never collide. `case` is sanitized to
+    [A-Za-z0-9._-]. Repoints `latest` unless link=False."""
+    base = os.path.abspath(base or default_base())
     os.makedirs(base, exist_ok=True)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
-    if name:
-        name = re.sub(r"[^A-Za-z0-9._-]", "_", name).lstrip(".") or "run"
-    prefix = f"{stamp}-{name}" if name else stamp
+    if case:
+        case = re.sub(r"[^A-Za-z0-9._-]", "_", case).lstrip(".") or "run"
+    prefix = f"{stamp}-{case}" if case else stamp
     for i in range(1000):
         d = os.path.join(base, f"{prefix}-{os.getpid()}" + (f"-{i}" if i else ""))
         try:
             os.mkdir(d)
         except FileExistsError:
             continue
-        for f in ("serial.log", "stderr"):
-            open(os.path.join(d, f), "a").close()
+        init_run_dir(d)
+        if link:
+            update_latest(d)
         return d
     raise RuntimeError("cannot allocate run dir")
 
@@ -125,7 +135,7 @@ def write_meta(run_dir, image=None, accel=None, extra=None):
         "kernel": platform.release(),
     }
     meta.update(extra or {})
-    tmp = os.path.join(run_dir, "meta.json.tmp")
+    tmp = os.path.join(run_dir, f"meta.json.{os.urandom(4).hex()}.tmp")
     with open(tmp, "w") as f:
         json.dump(meta, f, indent=2, sort_keys=True)
         f.write("\n")
@@ -138,7 +148,7 @@ def update_latest(run_dir):
     run_dir = os.path.abspath(run_dir)
     base, leaf = os.path.split(run_dir)
     link = os.path.join(base, "latest")
-    tmp = f"{link}.{os.getpid()}.tmp"
+    tmp = f"{link}.{os.getpid()}.{threading.get_ident()}.{os.urandom(4).hex()}.tmp"
     if os.path.lexists(tmp):
         os.unlink(tmp)
     os.symlink(leaf, tmp)
@@ -150,7 +160,9 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    n = sub.add_parser("new"); n.add_argument("--base"); n.add_argument("--name")
+    n = sub.add_parser("new")
+    n.add_argument("--base")
+    n.add_argument("--name", "--case", dest="name")
     rd = dict(default=os.environ.get("AXV_RUN_DIR"))  # axv-test exports AXV_RUN_DIR
     i = sub.add_parser("init"); i.add_argument("--run-dir", **rd)
     m = sub.add_parser("meta"); m.add_argument("--run-dir", **rd)
@@ -160,7 +172,7 @@ def main(argv=None):
     if a.cmd != "new" and not a.run_dir:
         p.error("--run-dir or $AXV_RUN_DIR required")
     if a.cmd == "new":
-        d = new_run_dir(a.base, a.name); update_latest(d); print(d)
+        print(new_run_dir(a.name, a.base))
     elif a.cmd == "init":
         print(init_run_dir(a.run_dir))
     elif a.cmd == "meta":

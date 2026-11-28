@@ -12,8 +12,7 @@ class T(unittest.TestCase):
         self.base = tempfile.mkdtemp()
 
     def test_layout_and_latest(self):
-        d = A.new_run_dir(self.base)
-        A.update_latest(d)
+        d = A.new_run_dir(base=self.base)
         img = os.path.join(self.base, "img")
         with open(img, "wb") as f:
             f.write(b"abc")
@@ -31,12 +30,12 @@ class T(unittest.TestCase):
             self.assertIn("'file=a b,readonly=on'", f.read())
 
     def test_unique_dirs(self):
-        ds = {A.new_run_dir(self.base) for _ in range(20)}
+        ds = {A.new_run_dir(base=self.base) for _ in range(20)}
         self.assertEqual(len(ds), 20)
 
     def test_latest_follows_newest(self):
-        a, b = A.new_run_dir(self.base), A.new_run_dir(self.base)
-        A.update_latest(a); A.update_latest(b)
+        a, b = A.new_run_dir(base=self.base), A.new_run_dir(base=self.base)
+        
         self.assertEqual(os.path.realpath(os.path.join(self.base, "latest")), os.path.realpath(b))
 
     def test_init_existing_dir_leaves_latest_alone(self):
@@ -56,14 +55,28 @@ class T(unittest.TestCase):
             del os.environ["AXV_RUN_DIR"]
         self.assertTrue(os.path.exists(os.path.join(d, "meta.json")))
 
+    def test_default_base(self):
+        old = {k: os.environ.pop(k, None) for k in ("AXV_RUN_BASE", "AXV_BUILD")}
+        try:
+            self.assertTrue(A.default_base().endswith(os.path.join("build", "test-run")))
+            os.environ["AXV_BUILD"] = self.base
+            self.assertEqual(A.default_base(), os.path.join(self.base, "test-run"))
+            os.environ["AXV_RUN_BASE"] = self.base + "/x"
+            self.assertEqual(A.default_base(), self.base + "/x")
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None)
+                if v is not None:
+                    os.environ[k] = v
+
     def test_name_is_sanitized(self):
-        d = A.new_run_dir(self.base, "../../escape")
+        d = A.new_run_dir("../../escape", self.base)
         self.assertEqual(os.path.dirname(os.path.realpath(d)), os.path.realpath(self.base))
-        d = A.new_run_dir(self.base, "a/b c")
+        d = A.new_run_dir("a/b c", self.base)
         self.assertEqual(os.path.dirname(os.path.realpath(d)), os.path.realpath(self.base))
 
     def test_meta_contents(self):
-        d = A.new_run_dir(self.base)
+        d = A.new_run_dir(base=self.base)
         img = os.path.join(self.base, "img")
         with open(img, "wb") as f:
             f.write(os.urandom(3 << 20))
@@ -83,7 +96,7 @@ class T(unittest.TestCase):
 
         def work():
             for _ in range(25):
-                d = A.new_run_dir(self.base)
+                d = A.new_run_dir(base=self.base)
                 with lock:
                     out.append(d)
         ts = [threading.Thread(target=work) for _ in range(8)]
@@ -95,7 +108,7 @@ class T(unittest.TestCase):
         self.assertEqual(len(set(out)), 200)
 
     def test_no_image(self):
-        d = A.new_run_dir(self.base)
+        d = A.new_run_dir(base=self.base)
         self.assertIsNone(A.write_meta(d)["image_sha256"])
 
 
