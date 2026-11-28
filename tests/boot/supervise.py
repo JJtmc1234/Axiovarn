@@ -75,32 +75,56 @@ def group_alive(pgid):
 
 
 WATCHDOG_SRC = (
-    "import os,signal,sys\n"
-    "fd=int(sys.argv[1])\n"
-    "try:\n"
-    "    d=os.read(fd,1)\n"
-    "except OSError:\n"
-    "    d=b''\n"
+    "import os,select,signal,sys\n"
+    "fd=int(sys.argv[1]); fuse=float(sys.argv[2]); home=int(sys.argv[3]); pg=os.getpgrp()\n"
+    "for sg in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP): signal.signal(sg,signal.SIG_IGN)\n"
+    "def rd(t):\n"
+    "    try:\n"
+    "        if t is not None and not select.select([fd],[],[],t)[0]: return None\n"
+    "        return os.read(fd,1)\n"
+    "    except OSError:\n"
+    "        return b''\n"
+    "d=rd(None)\n"
+    "if d==b'T':  # teardown started: move to the supervisor's group so the command's group can empty\n"
+    "    os.setpgid(0,home)\n"
+    "    d=rd(fuse)\n"
     "if d!=b'D':\n"
-    "    for g in sys.argv[2:]:\n"
-    "        try: os.killpg(int(g),signal.SIGKILL)\n"
-    "        except OSError: pass\n"
+    "    try: os.killpg(pg,signal.SIGKILL)\n"
+    "    except OSError: pass\n"
 )
 
 
 class Watchdog:
-    """Survives a SIGKILLed supervisor: when the pipe's write end closes without
-    the 'D' (done) byte, it SIGKILLs the command's whole process group(s)."""
+    """Process-group leader that exists BEFORE the command: the command and the diag sidecar
+    join its group, so there is no moment when a started process is unprotected. If the
+    supervisor dies (even by SIGKILL) the pipe's write end closes without the 'D' (done)
+    byte and the watchdog SIGKILLs the whole group. 'T' (teardown begins) makes it leave the
+    group but keep watching, with a fuse: it kills the group when no 'D' arrives in time."""
 
-    def __init__(self, pgids):
+    def __init__(self, fuse):
         r, self.w = os.pipe()
         try:
             self.proc = subprocess.Popen(
-                [sys.executable, "-I", "-c", WATCHDOG_SRC, str(r)]
-                + [str(g) for g in pgids],
-                pass_fds=(r,), start_new_session=True, stdin=subprocess.DEVNULL)
+                [sys.executable, "-I", "-c", WATCHDOG_SRC, str(r), str(fuse), str(os.getpgrp())],
+                pass_fds=(r,), process_group=0, stdin=subprocess.DEVNULL)
         finally:
             os.close(r)
+        self.pgid = self.proc.pid  # process_group=0: the watchdog leads its own group
+
+    def leave_group(self):
+        """Ask the watchdog to step out of the group; wait until it has."""
+        try:
+            os.write(self.w, b"T")
+        except OSError:
+            return
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            try:
+                if os.getpgid(self.proc.pid) != self.pgid:
+                    return
+            except OSError:
+                return
+            time.sleep(0.005)
 
     def disarm(self):
         try:
@@ -115,11 +139,22 @@ class Watchdog:
             self.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+            self.proc.wait()
 
 
-def teardown(proc, grace):
-    """Kill the whole process group of proc and reap it. Returns True if clean."""
-    pgid = proc.pid  # start_new_session makes pid == pgid
+def stop(p, grace):
+    """Terminate one process (not its group) and reap it."""
+    if p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+
+
+def teardown(proc, grace, pgid):
+    """Kill the whole process group pgid (the command's tree) and reap proc. True if clean."""
     if group_alive(pgid):
         try:
             os.killpg(pgid, signal.SIGTERM)
@@ -300,13 +335,24 @@ def main(argv=None):
 
     t0 = time.monotonic()
     try:
-        proc = subprocess.Popen(a.cmd, start_new_session=True,
-                                preexec_fn=_child_setup)
+        dog = Watchdog(a.grace + 6)
+    except OSError as e:
+        log("cannot start the watchdog: %s" % e)
+        write_summary(a.run_dir, {"cmd": a.cmd, "result": "harness-error",
+                                  "error": "watchdog: %s" % e, "exit": EXIT_HARNESS})
+        return EXIT_HARNESS
+    pgid = dog.pgid
+    try:
+        proc = subprocess.Popen(a.cmd, process_group=pgid, preexec_fn=_child_setup)
     except (OSError, ValueError) as e:
+        dog.disarm()
         log("cannot start %r: %s" % (a.cmd[0], e))
         write_summary(a.run_dir, {"cmd": a.cmd, "result": "harness-error",
                                   "error": str(e), "exit": EXIT_HARNESS})
         return EXIT_HARNESS
+    stall = float(os.environ.get("AXV_SUPERVISE_TEST_STALL", "0") or 0)  # test hook: widen the window after start
+    if stall:
+        time.sleep(stall)
 
     side = None
     if a.diag_watch:
@@ -314,16 +360,11 @@ def main(argv=None):
             try:
                 side = subprocess.Popen(
                     [sys.executable, a.diag, "watch", "--run-dir", a.run_dir],
-                    start_new_session=True, stdin=subprocess.DEVNULL)
+                    process_group=pgid, stdin=subprocess.DEVNULL)
             except OSError as e:
                 log("cannot start diag watch: %s" % e)
         else:
             log("--diag-watch: %s not found, continuing without" % a.diag)
-    dog = None
-    try:
-        dog = Watchdog([proc.pid] + ([side.pid] if side is not None else []))
-    except OSError as e:
-        log("WARNING: watchdog not started (%s); a SIGKILLed supervisor may leak" % e)
     diag_note = None
     watcher = Watcher(a.watch, a.until_regex, a.until_count, a.until_contains) if a.watch else None
     status, rc = None, None
@@ -365,12 +406,13 @@ def main(argv=None):
             status, diag_note = "crash", "diag watch reported guest crash"
     if status == "timeout":
         if side is not None:  # QMP takes one client: free the socket for the dump
-            teardown(side, 1.0)
+            stop(side, 1.0)
         diag_note = "dump: " + diag_dump(a.diag, a.run_dir)
         log("diag " + diag_note)
-    clean = teardown(proc, a.grace)
     if side is not None:
-        clean = teardown(side, 1.0) and clean
+        stop(side, 1.0)
+    dog.leave_group()
+    clean = teardown(proc, a.grace, pgid)
     rc = proc.returncode if rc is None else rc
     elapsed = round(time.monotonic() - t0, 3)
 
@@ -389,7 +431,7 @@ def main(argv=None):
     else:
         status, code = "crash", EXIT_CRASH
     if not clean:
-        log("WARNING: processes survived teardown in group %d" % proc.pid)
+        log("WARNING: processes survived teardown in group %d" % pgid)
         if code == EXIT_OK:  # covers "ok" and "done"
             status, code = "harness-error", EXIT_HARNESS
 
@@ -400,8 +442,7 @@ def main(argv=None):
                               "teardown_clean": clean, "exit": code,
                               "diag": diag_note,
                               "watch_matches": watcher.seen if watcher else None})
-    if dog is not None:
-        dog.disarm()
+    dog.disarm()
     for s, h in old.items():
         signal.signal(s, h)
     return code

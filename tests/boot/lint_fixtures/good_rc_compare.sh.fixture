@@ -1,0 +1,6 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+timeout 60 qemu-system-axvfixture -display none -serial file:"$LOG" -device isa-debug-exit,iobase=0xf4,iosize=0x04
+rc=$?
+case $rc in 33) echo PASS ;; *) echo "FAIL rc=$rc"; exit 1 ;; esac

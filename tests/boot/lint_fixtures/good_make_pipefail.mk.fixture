@@ -1,0 +1,5 @@
+# INERT lint fixture, never executed.
+SHELL := /bin/bash
+.SHELLFLAGS := -o pipefail -c
+run:
+	qemu-system-axvfixture -display none -serial stdio | tee $(LOG)

@@ -1,0 +1,4 @@
+# INERT lint fixture, never executed.
+import os
+def go():
+    os.abort()

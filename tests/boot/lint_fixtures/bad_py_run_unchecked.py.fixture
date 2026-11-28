@@ -1,0 +1,6 @@
+# INERT lint fixture, never executed.
+import subprocess
+def go(log):
+    r = subprocess.run(["qemu-system-axvfixture", "-display", "none", "-serial", "file:" + log])
+    print("qemu rc", r.returncode)
+    return "AXV-TEST PASS" in open(log).read()

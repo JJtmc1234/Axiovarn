@@ -1,0 +1,6 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+QEMU=${QEMU:-qemu-system-axvfixture}
+timeout 30 "$QEMU" -display none -serial stdio 2>&1 | grep -a AXV-TEST > "$LOG"
+echo done

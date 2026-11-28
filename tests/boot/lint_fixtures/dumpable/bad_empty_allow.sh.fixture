@@ -1,0 +1,3 @@
+#!/bin/bash
+# INERT lint fixture, never executed.
+kill -SEGV "$pid"   # axv-lint: allow

@@ -1,0 +1,3 @@
+# INERT lint fixture, never executed.
+run:
+	qemu-system-axvfixture -display none -serial stdio | tee $(LOG)

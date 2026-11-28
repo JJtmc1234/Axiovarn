@@ -1,0 +1,7 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+args=(qemu-system-axvfixture -display none -serial file:"$LOG")
+args+=(-m 64)
+"${args[@]}"
+echo "ran"

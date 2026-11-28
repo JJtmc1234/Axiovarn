@@ -1,0 +1,7 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+rc=0
+timeout 60 qemu-system-axvfixture -display none -serial file:"$LOG" -device isa-debug-exit,iobase=0xf4,iosize=0x04 || rc=$?
+[ "$rc" = 33 ] || { echo "FAIL rc=$rc"; exit 1; }
+grep -q 'AXV-TEST END' "$LOG"

@@ -1,0 +1,6 @@
+# INERT lint fixture, never executed.
+QEMU ?= qemu-system-axvfixture
+run:
+	$(QEMU) -display none -serial file:$(LOG)
+help:
+	@echo "qemu-system-axvfixture is used by run"

@@ -1,0 +1,5 @@
+# INERT lint fixture, never executed.
+import os
+def go(log):
+    os.system("qemu-system-axvfixture -display none -serial file:%s" % log)
+    return "AXV-TEST PASS" in open(log).read()

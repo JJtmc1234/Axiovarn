@@ -12,6 +12,31 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUP = os.path.join(HERE, "supervise.py")
 
+# Every directory these tests make lives in one private root under ~/.cache (never /tmp, which is
+# RAM-backed). tearDownModule kills anything still running from it, restores tempfile and deletes
+# the root, so other test modules in the same process are not affected.
+ROOT = None
+_OLD_TEMPDIR = None
+
+
+def setUpModule():
+    global ROOT, _OLD_TEMPDIR
+    cache = os.path.expanduser("~/.cache/axiovarn")
+    os.makedirs(cache, exist_ok=True)
+    ROOT = tempfile.mkdtemp(prefix="supervise-tests.", dir=cache)
+    _OLD_TEMPDIR = tempfile.tempdir
+    tempfile.tempdir = ROOT
+
+
+def tearDownModule():
+    tempfile.tempdir = _OLD_TEMPDIR
+    for pid in procs_with(ROOT):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    shutil.rmtree(ROOT, ignore_errors=True)
+
 
 def run(timeout, cmd, extra=(), **kw):
     d = tempfile.mkdtemp(prefix="supervise-test-")
@@ -446,6 +471,7 @@ class NoLeftovers(unittest.TestCase):
         with open(diag, "w") as f:
             f.write("import os,time\nopen(os.path.join(os.environ['D'],'side.pid'),'w')"
                     ".write(str(os.getpid()));time.sleep(63)\n")
+        # axv-lint: allow the supervisor is SIGKILLed on purpose; its exit status is not the verdict, the survivors are
         sup = subprocess.Popen([sys.executable, SUP, "--timeout", "60", "--run-dir", d,
                                 "--diag", diag, "--diag-watch", "--", "sleep", "61"],
                                env=dict(os.environ, D=d), stderr=subprocess.DEVNULL)
@@ -544,6 +570,7 @@ class RealQemu(unittest.TestCase):
 
     def test_supervisor_sigkill_leaves_no_qemu(self):
         d = tempfile.mkdtemp(prefix="supervise-qemu-")
+        # axv-lint: allow the supervisor is SIGKILLed on purpose; its exit status is not the verdict, the survivors are
         sup = subprocess.Popen([sys.executable, SUP, "--timeout", "60", "--run-dir", d,
                                 "--", *self.cmd(d, wrapper=True)],
                                stderr=subprocess.DEVNULL)
@@ -560,6 +587,41 @@ class RealQemu(unittest.TestCase):
         sup.kill()
         sup.wait()
         self.assertTrue(wait_none(d), "leftover: %r" % procs_with(d))
+
+
+class SigkillStagger(unittest.TestCase):
+    """SIGKILL the supervisor at staggered delays from its very start: the command's whole tree
+    must die every time, including when the kill lands before the watchdog could have been armed
+    (the window that leaked a QEMU under load). A stand-in `sleep` carries a unique marker."""
+
+    def one(self, delay):
+        d = tempfile.mkdtemp(prefix="stagger-")
+        self.addCleanup(shutil.rmtree, d, True)
+        # the shell backgrounds a long sleeper (marked with the run dir) and waits: a child and a grandchild
+        # axv-lint: allow the supervisor is SIGKILLed on purpose; the verdict is the survivors
+        sup = subprocess.Popen([sys.executable, SUP, "--timeout", "120", "--run-dir", d, "--",
+                                "sh", "-c", "python3 -c 'import time; time.sleep(300)' %s & wait" % d],
+                               env=dict(os.environ, AXV_SUPERVISE_TEST_STALL="2"),  # hold the supervisor right after it starts the command
+                               stderr=subprocess.DEVNULL)
+        end = time.monotonic() + 30
+        while time.monotonic() < end and not procs_with(d):  # the command tree has appeared
+            time.sleep(0.0005)
+        time.sleep(delay)
+        sup.kill()
+        sup.wait()
+        ok = wait_none(d, 8.0)
+        left = procs_with(d)
+        for pid in left:
+            os.kill(pid, signal.SIGKILL)
+        self.assertTrue(ok, "leftover after SIGKILL at +%.4fs: %r" % (delay, left))
+
+    def test_staggered_sigkill_leaves_nothing(self):
+        # the supervisor is held for 2 s right after it starts the command (test hook), so the
+        # kill lands exactly in the old "started but not yet protected" window; later delays
+        # (past the hold) cover the armed steady state. 20 kills.
+        for i in range(20):
+            with self.subTest(delay=i * 0.15):
+                self.one(i * 0.15)
 
 
 if __name__ == "__main__":

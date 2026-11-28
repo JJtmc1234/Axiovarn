@@ -1,0 +1,5 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+qemu-system-axvfixture -display none -serial file:"$LOG" || true
+echo done

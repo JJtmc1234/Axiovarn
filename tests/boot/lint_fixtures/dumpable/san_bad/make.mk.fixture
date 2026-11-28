@@ -1,0 +1,4 @@
+# INERT lint fixture, never executed.
+CFLAGS = -O1 -fsanitize=thread
+all:
+	$(CC) $(CFLAGS) prog.c -o prog

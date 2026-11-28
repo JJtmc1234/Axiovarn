@@ -1,0 +1,4 @@
+# INERT lint fixture, never executed.
+import os, signal
+def go(pid):
+    os.kill(pid, signal.SIGSEGV)

@@ -1,0 +1,6 @@
+#!/bin/bash
+# INERT lint fixture, never executed.
+kill -USR1 "$pid"
+kill -TERM "$pid"
+kill -KILL "$pid"
+kill -9 "$pid"

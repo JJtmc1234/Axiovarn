@@ -1,0 +1,6 @@
+# INERT lint fixture, never executed.
+import subprocess
+def go():
+    r = subprocess.run(["qemu-system-axvfixture", "-display", "none"])
+    if r.returncode != 33:
+        raise SystemExit(1)

@@ -1,0 +1,27 @@
+# file  verdict   (clean | RULE@line,...)  reviewed by hand
+dumpable/bad_empty_allow.sh.fixture DUMP_TRIGGER@3,SUPPRESS_REASON@3
+dumpable/bad_kill_11.sh.fixture DUMP_TRIGGER@3
+dumpable/bad_kill_s_abrt.sh.fixture DUMP_TRIGGER@4
+dumpable/bad_kill_segv.sh.fixture DUMP_TRIGGER@3
+dumpable/bad_pkill_sigbus.sh.fixture DUMP_TRIGGER@3
+dumpable/bad_py_abort.py.fixture DUMP_TRIGGER@4
+dumpable/bad_py_kill_sigsegv.py.fixture DUMP_TRIGGER@4
+dumpable/bad_py_shell_string.py.fixture DUMP_TRIGGER@4
+dumpable/c_bad/abort_no_prctl.c DUMP_TRIGGER@6
+dumpable/c_bad/builtin_trap.c DUMP_TRIGGER@5
+dumpable/c_bad/null_write.c DUMP_TRIGGER@5
+dumpable/c_bad/raise_segv.c DUMP_TRIGGER@6
+dumpable/c_good/abort_with_ctor.c clean
+dumpable/c_good/allowed_abort.c clean
+dumpable/c_good/comment_mentions.c clean
+dumpable/good_allowed.sh.fixture clean
+dumpable/good_kill_usr1_term_kill.sh.fixture clean
+dumpable/good_py_docstring.py.fixture clean
+dumpable/good_py_usr1.py.fixture clean
+dumpable/good_text_mentions.sh.fixture clean
+dumpable/san_bad/build.sh.fixture SAN_NO_DUMPABLE@3
+dumpable/san_bad/make.mk.fixture SAN_NO_DUMPABLE@2
+dumpable/san_bad/prog.c clean
+dumpable/san_good/allowed.sh.fixture clean
+dumpable/san_good/build.sh.fixture clean
+dumpable/san_good/prog.c clean

@@ -1,0 +1,48 @@
+# file  verdict   (clean | RULE@line,... [suppressed:RULE@line])  reviewed by hand, see tests
+bad_array_unchecked.sh.fixture UNCHECKED@6
+bad_background_nowait.sh.fixture UNCHECKED@4
+bad_empty_suppression.sh.fixture MASKED@4,SUPPRESS_REASON@4
+bad_make_assign_is_not_a_launch_but_recipe_is.mk.fixture MASKED@4
+bad_make_dash.mk.fixture MASKED@4
+bad_make_or_true.mk.fixture MASKED@3
+bad_make_pipe.mk.fixture PIPE@3
+bad_noreboot_only.sh.fixture NOREBOOT_ONLY@4
+bad_or_colon.sh.fixture MASKED@4
+bad_or_true.sh.fixture MASKED@4
+bad_pipe_grep_var.sh.fixture PIPE@5
+bad_pipe_tee.sh.fixture PIPE@4
+bad_py_call_discarded.py.fixture PY_UNCHECKED@4
+bad_py_os_system.py.fixture PY_UNCHECKED@4
+bad_py_popen_nowait.py.fixture PY_UNCHECKED@4
+bad_py_run_unchecked.py.fixture PY_UNCHECKED@4
+bad_py_shell_string_masked.py.fixture MASKED@4
+bad_py_swallowed.py.fixture PY_MASKED@5
+bad_py_wrapper_unchecked.py.fixture PY_UNCHECKED@4
+bad_rc_only_echoed.sh.fixture RC_NOT_COMPARED@4
+bad_ring3_false_pass.sh.fixture LOG_ONLY@5,MASKED@5
+bad_semicolon_true.sh.fixture MASKED@4
+bad_unchecked.sh.fixture UNCHECKED@4
+bad_via_wrapper_or_true.sh.fixture LOG_ONLY@4,MASKED@4
+good_array_checked.sh.fixture clean
+good_background_wait.sh.fixture clean
+good_exec.sh.fixture clean
+good_if_not.sh.fixture clean
+good_make_pipefail.mk.fixture clean
+good_make_plain.mk.fixture clean
+good_noreboot_with_marker.sh.fixture clean
+good_or_rc.sh.fixture clean
+good_pipefail_tee.sh.fixture clean
+good_pipestatus.sh.fixture clean
+good_probe_only.sh.fixture clean
+good_py_check_true.py.fixture clean
+good_py_popen_waited.py.fixture clean
+good_py_probes.py.fixture clean
+good_py_returncode_compared.py.fixture clean
+good_py_suppressed.py.fixture clean suppressed:PY_UNCHECKED@5
+good_py_var_binary.py.fixture clean
+good_rc_compare.sh.fixture clean
+good_set_e.sh.fixture clean
+good_suppressed.sh.fixture clean suppressed:MASKED@5
+good_suppressed_same_line.sh.fixture clean suppressed:MASKED@4
+good_tail_position.sh.fixture clean
+good_via_wrapper_checked.sh.fixture clean
