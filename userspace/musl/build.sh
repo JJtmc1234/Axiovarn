@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # userspace/musl/build.sh  (owner L05-W03)
 # Build static musl libc.a + crt files, host-only, no network (fetch is W02's job).
 #

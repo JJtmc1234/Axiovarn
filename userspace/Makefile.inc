@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # userspace/Makefile.inc (owner L05-W03). Included by the top Makefile (L02), which must add:
 #   -include userspace/Makefile.inc      (it currently globs only kernel/*/Makefile.inc)
 # Uses BUILD, CC, J, V, ax_need from the top Makefile; defaults below let it work standalone.
