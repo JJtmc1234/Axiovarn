@@ -11,16 +11,22 @@
 # Environment:
 #   AX_VERSION_BASE  base version, default 0.0.1
 #   AX_DEV_N         dev counter N; default = number of commits in HEAD (0 outside git)
-#   SOURCE_DATE_EPOCH  build timestamp (reproducible builds). Otherwise: commit time
-#                    if the tree is clean (deterministic), else current time.
-#   BUILD            build dir, default build
+#   SOURCE_DATE_EPOCH  build timestamp (reproducible builds). Otherwise the HEAD commit
+#                    time is used, even for a dirty tree, and 0 outside git. Wall-clock
+#                    time is never written, so version.h is stable between runs.
+#   BUILD            build dir, default build; if relative it is resolved against the
+#                    repo root (not the cwd). -o and -c paths are relative to the cwd.
+#   Dirty check ignores build/, agents/, .config and .config.old (the config is
+#   covered by AX_CONFIG_HASH). N is the commit count of HEAD: shallow clones differ.
 #
 # Output macros: AX_VERSION_BASE, AX_VERSION_DEV, AX_VERSION (full string),
 #   AX_GIT_COMMIT (full sha or "unknown"), AX_GIT_SHORT, AX_GIT_DIRTY (0/1),
 #   AX_CONFIG_HASH (sha256 of config or "none"), AX_BUILD_EPOCH, AX_BUILD_DATE (UTC ISO 8601).
 set -eu
 
+root=$(cd "$(dirname "$0")/.." && pwd)
 BUILD=${BUILD:-build}
+case $BUILD in /*) ;; *) BUILD=$root/$BUILD ;; esac
 out=${AX_VERSION_H:-$BUILD/generated/ax/version.h}
 cfg=${CONFIG:-.config}
 mode=header
@@ -30,7 +36,7 @@ while [ $# -gt 0 ]; do
 	-c) [ $# -ge 2 ] || { echo "version.sh: -c needs an argument" >&2; exit 2; }; cfg=$2; shift ;;
 	--print) mode=print ;;
 	--string) mode=string ;;
-	-h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "version.sh: unknown argument: $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -39,7 +45,6 @@ done
 base=${AX_VERSION_BASE:-0.0.1}
 case $base in *[!0-9.]*|'') echo "version.sh: bad AX_VERSION_BASE '$base'" >&2; exit 2 ;; esac
 
-root=$(cd "$(dirname "$0")/.." && pwd)
 git_() { git -C "$root" "$@" 2>/dev/null; }
 
 commit=unknown short=unknown dirty=0 n=0 commit_epoch=
@@ -51,7 +56,7 @@ if git_ rev-parse --git-dir >/dev/null; then
 		commit_epoch=$(git_ log -1 --format=%ct || true)
 	fi
 	# Dirty = tracked changes or untracked non-ignored files outside the build dir.
-	if [ -n "$(git_ status --porcelain --untracked-files=normal -- . ':(exclude)build' ':(exclude)agents')" ]; then
+	if [ -n "$(git_ status --porcelain --untracked-files=normal -- . ':(exclude)build' ':(exclude)agents' ':(exclude).config' ':(exclude).config.old')" ]; then
 		dirty=1
 	fi
 fi
@@ -70,13 +75,13 @@ fi
 
 if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
 	epoch=$SOURCE_DATE_EPOCH
-elif [ "$dirty" = 0 ] && [ -n "$commit_epoch" ]; then
-	epoch=$commit_epoch
 else
-	epoch=$(date +%s)
+	epoch=${commit_epoch:-0}
 fi
 case $epoch in *[!0-9]*|'') echo "version.sh: bad timestamp '$epoch'" >&2; exit 2 ;; esac
-date_=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$epoch" +%Y-%m-%dT%H:%M:%SZ)
+[ ${#epoch} -le 12 ] || { echo "version.sh: timestamp '$epoch' out of range" >&2; exit 2; }
+date_=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$epoch" +%Y-%m-%dT%H:%M:%SZ) ||
+	{ echo "version.sh: cannot format timestamp '$epoch'" >&2; exit 2; }
 
 dev=$base-dev.$n
 full=$dev
