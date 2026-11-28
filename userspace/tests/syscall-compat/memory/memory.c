@@ -19,6 +19,27 @@
  * not the errno, because Linux itself returns ENOMEM or EINVAL depending on which check fires first. */
 #define ISERR(r) ((unsigned long)(r) > (unsigned long)-4096L)
 
+/* Fault-free guards (core-dump rule): never dereference a mapping before the kernel has confirmed it is
+ * usable. axm_rd: the kernel can read [p,p+n) (write() into a pipe, EFAULT otherwise).
+ * axm_rw: also writable. It writes the bytes into a pipe and reads them back into the same place,
+ * so the content is unchanged. n must be <= 16 KiB (fits the pipe buffer). Returns 1 if usable. */
+static int axm_rd(long p, unsigned long n) {
+    int pf[2];
+    if (axt_syscall1(AX_SYS_pipe, (long)pf) != 0) return 0;
+    int ok = axt_syscall3(AX_SYS_write, pf[1], p, (long)n) == (long)n;
+    axt_syscall1(AX_SYS_close, pf[0]);
+    axt_syscall1(AX_SYS_close, pf[1]);
+    return ok;
+}
+static int axm_rw(long p, unsigned long n) {
+    int pf[2];
+    if (axt_syscall1(AX_SYS_pipe, (long)pf) != 0) return 0;
+    int ok = axt_syscall3(AX_SYS_write, pf[1], p, (long)n) == (long)n
+          && axt_syscall3(AX_SYS_read, pf[0], p, (long)n) == (long)n;
+    axt_syscall1(AX_SYS_close, pf[0]);
+    axt_syscall1(AX_SYS_close, pf[1]);
+    return ok;
+}
 static long anon(unsigned long len) { return MMAP(0, len, RW, PRIV_ANON, -1, 0); }
 static int all_zero(const unsigned char *p, unsigned long n) {
     for (unsigned long i = 0; i < n; i++) if (p[i]) return 0;
@@ -34,6 +55,7 @@ AXT_TEST(brk_grow_shrink) {
     AXT_ASSERT_TRUE(!ISERR(cur) && cur > 0);
     long n = BRK(cur + 2 * PG);
     AXT_ASSERT_GE(n, cur + (long)(2 * PG));
+    AXT_ASSERT_TRUE(axm_rw(cur, PG + 2));              /* guard: p[0], p[PG+1] */
     volatile char *p = (char *)cur;
     p[0] = 1; p[PG + 1] = 2;
     AXT_EXPECT_TRUE(p[0] == 1 && p[PG + 1] == 2);
@@ -59,6 +81,7 @@ AXT_TEST(mmap_anon_private) {
     long a = anon(3 * PG);
     AXT_ASSERT_TRUE(!ISERR(a));
     AXT_EXPECT_EQ(a & (long)(PG - 1), 0);
+    AXT_ASSERT_TRUE(axm_rw(a, 3 * PG));                /* guard: all_zero, memset, last byte */
     AXT_EXPECT_TRUE(all_zero((unsigned char *)a, 3 * PG));
     memset((void *)a, 0xAB, 3 * PG);
     AXT_EXPECT_EQ(((unsigned char *)a)[3 * PG - 1], 0xAB);
@@ -105,9 +128,11 @@ AXT_TEST(mmap_neither_shared_nor_private) {
 AXT_TEST(mmap_fixed_replaces) {
     long a = anon(4 * PG);
     AXT_ASSERT_TRUE(!ISERR(a));
+    AXT_ASSERT_TRUE(axm_rw(a, 2 * PG));                /* guard: a[0], a[PG] writes */
     *(char *)a = 7;
     ((char *)a)[PG] = 9;
-    AXT_EXPECT_EQ(MMAP(a + PG, PG, RW, PRIV_ANON | AX_MAP_FIXED, -1, 0), a + (long)PG);
+    AXT_ASSERT_EQ(MMAP(a + PG, PG, RW, PRIV_ANON | AX_MAP_FIXED, -1, 0), a + (long)PG);
+    AXT_ASSERT_TRUE(axm_rw(a, 2 * PG));                /* guard: reads after the replace */
     AXT_EXPECT_EQ(*(char *)a, 7);
     AXT_EXPECT_EQ(((char *)a)[PG], 0);   /* replaced page is fresh zero */
     AXT_EXPECT_EQ(MUNMAP(a, 4 * PG), 0);
@@ -123,11 +148,13 @@ AXT_TEST(mmap_fixed_noreplace) {
     long r = MMAP(a, PG, RW, PRIV_ANON | AX_MAP_FIXED_NOREPLACE, -1, 0);
     AXT_EXPECT_ERRNO(r, -AX_EEXIST);                   /* occupied range must not be replaced */
     AXT_EXPECT_EQ(MUNMAP(a + PG, PG), 0);
+    AXT_ASSERT_TRUE(axm_rw(a, PG));                    /* guard: a[0] write */
     ((char *)a)[0] = 3;
     AXT_EXPECT_EQ(MUNMAP(a, PG), 0);
     long b = MMAP(a, PG, RW, PRIV_ANON | AX_MAP_FIXED_NOREPLACE, -1, 0);  /* now free: succeeds at exactly a */
     AXT_EXPECT_EQ(b, a);
-    if (!ISERR(b)) { AXT_EXPECT_EQ(*(char *)b, 0); MUNMAP(b, PG); }
+    if (!ISERR(b) && axm_rw(b, PG)) { AXT_EXPECT_EQ(*(char *)b, 0); MUNMAP(b, PG); }  /* guard: b[0] read */
+    else AXT_FAIL("noreplace result not usable");
 }
 
 // AXT-TEST: mmap_file_private_and_shared
@@ -149,6 +176,7 @@ AXT_TEST(mmap_file_private_and_shared) {
     AXT_EXPECT_TRUE(!ISERR(s));
     char c = 0;
     if (!ISERR(a)) {
+        AXT_ASSERT_TRUE(axm_rw(a, PG));                /* guard: a[10] read and write */
         AXT_EXPECT_EQ(((char *)a)[10], 'x');
         ((char *)a)[10] = 'P';                         /* private: must not reach the file */
         AXT_EXPECT_EQ(axt_syscall4(AX_SYS_pread64, fd, (long)&c, 1, 10), 1);
@@ -156,6 +184,7 @@ AXT_TEST(mmap_file_private_and_shared) {
         MUNMAP(a, PG);
     }
     if (!ISERR(s)) {
+        AXT_ASSERT_TRUE(axm_rw(s, PG));                /* guard: s[20] write */
         ((char *)s)[20] = 'S';                         /* shared: visible through the file */
         c = 0;
         AXT_EXPECT_EQ(axt_syscall4(AX_SYS_pread64, fd, (long)&c, 1, 20), 1);
@@ -203,14 +232,17 @@ AXT_TEST(mprotect_readback_and_efault) {
     AXT_ASSERT_TRUE(!ISERR(a));
     AXT_ASSERT_EQ(MUNMAP(a + 2 * PG, PG), 0);          /* guarantee an unmapped page after the region */
     char *p = (char *)a;
+    AXT_ASSERT_TRUE(axm_rw(a, 2 * PG));                /* guard: p[0] write */
     p[0] = 'k';
     AXT_ASSERT_EQ(MPROT(a, 2 * PG, AX_PROT_READ), 0);
+    AXT_ASSERT_TRUE(axm_rd(a, 2 * PG));                /* guard: p[0] read (read-only now) */
     AXT_EXPECT_EQ(p[0], 'k');
     int pf[2];
     AXT_ASSERT_EQ(axt_syscall1(AX_SYS_pipe, (long)pf), 0);
     AXT_EXPECT_EQ(MPROT(a, PG, AX_PROT_NONE), 0);
     AXT_EXPECT_ERRNO(axt_syscall3(AX_SYS_write, pf[1], (long)p, 1), -AX_EFAULT); /* no fault taken */
     AXT_ASSERT_EQ(MPROT(a, PG, RW), 0);
+    AXT_ASSERT_TRUE(axm_rw(a, PG));                    /* guard: p[1] write */
     p[1] = 'w';
     AXT_EXPECT_TRUE(p[1] == 'w' && p[0] == 'k');
     AXT_EXPECT_ERRNO(MPROT(a + 1, PG, AX_PROT_READ), -AX_EINVAL);
@@ -230,9 +262,11 @@ AXT_TEST(mprotect_readback_and_efault) {
 AXT_TEST(mremap_grow_shrink_errors) {
     long a = anon(2 * PG);
     AXT_ASSERT_TRUE(!ISERR(a));
+    AXT_ASSERT_TRUE(axm_rw(a, 2 * PG));                /* guard: memset */
     memset((void *)a, 'm', 2 * PG);
     long g = MREMAP(a, 2 * PG, 4 * PG, AX_MREMAP_MAYMOVE);
     AXT_ASSERT_TRUE(!ISERR(g));
+    AXT_ASSERT_TRUE(axm_rd(g, 4 * PG));                /* guard: g[0], g[2PG-1], g[3PG] reads */
     AXT_EXPECT_TRUE(((char *)g)[0] == 'm' && ((char *)g)[2 * PG - 1] == 'm');
     AXT_EXPECT_EQ(((char *)g)[3 * PG], 0);
     AXT_EXPECT_EQ(MREMAP(g, 4 * PG, PG, 0), g);        /* shrink stays in place */
@@ -250,8 +284,10 @@ AXT_TEST(mremap_grow_shrink_errors) {
 AXT_TEST(madvise_dontneed_zero_fills) {
     long a = anon(2 * PG);
     AXT_ASSERT_TRUE(!ISERR(a));
+    AXT_ASSERT_TRUE(axm_rw(a, 2 * PG));                /* guard: memset */
     memset((void *)a, 0x5a, 2 * PG);
     AXT_EXPECT_EQ(MADV(a, 2 * PG, AX_MADV_DONTNEED), 0);
+    AXT_ASSERT_TRUE(axm_rd(a, 2 * PG));                /* guard: all_zero read */
     AXT_EXPECT_TRUE(all_zero((unsigned char *)a, 2 * PG));
     AXT_EXPECT_ERRNO(MADV(a + 1, PG, AX_MADV_DONTNEED), -AX_EINVAL);
     AXT_EXPECT_ERRNO(MADV(a, PG, 9999), -AX_EINVAL);
@@ -277,8 +313,10 @@ AXT_TEST(mlock) { AXT_SKIP("mlock not in subset (syscall.h)"); }
 AXT_TEST(munmap_partial) {
     long a = anon(4 * PG);
     AXT_ASSERT_TRUE(!ISERR(a));
+    AXT_ASSERT_TRUE(axm_rw(a, 4 * PG));                /* guard: memset */
     memset((void *)a, 0x11, 4 * PG);
-    AXT_EXPECT_EQ(MUNMAP(a + PG, 2 * PG), 0);          /* unmap the middle two pages */
+    AXT_ASSERT_EQ(MUNMAP(a + PG, 2 * PG), 0);          /* unmap the middle two pages */
+    AXT_ASSERT_TRUE(axm_rd(a, PG) && axm_rd(a + 3 * PG, PG)); /* guard: head and tail reads */
     AXT_EXPECT_EQ(((unsigned char *)a)[PG - 1], 0x11); /* head survives */
     AXT_EXPECT_EQ(((unsigned char *)a)[3 * PG], 0x11); /* tail survives */
     AXT_EXPECT_ERRNO(MPROT(a + PG, PG, AX_PROT_READ), -AX_ENOMEM); /* hole really is unmapped */
@@ -320,10 +358,12 @@ AXT_TEST(mremap_fixed) {
     long a = anon(2 * PG), t = anon(PG);
     AXT_ASSERT_TRUE(!ISERR(a) && !ISERR(t));
     AXT_ASSERT_EQ(MUNMAP(t, PG), 0);                   /* target is free; MREMAP_FIXED would replace it anyway */
+    AXT_ASSERT_TRUE(axm_rw(a, PG));                    /* guard: memset */
     memset((void *)a, 'f', PG);
     long r = axt_syscall5(AX_SYS_mremap, a, PG, PG, AX_MREMAP_MAYMOVE | AX_MREMAP_FIXED, t);
     AXT_EXPECT_EQ(r, t);
     if (r == t) {
+        AXT_ASSERT_TRUE(axm_rd(t, PG));                /* guard: *t read */
         AXT_EXPECT_EQ(*(char *)t, 'f');
         AXT_EXPECT_ERRNO(MPROT(a, PG, AX_PROT_READ), -AX_ENOMEM); /* old range unmapped */
         MUNMAP(t, PG);
