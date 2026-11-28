@@ -1,0 +1,8 @@
+# Harness self-check: W06 'pass' fixture must report one passing suite.
+name=fixture-pass
+image=../fixtures/build/pass.img
+timeout=20
+expect_suites=fixture
+accel=tcg
+memory=64M
+smp=1

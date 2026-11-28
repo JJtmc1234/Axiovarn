@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""guard.py - safety gate for QEMU command lines (T004, owner L08-W10).
+
+Purpose: make it impossible for the boot test harness to hand a physical
+disk (above all JJ's other-OS NVMe) to QEMU. The runner MUST call this on the
+final argv immediately before exec and refuse to start QEMU if it fails.
+
+    guard.py [--rw-dir DIR]... [--] qemu-system-x86_64 ARGS...
+    exit 0 = allowed, 1 = rejected (reasons on stderr), 2 = usage error
+
+Python API:  check(argv, rw_dirs=(), cwd=None) -> list[str]   (empty = safe)
+             assert_safe(argv, ...)  raises GuardError
+
+Policy (deny by default, conservative on anything it cannot prove safe):
+  1. No argument may name or resolve to a path under /dev or /proc, or to
+     any block/char device node anywhere (symlinks and relative paths are
+     resolved, dangling links into /dev included). Option values are split on
+     , = : so file=, fat:, nbd:unix: and friends are all inspected.
+  2. Every drive (-drive, -blockdev, -hdX, -fdX, -pflash, -mtdblock, -sd) must
+     be read-only, or snapshotted (-snapshot / snapshot=on). CD-ROMs are
+     read-only by nature. -blockdev must always be read-only=on.
+     Exception: a writable pflash (OVMF VARS copy) is allowed only if the file
+     lives inside one of rw_dirs (the per-run directory, $AXV_RUN_DIR).
+  3. Host passthrough and escape hatches are rejected: host_device,
+     host_cdrom, driver=nvme (userspace NVMe/VFIO), usb-host, vfio-*,
+     scsi-generic, json: pseudo-protocol, fat:rw:, -readconfig, -set,
+     -add-fd, -usbdevice, memory-backend-file, writable -virtfs/-fsdev.
+  4. Ambiguous option text (duplicate/contradictory readonly or snapshot
+     keys, missing option values) is rejected.
+
+Limits (be honest): the guard only sees the command line. It cannot stop a
+guest-visible QMP/monitor `blockdev-add` at runtime, so harness code (QMP
+diagnostics) must never issue drive/blockdev commands. It does a check at
+call time, so call it right before exec. It only stats/realpaths; it never
+opens any path.
+"""
+import os
+import re
+import stat
+import sys
+
+# Indirection so tests can fake device nodes without touching real ones.
+_stat = os.stat
+_realpath = os.path.realpath
+
+DEV_RE = re.compile(r'(?<![A-Za-z0-9_.\-])/dev(?![A-Za-z0-9_.\-])')
+SPLIT_RE = re.compile(r'[,=:]')
+
+TRUE = {'on', 'true', 'yes', 'y'}
+FALSE = {'off', 'false', 'no', 'n'}
+
+# Whole-option rejections (name without leading dashes).
+FORBIDDEN_OPTS = {
+    'readconfig': 'config files can add arbitrary drives',
+    'writeconfig': 'writes a host file',
+    'set': 'can mutate drive options after checking',
+    'add-fd': 'passes pre-opened descriptors we cannot inspect',
+    'usbdevice': 'legacy option can attach host devices',
+}
+SIMPLE_DRIVES = {'hda', 'hdb', 'hdc', 'hdd', 'fda', 'fdb', 'mtdblock', 'sd',
+                 'pflash'}
+# Any item (bare name, key or value) equal to one of these is rejected.
+FORBIDDEN_NAMES = {
+    'host_device', 'host_cdrom', 'host_floppy', 'usb-host', 'vfio-pci',
+    'vfio-pci-nohotplug', 'vfio-ap', 'vfio-ccw', 'scsi-generic',
+    'pci-assign', 'igd-passthrough-i440fx', 'vhost-scsi', 'vhost-vdpa',
+    'vhost-user-blk', 'vhost-user-blk-pci', 'vhost-scsi-pci',
+    'memory-backend-file',
+}
+# Rejected only when it is the value of a *driver key (so -device nvme,
+# the emulated controller, stays legal).
+FORBIDDEN_DRIVER_VALUES = {'nvme', 'iscsi'}
+
+
+class GuardError(Exception):
+    pass
+
+
+def _opt_name(tok):
+    if len(tok) > 1 and tok[0] == '-' and not tok[1].isdigit():
+        return tok.lstrip('-')
+    return None
+
+
+def parse_opts(s):
+    """QEMU key=value,key=value (',,' is a literal comma).
+    Returns list of (key, value); bare items come back as (item, None)."""
+    items, cur, i = [], '', 0
+    while i < len(s):
+        c = s[i]
+        if c == ',':
+            if i + 1 < len(s) and s[i + 1] == ',':
+                cur += ','
+                i += 2
+                continue
+            items.append(cur)
+            cur = ''
+        else:
+            cur += c
+        i += 1
+    items.append(cur)
+    out = []
+    for it in items:
+        if not it:
+            continue
+        if '=' in it:
+            k, v = it.split('=', 1)
+            out.append((k.strip().lower(), v))
+        else:
+            out.append((it.strip().lower(), None))
+    return out
+
+
+def _flag(items, key):
+    """Return (state, count): state True/False/None(unset or unparsable)."""
+    vals = [v for k, v in items if k == key]
+    if not vals:
+        return None, 0
+    v = (vals[-1] or '').lower()
+    st = True if v in TRUE else False if v in FALSE else None
+    # an unparsable value is treated as "not read-only" by callers
+    return (st if st is not None else 'bad'), len(vals)
+
+
+def _resolve(c, cwd):
+    p = c if os.path.isabs(c) else os.path.join(cwd, c)
+    return _realpath(p)
+
+
+def _under(path, base):
+    return path == base or path.startswith(base.rstrip('/') + '/')
+
+
+def _path_problem(c, cwd):
+    """Return a reason string if candidate c is/leads to a device, else None."""
+    if not c or len(c) > 4096:
+        return None
+    if '\0' in c:
+        return 'NUL byte in path %r' % c
+    if '/' not in c and c not in ('.', '..'):
+        try:
+            if not os.path.lexists(os.path.join(cwd, c)):
+                return None
+        except (OSError, ValueError):
+            return None
+    try:
+        r = _resolve(c, cwd)
+    except (OSError, ValueError):
+        return 'cannot resolve path %r' % c
+    if _under(r, '/dev'):
+        how = '' if r == c else ' (resolves to %s)' % r
+        return 'device path %s%s' % (c, how)
+    if _under(r, '/proc'):
+        return '/proc path %s (could expose a descriptor to a device)' % c
+    try:
+        mode = _stat(r).st_mode
+    except (OSError, ValueError):
+        return None
+    if stat.S_ISBLK(mode) or stat.S_ISCHR(mode):
+        return 'path %s is a block/char device node (resolves to %s)' % (c, r)
+    return None
+
+
+def _scan_token(tok, cwd, out):
+    low = tok.lower()
+    if DEV_RE.search(tok):
+        out.append('argument mentions /dev: %r' % tok)
+    if 'json:' in low:
+        out.append('json: pseudo-protocol not allowed: %r' % tok)
+    if 'fat:rw:' in low:
+        out.append('writable host directory (fat:rw:): %r' % tok)
+    if 'nvme://' in low:
+        out.append('userspace NVMe (nvme://) not allowed: %r' % tok)
+    cands = {tok}
+    cands.update(p for p in SPLIT_RE.split(tok) if p)
+    # also the value after fat:/file: style prefixes with spaces trimmed
+    for c in sorted(cands):
+        why = _path_problem(c, cwd)
+        if why:
+            out.append(why)
+    for k, v in parse_opts(tok) if (',' in tok or '=' in tok) else [(low, None)]:
+        for name in (k, (v or '').lower()):
+            if name in FORBIDDEN_NAMES:
+                out.append('forbidden passthrough/escape: %r in %r' % (name, tok))
+        if k.endswith('driver') and (v or '').lower() in FORBIDDEN_DRIVER_VALUES:
+            out.append('forbidden block driver %s=%s' % (k, v))
+    if low in FORBIDDEN_NAMES:
+        out.append('forbidden passthrough/escape: %r' % tok)
+
+
+def _check_drive(name, value, snap_global, rw, cwd, out):
+    if name == 'cdrom':
+        return
+    if name in SIMPLE_DRIVES:
+        items = [('file', value)]
+        if name == 'pflash':
+            items.append(('if', 'pflash'))
+    else:
+        items = parse_opts(value)
+    d = {}
+    for k, v in items:
+        d[k] = v
+    is_pflash = name == 'pflash' or (d.get('if') or '').lower() == 'pflash'
+    if name == 'blockdev':
+        ro, n = _flag(items, 'read-only')
+        if n > 1:
+            out.append('-blockdev: duplicate read-only key: %r' % value)
+        elif ro is not True:
+            out.append('-blockdev must have read-only=on: %r' % value)
+        return
+    if name in ('drive', 'fsdev', 'virtfs'):
+        if (d.get('media') or '').lower() == 'cdrom' and name == 'drive':
+            return
+    ro, n_ro = _flag(items, 'readonly')
+    if name in ('fsdev', 'virtfs'):
+        if ro is not True or n_ro > 1:
+            out.append('-%s must have readonly=on: %r' % (name, value))
+        return
+    sn, n_sn = _flag(items, 'snapshot')
+    if n_ro > 1 or n_sn > 1:
+        out.append('contradictory/duplicate readonly or snapshot keys: %r' % value)
+        return
+    if ro is True:
+        return
+    if sn is True or (sn is None and snap_global):
+        return
+    # writable and not snapshotted
+    if is_pflash and rw:
+        f = d.get('file') or d.get('file.filename') or d.get('filename')
+        if f:
+            try:
+                r = _resolve(f, cwd)
+            except (OSError, ValueError):
+                r = None
+            if r and any(_under(r, b) for b in rw):
+                return
+    out.append('writable drive (needs readonly=on or snapshot): -%s %s' % (name, value))
+
+
+def check(argv, rw_dirs=(), cwd=None):
+    """Return a list of violation strings; empty list means the argv is safe."""
+    out = []
+    cwd = cwd or os.getcwd()
+    argv = list(argv)
+    if not argv:
+        return ['empty argv']
+    if not all(isinstance(t, str) for t in argv):
+        return ['non-string argument in argv']
+    try:
+        rw = [_resolve(d, cwd) for d in rw_dirs if d]
+    except (OSError, ValueError):
+        rw = []
+    snap_global = any(_opt_name(t) == 'snapshot' for t in argv)
+    for i, tok in enumerate(argv):
+        _scan_token(tok, cwd, out)
+        name = _opt_name(tok)
+        if name is None:
+            continue
+        if name in FORBIDDEN_OPTS:
+            out.append('-%s not allowed: %s' % (name, FORBIDDEN_OPTS[name]))
+        if name in SIMPLE_DRIVES or name in ('drive', 'blockdev', 'cdrom',
+                                              'fsdev', 'virtfs'):
+            if i + 1 >= len(argv):
+                out.append('-%s is missing its value' % name)
+            else:
+                _check_drive(name, argv[i + 1], snap_global, rw, cwd, out)
+    seen, res = set(), []
+    for m in out:
+        if m not in seen:
+            seen.add(m)
+            res.append(m)
+    return res
+
+
+def assert_safe(argv, rw_dirs=(), cwd=None):
+    problems = check(argv, rw_dirs, cwd)
+    if problems:
+        raise GuardError('; '.join(problems))
+
+
+def main(args):
+    rw = [e for e in [os.environ.get('AXV_RUN_DIR')] if e]
+    argv = None
+    i = 0
+    while i < len(args):
+        if args[i] == '--rw-dir' and i + 1 < len(args):
+            rw.append(args[i + 1])
+            i += 2
+        elif args[i] == '--':
+            argv = args[i + 1:]
+            break
+        else:
+            argv = args[i:]
+            break
+    if not argv:
+        sys.stderr.write('usage: guard.py [--rw-dir DIR]... [--] qemu ARGS...\n')
+        return 2
+    problems = check(argv, rw)
+    if problems:
+        for p in problems:
+            sys.stderr.write('guard: REJECTED: %s\n' % p)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
