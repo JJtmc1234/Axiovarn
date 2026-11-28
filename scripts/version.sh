@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Axiovarn version stamp generator (T002, owner L02-W10).
 #
 # Usage: scripts/version.sh [-o FILE] [-c CONFIG] [--print|--string|--help]
@@ -41,7 +42,7 @@ while [ $# -gt 0 ]; do
 	--print) mode=print ;;
 	--string) mode=string ;;
 	-m) [ $# -ge 2 ] || { echo "version.sh: -m needs an argument" >&2; exit 2; }; mk=$2; shift ;;
-	-h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-h|--help) sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "version.sh: unknown argument: $1" >&2; exit 2 ;;
 	esac
 	shift
