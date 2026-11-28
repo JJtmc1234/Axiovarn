@@ -2,7 +2,7 @@
 """supervise.py - run a command (normally QEMU) under a hard timeout.
 
 Usage: supervise.py --timeout S --run-dir D [--grace S] [--ok-codes 0,33]
-                    [--watch FILE [--until-count N] [--until-regex RE]]
+                    [--watch FILE [--until-count N] [--until-regex RE | --until-contains TEXT]]
                     [--diag-watch] [--diag PATH] -- <cmd...>
 
 Diagnostics (W13's diag.py, next to this file unless --diag is given): on
@@ -16,7 +16,12 @@ down and we exit 126 with result "crash". Other sidecar exits are ignored.
 so waiting for process exit would always time out. With --watch the serial log
 FILE is polled (~50ms); once RE (default '^AXV-TEST END ') has matched N
 (default 1) complete lines, the group is torn down and we exit 0 with result
-"done". The file may not exist yet; a partial last line is never matched; CR
+"done". --until-contains TEXT matches a plain substring anywhere in a complete
+line instead (for banners preceded by terminal escapes). After the match the
+command gets --done-grace seconds (default 2) to exit by itself: a guest that
+prints its last marker and then fails via isa-debug-exit is judged by its real
+exit code (not-accepted code -> 126), and only a command still running after the
+grace is torn down and reported as "done". The file may not exist yet; a partial last line is never matched; CR
 before LF is ignored. If the condition is never met the timeout (124) applies.
 If the command exits first, it is classified by its exit code as usual.
 
@@ -48,6 +53,7 @@ import subprocess
 import sys
 import time
 
+DEFAULT_REGEX = r"^AXV-TEST END "
 EXIT_OK, EXIT_TIMEOUT, EXIT_HARNESS, EXIT_CRASH = 0, 124, 125, 126
 PR_SET_PDEATHSIG = 1
 
@@ -65,6 +71,49 @@ def group_alive(pgid):
     except PermissionError:
         return True
     return True
+
+
+WATCHDOG_SRC = (
+    "import os,signal,sys\n"
+    "fd=int(sys.argv[1])\n"
+    "try:\n"
+    "    d=os.read(fd,1)\n"
+    "except OSError:\n"
+    "    d=b''\n"
+    "if d!=b'D':\n"
+    "    for g in sys.argv[2:]:\n"
+    "        try: os.killpg(int(g),signal.SIGKILL)\n"
+    "        except OSError: pass\n"
+)
+
+
+class Watchdog:
+    """Survives a SIGKILLed supervisor: when the pipe's write end closes without
+    the 'D' (done) byte, it SIGKILLs the command's whole process group(s)."""
+
+    def __init__(self, pgids):
+        r, self.w = os.pipe()
+        try:
+            self.proc = subprocess.Popen(
+                [sys.executable, "-I", "-c", WATCHDOG_SRC, str(r)]
+                + [str(g) for g in pgids],
+                pass_fds=(r,), start_new_session=True, stdin=subprocess.DEVNULL)
+        finally:
+            os.close(r)
+
+    def disarm(self):
+        try:
+            os.write(self.w, b"D")
+        except OSError:
+            pass
+        try:
+            os.close(self.w)
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
 
 
 def teardown(proc, grace):
@@ -109,8 +158,10 @@ def _child_setup():
 class Watcher:
     """Counts complete lines of a growing file that match a regex."""
 
-    def __init__(self, path, regex, count):
-        self.path, self.rx, self.need = path, re.compile(regex), count
+    def __init__(self, path, regex, count, contains=None):
+        self.path, self.need = path, count
+        self.rx = re.compile(regex)
+        self.contains = contains.encode() if contains is not None else None
         self.pos, self.buf, self.seen = 0, b"", 0
 
     def poll(self):
@@ -127,8 +178,11 @@ class Watcher:
         self.buf += data
         *lines, self.buf = self.buf.split(b"\n")
         for ln in lines:
-            text = ln.rstrip(b"\r").decode("utf-8", "replace")
-            if self.rx.search(text):
+            if self.contains is not None:
+                hit = self.contains in ln
+            else:
+                hit = bool(self.rx.search(ln.rstrip(b"\r").decode("utf-8", "replace")))
+            if hit:
                 self.seen += 1
         return self.seen >= self.need
 
@@ -176,11 +230,18 @@ def parse_args(argv):
     p.add_argument("--watch", metavar="FILE",
                    help="serial log to poll for the completion condition")
     p.add_argument("--until-count", type=int, default=1, metavar="N")
-    p.add_argument("--until-regex", default=r"^AXV-TEST END ", metavar="RE")
+    p.add_argument("--until-regex", default=DEFAULT_REGEX, metavar="RE")
     p.add_argument("--diag-watch", action="store_true",
                    help="run diag.py watch as a sidecar (126 = guest crash)")
     p.add_argument("--diag", default=os.path.join(os.path.dirname(
         os.path.abspath(__file__)), "diag.py"), help=argparse.SUPPRESS)
+    p.add_argument("--done-grace", type=float, default=2.0, metavar="S",
+                   help="after the --watch condition is met, wait up to S seconds "
+                        "(default 2) for the command to exit by itself so its real "
+                        "status (e.g. isa-debug-exit 35) is used; then tear down")
+    p.add_argument("--until-contains", metavar="TEXT",
+                   help="plain substring anywhere in a complete line (instead of "
+                        "--until-regex); terminal escapes before TEXT are fine")
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     a = p.parse_args(argv)
     if a.cmd and a.cmd[0] == "--":
@@ -189,6 +250,12 @@ def parse_args(argv):
         p.error("no command given (use: -- <cmd...>)")
     if a.timeout <= 0 or a.grace < 0:
         p.error("--timeout must be > 0 and --grace >= 0")
+    if a.until_contains is not None and a.until_regex != DEFAULT_REGEX:
+        p.error("--until-contains and --until-regex are mutually exclusive")
+    if a.until_contains == "":
+        p.error("--until-contains must not be empty")
+    if a.done_grace < 0:
+        p.error("--done-grace must be >= 0")
     if a.until_count < 1:
         p.error("--until-count must be >= 1")
     try:
@@ -251,8 +318,13 @@ def main(argv=None):
                 log("cannot start diag watch: %s" % e)
         else:
             log("--diag-watch: %s not found, continuing without" % a.diag)
+    dog = None
+    try:
+        dog = Watchdog([proc.pid] + ([side.pid] if side is not None else []))
+    except OSError as e:
+        log("WARNING: watchdog not started (%s); a SIGKILLed supervisor may leak" % e)
     diag_note = None
-    watcher = Watcher(a.watch, a.until_regex, a.until_count) if a.watch else None
+    watcher = Watcher(a.watch, a.until_regex, a.until_count, a.until_contains) if a.watch else None
     status, rc = None, None
     deadline = t0 + a.timeout
     while True:
@@ -268,6 +340,13 @@ def main(argv=None):
             break
         if watcher and watcher.poll():
             status = "done"
+            gdl = time.monotonic() + a.done_grace
+            while time.monotonic() < gdl and proc.poll() is None \
+                    and "sig" not in got:
+                time.sleep(0.02)
+            if proc.poll() is not None:
+                status = None  # exited on its own: classify by real exit code
+                rc = proc.returncode
             break
         if time.monotonic() >= deadline:
             status = "timeout"
@@ -320,6 +399,8 @@ def main(argv=None):
                               "teardown_clean": clean, "exit": code,
                               "diag": diag_note,
                               "watch_matches": watcher.seen if watcher else None})
+    if dog is not None:
+        dog.disarm()
     for s, h in old.items():
         signal.signal(s, h)
     return code
