@@ -7,29 +7,19 @@
  * one user stack page, loads it, and enters ring 3 through ax_enter_user(). A tiny user
  * program proves: CS is ring 3, SYSCALL reaches the stub, registers survive, SYSRET returns,
  * write/exit work. Result goes out on serial with AXV-TEST markers, then isa-debug-exit 0x10/0x11.
- * Without the AX_USERMODE_SELFTEST define this file only provides ax_usermode_selftest(), uncalled. */
+ * Without the AX_USERMODE_SELFTEST define this file compiles to NOTHING (it used to ship an uncalled ax_usermode_selftest() in every
+ * kernel; the shared testlib is likewise empty without a test define, so the pair must be guarded together). */
+#ifdef AX_USERMODE_SELFTEST
 #include <ax/usermode.h>
 #include <ax/printk.h>
 #include <ax/gdt.h>
 #include <ax/fixup.h>
 #include <ax/arch_user.h>
-#include <ax/limine.h>
+#include <ax/usermode_testlib.h>
 
-extern volatile struct limine_hhdm_request limine_hhdm_request;
+#define UCODE_VA AX_TESTLIB_CODE_VA
+#define USTACK_VA AX_TESTLIB_STACK_VA
 
-#define PG_P 1ULL
-#define PG_W 2ULL
-#define PG_U 4ULL
-#define PG_NX (1ULL << 63)
-#define UCODE_VA 0x400000ULL
-#define USTACK_VA 0x401000ULL
-
-static uint64_t pml4[512] __attribute__((aligned(4096)));
-static uint64_t pdpt[512] __attribute__((aligned(4096)));
-static uint64_t pd[512] __attribute__((aligned(4096)));
-static uint64_t pt[512] __attribute__((aligned(4096)));
-static uint8_t ucode_page[4096] __attribute__((aligned(4096)));
-static uint8_t ustack_page[4096] __attribute__((aligned(4096)));
 static uint8_t kstack[16384] __attribute__((aligned(16)));
 
 /* User program, position independent, copied to UCODE_VA. */
@@ -129,27 +119,6 @@ extern const uint8_t ax_ut_start[], ax_ut_end[];
 
 static inline void outb(uint16_t p, uint8_t v) { __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(p)); }
 static void qemu_exit(int ok) { outb(0xf4, ok ? 0x10 : 0x11); for (;;) __asm__ volatile("cli; hlt"); }
-
-static uint64_t hhdm;
-static uint64_t cr3_read(void) { uint64_t v; __asm__ volatile("movq %%cr3, %0" : "=r"(v)); return v; }
-
-/* Software walk of the live tables: kernel virtual -> physical. */
-static uint64_t v2p(uint64_t va)
-{
-	uint64_t *t = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
-	static const int sh[4] = { 39, 30, 21, 12 };
-	for (int l = 0; l < 4; l++) {
-		uint64_t e = t[(va >> sh[l]) & 511];
-		if (!(e & PG_P)) return 0;
-		if (l == 3 || (e & 0x80)) {
-			uint64_t mask = (1ULL << sh[l]) - 1;
-			return (e & 0x000FFFFFFFFFF000ULL & ~mask) | (va & mask);
-		}
-		t = (uint64_t *)(hhdm + (e & 0x000FFFFFFFFFF000ULL));
-	}
-	return 0;
-}
-
 
 /* ---- Minimal test IDT: only #PF (vector 14), enough to prove the copy fixup. TEST SCAFFOLDING:
  * L04 owns the real IDT. Everything else triple-faults, which is fine for this test. ---- */
@@ -288,26 +257,20 @@ static ax_sysret_t test_dispatch(ax_syscall_frame_t *f)
 void ax_usermode_selftest(void)
 {
 	printk("AXV-TEST BEGIN usermode\n");
-	hhdm = limine_hhdm_request.response->offset;
-	uint64_t *cur = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
-	for (int i = 256; i < 512; i++) pml4[i] = cur[i];      /* share the kernel half */
-
-	uint64_t efer_lo, efer_hi;
-	__asm__ volatile("rdmsr" : "=a"(efer_lo), "=d"(efer_hi) : "c"(0xC0000080u));
-	uint64_t nx = ((efer_lo >> 11) & 1) ? PG_NX : 0;
-
-	uint8_t *src = (uint8_t *)ax_ut_start;
-	for (size_t i = 0; i < (size_t)(ax_ut_end - ax_ut_start); i++) ucode_page[i] = src[i];
-
-	pml4[0] = v2p((uint64_t)(uintptr_t)pdpt) | PG_P | PG_W | PG_U;
-	pdpt[0] = v2p((uint64_t)(uintptr_t)pd) | PG_P | PG_W | PG_U;
-	pd[2]   = v2p((uint64_t)(uintptr_t)pt) | PG_P | PG_W | PG_U;          /* 0x400000 */
-	pt[0]   = v2p((uint64_t)(uintptr_t)ucode_page) | PG_P | PG_U;          /* R X */
-	pt[1]   = v2p((uint64_t)(uintptr_t)ustack_page) | PG_P | PG_W | PG_U | nx; /* R W, no exec */
-
 	load_test_idt();
-	__asm__ volatile("movq %0, %%cr3" : : "r"(v2p((uint64_t)(uintptr_t)pml4)) : "memory");
+	struct ax_testlib_space sp;
+	if (ax_testlib_map_user(ax_ut_start, (size_t)(ax_ut_end - ax_ut_start), 1, &sp) != 0) {
+		printk("AXV-TEST FAIL usermode.testlib_map\n");
+		qemu_exit(0);
+	}
 	run_copy_tests();
+	/* testlib's optional user-read-only page: filled through the kernel alias, read back through its USER va (the live CR3 is the private one) */
+	{
+		uint64_t got = 0;
+		int ok = ax_testlib_add_ro_page(&sp) == 0 && sp.ro_va == sp.stack_top && sp.ro_page;
+		if (ok) { *(volatile uint64_t *)(void *)sp.ro_page = 0x5AFEC0DE12345678ULL; ok = ax_arch_copy_from_user(&got, sp.ro_va, 8) == 0 && got == 0x5AFEC0DE12345678ULL; }
+		t_check("testlib_ro_page_alias_visible_at_user_va", ok);
+	}
 #if defined(AX_USERMODE_SELFTEST_NEGATIVE) || defined(AX_USERMODE_SELFTEST_NEGATIVE_PTR8)
 	/* Negative control: a kernel-mode load from an unmapped user address with NO fixup entry. The
 	 * #PF handler must NOT resume it: it prints "FAIL usermode.unhandled_pf" and exits with the FAIL code 35. If this
@@ -324,7 +287,7 @@ void ax_usermode_selftest(void)
 #endif
 	ax_usermode_set_dispatch_hook(test_dispatch);
 	ax_usermode_init((uint64_t)(uintptr_t)(kstack + sizeof kstack));
-	printk("AXV-TEST entering ring 3: pml4_phys=0x%lx entry=0x%lx\n", v2p((uint64_t)(uintptr_t)pml4), (uint64_t)UCODE_VA);
+	printk("AXV-TEST entering ring 3: pml4_phys=0x%lx entry=0x%lx\n", sp.pml4_phys, (uint64_t)UCODE_VA);
 	ax_enter_user(UCODE_VA, USTACK_VA + 4096);
 }
 
@@ -339,3 +302,4 @@ void __wrap_kmain(void)
 	for (;;) __asm__ volatile("hlt");
 }
 #endif
+#endif /* AX_USERMODE_SELFTEST */
