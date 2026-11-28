@@ -18,8 +18,9 @@ static void check(const char *name, int ok)
 static uint8_t um[0x2000];
 #define UBASE 0x10000ULL
 static int mapped(uint64_t a, size_t n) { return a >= UBASE && a + n <= UBASE + sizeof um; }
-static int fcfu(void *d, uint64_t s, size_t n) { if (!mapped(s, n)) return -AX_EFAULT; memcpy(d, um + (s - UBASE), n); return 0; }
-static int fctu(uint64_t d, const void *s, size_t n) { if (!mapped(d, n)) return -AX_EFAULT; memcpy(um + (d - UBASE), s, n); return 0; }
+static int cp_calls, cp_faults;   /* arch copy op entered / faulted: tells a range-check EFAULT from a fault inside the copy */
+static int fcfu(void *d, uint64_t s, size_t n) { cp_calls++; if (!mapped(s, n)) cp_faults++; if (!mapped(s, n)) return -AX_EFAULT; memcpy(d, um + (s - UBASE), n); return 0; }
+static int fctu(uint64_t d, const void *s, size_t n) { cp_calls++; if (!mapped(d, n)) cp_faults++; if (!mapped(d, n)) return -AX_EFAULT; memcpy(um + (d - UBASE), s, n); return 0; }
 static char conout[8192]; static size_t conlen;
 static int64_t cwrite(const void *b, size_t n) { memcpy(conout + conlen, b, n); conlen += n; return (int64_t)n; }
 static int64_t gp(void) { return 42; }
@@ -548,6 +549,13 @@ int main(void)
       check("ioctl_copy_in_fault_efault_no_op", IOC(AX_TCSETS, 0x5000) == -AX_EFAULT && io_calls == 0);
       /* copy-out fault: the op ran */
       check("ioctl_copy_out_fault_efault_op_ran", IOC(AX_TCGETS, 0x400000) == -AX_EFAULT && io_calls == 1);
+      { int c0 = cp_calls, f0 = cp_faults; io_calls = 0;   /* usercheck follow-up: which path produced the EFAULT */
+        check("range_efault_before_arch_copy_ioctl_in_ptr8", IOC(AX_TCSETS, 8) == -AX_EFAULT && io_calls == 0 && cp_calls == c0);
+        check("copy_fault_efault_via_arch_copy_ioctl_in_ptr0x400000_no_op", IOC(AX_TCSETS, 0x400000) == -AX_EFAULT && io_calls == 0 && cp_faults == f0 + 1);
+        io_calls = 0; c0 = cp_calls; f0 = cp_faults;
+        check("range_efault_before_arch_copy_ioctl_out_ptr0x5000_op_not_run", IOC(AX_TCGETS, 0x5000) == -AX_EFAULT && io_calls == 0 && cp_calls == c0);
+        io_calls = 0; f0 = cp_faults;
+        check("copy_fault_efault_via_arch_copy_ioctl_out_ptr0x400000_op_ran", IOC(AX_TCGETS, 0x400000) == -AX_EFAULT && io_calls == 1 && cp_faults == f0 + 1); }
       /* op error: no copy-out, error passed; absurd result clamped */
       memset(um + 100, 'x', 64); io_ret = -AX_EPERM;
       check("ioctl_op_error_passthrough_no_copy_out", IOC(AX_TCGETS, UBASE + 100) == -AX_EPERM && um[100] == 'x');
@@ -860,6 +868,40 @@ int main(void)
       ss_ret = -4096; check("sigsuspend_result_below_4095_einval", SSF(UBASE + 3500, 8) == -AX_EINVAL);
       ax_syscall_init(&ops);
       #undef SSF
+    }
+    /* ---- usercheck follow-up: a RANGE-check EFAULT (arch copy never entered) vs a FAULT inside the copy (in range, unmapped) ----
+     * Pointers below AX_USER_MIN (0x10000) are rejected by the shared predicate BEFORE the arch copy op; 0x400000 is in range but unmapped
+     * in the fake, so the fake copy is entered and faults. Each class is run with both; the counters prove which path produced the EFAULT. */
+    {
+      ax_syscall_ops_t oc = ops; oc.rt_sigsuspend = b_sigsuspend; ax_syscall_init(&oc);
+      #define LOWP 0x5000ULL
+      #define MIDP 0x400000ULL
+      #define CLASS(nm, EXPR_AT) do { \
+          uint64_t P_; int c0, f0, ok_; \
+          P_ = 8;    c0 = cp_calls; f0 = cp_faults; ok_ = ((EXPR_AT(P_)) == -AX_EFAULT) && cp_calls == c0 && cp_faults == f0; check("range_efault_before_arch_copy_" nm "_ptr8", ok_); \
+          P_ = LOWP; c0 = cp_calls; f0 = cp_faults; ok_ = ((EXPR_AT(P_)) == -AX_EFAULT) && cp_calls == c0 && cp_faults == f0; check("range_efault_before_arch_copy_" nm "_ptr0x5000", ok_); \
+          P_ = MIDP; c0 = cp_calls; f0 = cp_faults; ok_ = ((EXPR_AT(P_)) == -AX_EFAULT) && cp_calls > c0 && cp_faults == f0 + 1; check("copy_fault_efault_via_arch_copy_" nm "_ptr0x400000", ok_); \
+      } while (0)
+      #define E_WRITE(P) call(AX_SYS_write, 1, (P), 4)
+      #define E_READ(P) call(AX_SYS_read, 0, (P), 3)
+      #define E_GETRANDOM(P) call(AX_SYS_getrandom, (P), 8, 0)
+      #define E_PIPE(P) call(AX_SYS_pipe, (P), 0, 0)
+      #define E_FSTAT(P) call(AX_SYS_fstat, 1, (P), 0)
+      #define E_SIGSUSPEND(P) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigsuspend; g_.arg[0] = (P); g_.arg[1] = 8; ax_syscall_dispatch(&g_); })
+      #define E_SIGACT_NEW(P) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigaction; g_.arg[0] = 10; g_.arg[1] = (P); g_.arg[3] = 8; ax_syscall_dispatch(&g_); })
+      #define E_SIGMASK_SET(P) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigprocmask; g_.arg[0] = 0; g_.arg[1] = (P); g_.arg[3] = 8; ax_syscall_dispatch(&g_); })
+      #define E_SIGMASK_OLD(P) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigprocmask; g_.arg[0] = 0; g_.arg[2] = (P); g_.arg[3] = 8; ax_syscall_dispatch(&g_); })
+      CLASS("write_copy_from", E_WRITE);
+      CLASS("read_copy_to", E_READ);
+      CLASS("getrandom_copy_to", E_GETRANDOM);
+      CLASS("pipe_copy_to", E_PIPE);
+      CLASS("fstat_copy_to", E_FSTAT);
+      CLASS("rt_sigsuspend_mask_copy_from", E_SIGSUSPEND);
+      CLASS("rt_sigaction_new_copy_from", E_SIGACT_NEW);
+      CLASS("rt_sigprocmask_set_copy_from", E_SIGMASK_SET);
+      CLASS("rt_sigprocmask_old_copy_to", E_SIGMASK_OLD);
+      #undef CLASS
+      ax_syscall_init(&ops);
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
