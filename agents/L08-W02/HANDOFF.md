@@ -1,3 +1,1 @@
-# L08-W02 HANDOFF
-
-Nothing in progress. No work done yet. Awaiting task from L08.
+Parser done; see STATE.md. Awaiting review feedback from L08/W15.
