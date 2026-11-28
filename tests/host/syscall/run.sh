@@ -17,6 +17,19 @@ T=$(mktemp -d "$C/syscall.XXXXXX"); trap 'rm -rf "$T"' EXIT
   tests/host/syscall/syscall_test.c kernel/syscall/dispatch.c kernel/syscall/usercopy.c kernel/syscall/handlers.c \
   kernel/core/random.c -o "$T/t"   # the real L16 RNG core (freestanding, host-linkable)
 "$T/t"
+# Boot ops table (kernel/syscall/boot_ops.c): exact slot set, routed to the real RNG. BOOT_OPS_CFLAGS lets a mutation be injected.
+"$CC" -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel/include ${BOOT_OPS_CFLAGS:-} \
+  tests/host/syscall/boot_ops_test.c kernel/syscall/boot_ops.c kernel/syscall/dispatch.c kernel/syscall/usercopy.c kernel/syscall/handlers.c \
+  kernel/core/random.c -o "$T/tb"
+"$T/tb"
+# boot_ops.c must need neither heap nor pmm: its undefined symbols are exactly the arch/rng/dispatcher ones.
+if command -v nm >/dev/null 2>&1; then
+  "$CC" -std=c11 -ffreestanding -fno-stack-protector -Ikernel/include -c kernel/syscall/boot_ops.c -o "$T/bo.o"
+  U=$(nm -u "$T/bo.o" | awk '{print $NF}' | sort | tr '\n' ' ')
+  W="ax_arch_copy_from_user ax_arch_copy_to_user ax_arch_get_fs_base ax_arch_set_fs_base ax_rng_getrandom ax_syscall_init "
+  if [ "$U" = "$W" ]; then echo "AXV-TEST PASS syscall_boot.no_heap_no_pmm_undefined_symbols_exact ($U)"
+  else echo "AXV-TEST FAIL syscall_boot.no_heap_no_pmm_undefined_symbols_exact (got: $U)"; exit 1; fi
+else echo "AXV-TEST SKIP syscall_boot.no_heap_no_pmm_undefined_symbols_exact (no nm)"; fi
 # Negative control for the type check: an op with the OLD signature (no flags) must NOT compile against the real header.
 cat >"$T/neg.c" <<'NEG'
 #include <ax/random.h>
