@@ -31,3 +31,9 @@ Config targets (defconfig/oldconfig/menuconfig) and generated-file rules were no
 - version.h is a real prerequisite of $(KERNEL) via a FORCE rule; version.sh rewrites only on change.
 - $(ISO) now also depends on $(MKISO_SH) (stale ISO after editing mkiso.sh). Other ISO inputs belong to L06's script; make cannot see them.
 - NOT mine / open: `make check-make` fails 5 cases in test_parallel.sh on unmodified agent/L02 too: W07's sandbox has no kernel/Makefile.inc, so the "kernel not yet available" rule fails iso. Needs a stub kernel/Makefile.inc in tests/make/lib.sh new_sandbox. Kernel Makefile.inc must use CFLAGS += (L06).
+
+## Update 4 (118a1f6)
+- Clean guard rewritten (BUILD strictly inside tree + untracked, or out-of-tree with build/.axiovarn-build marker; CONFIG plain untracked in-tree file). .git/.worktrees check is relative to the source tree. Tests: W07 test_clean.sh 30/30, test_clean_guard.sh 88/88 (their report), make check-make all 7 files pass in my tree.
+- Added: -include userspace/Makefile.inc (help lines only if present), LIMINE_DIR/LIMINE_CONF exported, $(ISO) prereqs mkiso.sh + limine.conf + 4 Limine files via wildcard.
+- Verified in scratch with agent/L06 kernel: make -j4 all builds kernel.elf, AX_CONFIG_CFLAGS applied.
+- Mistake log: first guard tests ran real `make clean BUILD=/ $HOME` (blocked by auto mode), and my first guard failed inside .worktrees paths because tests lacked an existing build/.

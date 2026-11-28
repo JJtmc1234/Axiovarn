@@ -32,8 +32,12 @@ AX_GENERATED     = $(BUILD)/generated
 AX_CONFIG_MK     = $(BUILD)/config.mk
 AX_AUTOCONF_H    = $(AX_GENERATED)/ax/autoconf.h
 
+# ISO inputs (L06): bootloader config and Limine files. LIMINE_DIR is passed to scripts/mkiso.sh.
+LIMINE_DIR  ?= /usr/share/limine
+LIMINE_CONF ?= boot/limine.conf
+
 # Environment handed to delegate scripts (contract).
-export ARCH BUILD KERNEL ISO CC LD
+export ARCH BUILD KERNEL ISO CC LD LIMINE_DIR LIMINE_CONF
 export AXV_ISO    = $(ISO)
 export AXV_BUILD  = $(BUILD)
 export AXV_CONFIG = $(CONFIG)
@@ -79,7 +83,8 @@ ax_b := $(realpath $(BUILD))
 ifneq ($(ax_b),)
 ax_b_inside := $(patsubst $(ax_src)/%,inside,$(ax_b))
 ifeq ($(ax_b_inside),inside)
-ifneq ($(or $(findstring /.git/,$(ax_b)/),$(findstring /.worktrees/,$(ax_b)/)),)
+ax_b_rel := /$(patsubst $(ax_src)/%,%,$(ax_b))/
+ifneq ($(or $(findstring /.git/,$(ax_b_rel)),$(findstring /.worktrees/,$(ax_b_rel))),)
 $(error refusing to clean BUILD='$(BUILD)': it is or contains .git or .worktrees)
 endif
 ifneq ($(strip $(shell git -C '$(ax_src)' ls-files -- '$(ax_b)' 2>/dev/null | head -n 1)),)
@@ -128,14 +133,20 @@ endif
 -include $(wildcard kernel/*/Makefile.inc)
 -include kernel/Makefile.inc
 
+# Optional userspace build (musl, rootfs); provides phony targets userspace, musl, rootfs (L05).
+# Absent file is fine. .DEFAULT_GOAL is set to help, so it cannot hijack the default goal.
+-include userspace/Makefile.inc
+
 # Delegation targets: iso run debug test modules clean distclean (written by L02-W06).
 -include make/targets.mk
 
 # Test-suite target for the build system itself (written by L02-W07).
 -include tests/make/check-make.mk
 
-# The ISO is rebuilt when its builder script changes (other ISO inputs belong to L06's mkiso.sh).
-$(ISO): $(MKISO_SH)
+# The ISO is rebuilt when its builder script or any of its inputs change.
+# wildcard: a missing file must not break the Makefile itself; `make doctor` reports missing Limine files.
+AX_ISO_INPUTS = $(MKISO_SH) $(wildcard $(LIMINE_CONF) $(addprefix $(LIMINE_DIR)/,limine-bios-cd.bin limine-uefi-cd.bin limine-bios.sys BOOTX64.EFI))
+$(ISO): $(AX_ISO_INPUTS)
 $(MKISO_SH): ;
 
 .PHONY: all help doctor version defconfig menuconfig oldconfig config-check
@@ -220,6 +231,11 @@ help:
 	@echo '  debug        boot the ISO in QEMU waiting for a debugger'
 	@echo '  test         run the boot tests; any delegate failure makes make exit 2'
 	@echo '  modules      (stub: no modules yet, builds nothing)'
+ifneq ($(wildcard userspace/Makefile.inc),)
+	@echo '  userspace    build userspace programs'
+	@echo '  musl         build the musl libc sysroot'
+	@echo '  rootfs       build the root filesystem image'
+endif
 	@echo '  doctor       check that required host tools are installed'
 	@echo '  version      regenerate $(BUILD)/generated/ax/version.h'
 	@echo 'Cleaning:'
