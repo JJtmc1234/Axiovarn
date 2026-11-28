@@ -1,0 +1,67 @@
+{
+  "authorized_device_serial": "FAKE-TARGET-0001",
+  "before": [
+    {
+      "id": "p1",
+      "owner": "esp",
+      "size": 536870912,
+      "start": 1048576
+    },
+    {
+      "id": "p2",
+      "owner": "foreign-windows",
+      "size": 42949672960,
+      "start": 537919488
+    }
+  ],
+  "device": {
+    "by_id": "/dev/disk/by-id/FAKE-TARGET-0001",
+    "sector_size": 512,
+    "serial": "FAKE-TARGET-0001",
+    "size_bytes": 107374182400,
+    "table": "gpt"
+  },
+  "operations": [
+    {
+      "backup": {
+        "dir_label": "ptbackup-example",
+        "disk_id": "FAKE-TARGET-0001",
+        "manifest_digest": "1b35fae32236c62c97081de86a71ebdc077a05ac43cbbe340d698b9fd7452539"
+      },
+      "op": "restore-table",
+      "regions": [
+        {
+          "len": 512,
+          "name": "pmbr",
+          "off": 0,
+          "sha256": "04114f0a019dc54b82151a11ed3f7089e3cd0e2409299224145ff541b7ece1e5"
+        },
+        {
+          "len": 512,
+          "name": "primary_hdr",
+          "off": 512,
+          "sha256": "cbcec29b48781a3c342380bab86636bb1cfa47b718224a4f8d819768e6841e31"
+        },
+        {
+          "len": 16384,
+          "name": "primary_array",
+          "off": 1024,
+          "sha256": "927aca927ebb5f65c4d0a2f273540ecc303122991f2b0504ea665f10eda5b09e"
+        },
+        {
+          "len": 16384,
+          "name": "backup_array",
+          "off": 107374165504,
+          "sha256": "ec83fad2a19851096bc96e5280347bcafe2b0a0de4108f1bbd6aad2a9e52f5ea"
+        },
+        {
+          "len": 512,
+          "name": "backup_hdr",
+          "off": 107374181888,
+          "sha256": "78f8cd0ef2d9c0c681407e0c6c43cd9c9a4c19e003455b1af2f6804a2f440da6"
+        }
+      ]
+    }
+  ],
+  "schema": "axiovarn.installer.plan/1"
+}

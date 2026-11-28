@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""mkfakedisk: build sparse FAKE disk images for installer tests.
+
+Safety: only ever creates/reads regular files. Refuses /dev paths, block and
+character devices, and symlinks. It never opens a real block device.
+
+Commands:
+  mkfakedisk create SPEC.json|--preset NAME --out DIR [--seed N]
+  mkfakedisk verify IMG.img [--unchanged NAME,...]   # compare against sidecar hashes
+  mkfakedisk list-presets
+Output per disk: <name>.img (sparse) and <name>.json (sidecar manifest).
+See docs/installer/02-fake-disks.md for the format.
+"""
+import argparse, hashlib, json, os, random, stat, struct, sys, uuid, zlib
+
+FORMAT = "axiovarn-fakedisk/1"
+MAX_BYTES = 2 << 30
+MIB = 1 << 20
+
+GPT_TYPES = {  # type name -> (GPT type GUID, MBR type byte)
+    "esp": ("C12A7328-F81F-11D2-BA4B-00A0C93EC93B", 0xEF),
+    "windows": ("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", 0x07),  # basic data / NTFS
+    "msr": ("E3C9E316-0B5C-4DB8-817D-F92DF00215AE", 0x00),
+    "recovery": ("DE94BBA4-06D1-4D40-A16A-BFD50179D6AC", 0x27),
+    "linux": ("0FC63DAF-8483-4772-8E79-3D69D8477DE4", 0x83),
+    "swap": ("0657FD6D-A4AB-43C4-84E5-0933C84B4F4F", 0x82),
+    "unknown": ("8F1D3E2A-5B7C-4F6E-9A10-C0FFEE000001", 0xDA),  # deliberately unrecognised
+}
+
+PRESETS = {
+    "blank": {"name": "blank", "serial": "FAKE-BLANK-0001", "size_mib": 128, "table": "gpt", "partitions": []},
+    "win-linux-esp": {"name": "win-linux-esp", "serial": "FAKE-DUALBOOT-0001", "size_mib": 512, "table": "gpt",
+        "partitions": [
+            {"type": "esp", "size_mib": 100, "label": "EFI System", "fs": "fat32"},
+            {"type": "msr", "size_mib": 16, "label": "Microsoft reserved", "fs": "none"},
+            {"type": "windows", "size_mib": 200, "label": "Windows", "fs": "ntfs"},
+            {"type": "linux", "size_mib": 100, "label": "Linux root", "fs": "ext4"},
+            {"type": "swap", "size_mib": 16, "label": "swap", "fs": "swap"}]},
+    "mbr-windows": {"name": "mbr-windows", "serial": "FAKE-MBR-0001", "size_mib": 256, "table": "mbr",
+        "partitions": [{"type": "windows", "size_mib": 128, "label": "C", "fs": "ntfs", "bootable": True},
+                       {"type": "linux", "size_mib": 64, "label": "linux", "fs": "ext4"}]},
+    "unknown-parts": {"name": "unknown-parts", "serial": "FAKE-UNKNOWN-0001", "size_mib": 256, "table": "gpt",
+        "partitions": [{"type": "unknown", "size_mib": 64, "label": "mystery", "fs": "random"},
+                       {"type": "unknown", "size_mib": 64, "label": "mystery2", "fs": "random"}]},
+    "luks-root": {"name": "luks-root", "serial": "FAKE-LUKS-0001", "size_mib": 256, "table": "gpt",
+        "partitions": [{"type": "esp", "size_mib": 100, "label": "EFI System", "fs": "fat32"},
+                       {"type": "linux", "size_mib": 100, "label": "cryptroot", "fs": "luks"}]},
+    "bitlocker-windows": {"name": "bitlocker-windows", "serial": "FAKE-BITLOCKER-0001", "size_mib": 256, "table": "gpt",
+        "partitions": [{"type": "esp", "size_mib": 100, "label": "EFI System", "fs": "fat32"},
+                       {"type": "windows", "size_mib": 100, "label": "Windows", "fs": "bitlocker"}]},
+    "4kn-dual": {"name": "4kn-dual", "serial": "FAKE-4KN-0001", "size_mib": 512, "table": "gpt",
+        "logical_sector": 4096, "physical_sector": 4096,
+        "partitions": [{"type": "esp", "size_mib": 100, "label": "EFI System", "fs": "fat32"},
+                       {"type": "windows", "size_mib": 200, "label": "Windows", "fs": "ntfs"}]},
+    "512e-dual": {"name": "512e-dual", "serial": "FAKE-512E-0001", "size_mib": 512, "table": "gpt",
+        "logical_sector": 512, "physical_sector": 4096,
+        "partitions": [{"type": "esp", "size_mib": 100, "label": "EFI System", "fs": "fat32"},
+                       {"type": "linux", "size_mib": 200, "label": "root", "fs": "ext4"}]},
+    "raid3-a": {"name": "raid3-a", "serial": "FAKE-RAID-A", "size_mib": 128, "table": "gpt",
+        "partitions": [{"type": "linux", "size_mib": 64, "label": "md0", "fs": "mdraid"}]},
+    "raid3-b": {"name": "raid3-b", "serial": "FAKE-RAID-B", "size_mib": 192, "table": "gpt",
+        "partitions": [{"type": "linux", "size_mib": 64, "label": "md0", "fs": "mdraid"}]},
+    "raid3-c": {"name": "raid3-c", "serial": "FAKE-RAID-C", "size_mib": 256, "table": "gpt",
+        "partitions": [{"type": "linux", "size_mib": 64, "label": "lvm", "fs": "lvm"}]},
+    "protected-other-os": {"name": "protected-other-os", "serial": "FAKE-OTHEROS-0001", "size_mib": 512,
+        "table": "gpt", "protected": True,
+        "partitions": [{"type": "esp", "size_mib": 100, "label": "EFI System", "fs": "fat32"},
+                       {"type": "windows", "size_mib": 300, "label": "OtherOS", "fs": "ntfs"},
+                       {"type": "recovery", "size_mib": 50, "label": "Recovery", "fs": "random"}]},
+}
+
+
+class FakeDiskError(Exception):
+    pass
+
+
+def safe_path_check(path, must_exist):
+    """Refuse anything that is not an ordinary file path (never touch real devices)."""
+    ap = os.path.abspath(path)
+    if ap.startswith("/dev/") or ap == "/dev" or ap.startswith("/sys/") or ap.startswith("/proc/"):
+        raise FakeDiskError(f"refusing path under /dev, /sys or /proc: {path}")
+    if os.path.islink(ap):
+        raise FakeDiskError(f"refusing symlink: {path}")
+    if os.path.lexists(ap):
+        mode = os.lstat(ap).st_mode
+        if not stat.S_ISREG(mode):
+            raise FakeDiskError(f"refusing non-regular file: {path}")
+    elif must_exist:
+        raise FakeDiskError(f"no such file: {path}")
+    return ap
+
+
+def guid_bytes(g):
+    return uuid.UUID(g).bytes_le
+
+
+def fs_content(fs, size, label, rng):
+    """Return {offset: bytes} markers placed inside a partition of `size` bytes."""
+    m = {}
+    if fs == "ntfs":
+        m[0] = b"\xeb\x52\x90NTFS    " + b"\x00" * 3
+        m[510] = b"\x55\xaa"
+        m[0x30] = struct.pack("<Q", 4)  # $MFT cluster hint, cosmetic
+    elif fs == "fat32":
+        m[0] = b"\xeb\x58\x90MSWIN4.1"
+        m[71] = (label.upper()[:11].ljust(11)).encode()
+        m[82] = b"FAT32   "
+        m[510] = b"\x55\xaa"
+    elif fs == "ext4":
+        sb = 1024
+        m[sb + 56] = struct.pack("<H", 0xEF53)
+        m[sb + 120] = label.encode()[:16]
+    elif fs == "swap":
+        m[4096 - 10] = b"SWAPSPACE2"
+    elif fs == "random":
+        n = min(size, 64 * 1024)
+        m[0] = bytes(rng.getrandbits(8) for _ in range(n))
+    elif fs == "luks":
+        m[0] = b"LUKS\xba\xbe" + struct.pack(">H", 2)
+    elif fs == "bitlocker":
+        m[0] = b"\xeb\x52\x90-FVE-FS-"
+        m[510] = b"\x55\xaa"
+    elif fs == "lvm":
+        m[512] = b"LABELONE"
+        m[512 + 24] = b"LVM2 001"
+    elif fs == "mdraid":
+        m[4096] = struct.pack("<I", 0xA92B4EFC)  # md superblock v1.2 magic at 4 KiB
+    elif fs in ("none", None):
+        pass
+    else:
+        raise FakeDiskError(f"unknown fs marker: {fs}")
+    # sentinel near the end of every non-empty partition so shrinking/overwrites are detectable
+    if size >= 8192:
+        m[size - 16] = b"AXFAKE-END-MARK!"
+    return m
+
+
+def gpt_entry(tguid, uguid, first, last, label):
+    name = label.encode("utf-16-le")[:72].ljust(72, b"\x00")
+    return guid_bytes(tguid) + guid_bytes(uguid) + struct.pack("<QQQ", first, last, 0) + name
+
+
+def build(spec, outdir, seed=0):
+    ss = int(spec.get("logical_sector", spec.get("sector_size", 512)))
+    phys = int(spec.get("physical_sector", ss))
+    if ss not in (512, 4096) or phys not in (512, 4096) or phys < ss:
+        raise FakeDiskError("logical_sector/physical_sector must be 512 or 4096 and physical >= logical")
+    name = spec["name"]
+    if not name.replace("-", "").replace("_", "").isalnum():
+        raise FakeDiskError("name must be alphanumeric, - or _")
+    size = int(spec["size_mib"]) * MIB
+    if size > MAX_BYTES or size < 8 * MIB:
+        raise FakeDiskError("size_mib must be between 8 and 2048")
+    table = spec.get("table", "gpt")
+    if table not in ("gpt", "mbr"):
+        raise FakeDiskError("table must be gpt or mbr")
+    rng = random.Random(f"{seed}:{name}")
+    total = size // ss
+    align = MIB // ss
+    first_usable = align  # 1 MiB aligned
+    cursor = first_usable
+    last_usable = total - 34 * (512 // ss if ss == 512 else 1) - 1 if table == "gpt" else total - 1
+    if table == "gpt":
+        last_usable = total - 1 - 33 if ss == 512 else total - 1 - 6
+    parts = []
+    for i, p in enumerate(spec.get("partitions", [])):
+        if p["type"] not in GPT_TYPES:
+            raise FakeDiskError(f"unknown partition type {p['type']}")
+        start = int(p["start_mib"]) * align if "start_mib" in p else cursor
+        sectors = int(p["size_mib"]) * align
+        end = start + sectors - 1
+        if start < cursor and "start_mib" not in p or start % align:
+            raise FakeDiskError("bad partition start")
+        if end > last_usable:
+            raise FakeDiskError(f"partition {i + 1} does not fit in disk")
+        if table == "mbr" and i >= 4:
+            raise FakeDiskError("mbr supports 4 primary partitions here")
+        cursor = end + 1
+        parts.append({**p, "index": i + 1, "start_lba": start, "end_lba": end,
+                      "guid": str(uuid.UUID(int=rng.getrandbits(128), version=4)).upper()})
+    disk_guid = str(uuid.UUID(int=rng.getrandbits(128), version=4)).upper()
+
+    path = safe_path_check(os.path.join(outdir, name + ".img"), False)
+    os.makedirs(outdir, exist_ok=True)
+    with open(path, "wb") as f:
+        f.truncate(size)  # sparse
+        def put(off, data):
+            f.seek(off)
+            f.write(data)
+        # protective / real MBR
+        mbr = bytearray(512)
+        if table == "mbr":
+            struct.pack_into("<I", mbr, 440, rng.getrandbits(32))
+            for p in parts:
+                e = 446 + 16 * (p["index"] - 1)
+                mbr[e] = 0x80 if p.get("bootable") else 0
+                mbr[e + 1:e + 4] = b"\xfe\xff\xff"
+                mbr[e + 4] = GPT_TYPES[p["type"]][1]
+                mbr[e + 5:e + 8] = b"\xfe\xff\xff"
+                struct.pack_into("<II", mbr, e + 8, p["start_lba"], p["end_lba"] - p["start_lba"] + 1)
+        else:
+            mbr[446 + 4] = 0xEE
+            mbr[446 + 1:446 + 4] = b"\x00\x02\x00"
+            mbr[446 + 5:446 + 8] = b"\xff\xff\xff"
+            struct.pack_into("<II", mbr, 446 + 8, 1, min(total - 1, 0xFFFFFFFF))
+        mbr[510:512] = b"\x55\xaa"
+        put(0, bytes(mbr))
+        ts = int(spec.get("gpt_sector_size", ss))  # GPT structures written at this sector size (default: logical)
+        total_t = size // ts
+        if table == "gpt":
+            n_entries, esz = 128, 128
+            arr = bytearray(n_entries * esz)
+            for p in parts:
+                arr[(p["index"] - 1) * esz:p["index"] * esz] = gpt_entry(
+                    GPT_TYPES[p["type"]][0], p["guid"], p["start_lba"] * ss // ts,
+                    (p["end_lba"] + 1) * ss // ts - 1, p.get("label", ""))
+            arr = bytes(arr)
+            arr_sectors = (len(arr) + ts - 1) // ts
+            def header(cur, bak, entries_lba):
+                h = bytearray(92)
+                h[0:8] = b"EFI PART"
+                struct.pack_into("<IIII", h, 8, 0x00010000, 92, 0, 0)
+                struct.pack_into("<QQQQ", h, 24, cur, bak, first_usable * ss // ts, total_t - 1 - arr_sectors - 1)
+                h[56:72] = guid_bytes(disk_guid)
+                struct.pack_into("<QIII", h, 72, entries_lba, n_entries, esz, zlib.crc32(arr))
+                struct.pack_into("<I", h, 16, zlib.crc32(bytes(h)))
+                return bytes(h).ljust(ts, b"\x00")
+            put(ts, header(1, total_t - 1, 2))
+            put(2 * ts, arr)
+            backup_entries = total_t - 1 - arr_sectors
+            put(backup_entries * ts, arr)
+            put((total_t - 1) * ts, header(total_t - 1, 1, backup_entries))
+            gpt_last_usable = total_t - 1 - arr_sectors - 1
+            assert all((p["end_lba"] + 1) * ss // ts - 1 <= gpt_last_usable for p in parts), "partition overlaps backup GPT"
+        # partition contents
+        for p in parts:
+            psize = (p["end_lba"] - p["start_lba"] + 1) * ss
+            p["size_bytes"] = psize
+            for off, data in fs_content(p.get("fs", "none"), psize, p.get("label", ""), rng).items():
+                put(p["start_lba"] * ss + off, data)
+    # hashes (read back from our own regular file)
+    h_disk = hashlib.sha256()
+    with open(path, "rb") as f:
+        for p in parts:
+            f.seek(p["start_lba"] * ss)
+            h = hashlib.sha256()
+            left = p["size_bytes"]
+            while left:
+                b = f.read(min(left, 4 * MIB))
+                h.update(b)
+                left -= len(b)
+            p["sha256"] = h.hexdigest()
+        f.seek(0)
+        while True:
+            b = f.read(4 * MIB)
+            if not b:
+                break
+            h_disk.update(b)
+    side = {"format": FORMAT, "name": name, "image": name + ".img", "serial": spec["serial"],
+            "model": spec.get("model", "AXIOVARN FAKE DISK"), "protected": bool(spec.get("protected", False)),
+            "table": table, "sector_size": ss, "logical_sector": ss, "physical_sector": phys,
+            "gpt_sector_size": int(spec.get("gpt_sector_size", ss)) if table == "gpt" else None,
+            "wwn": spec.get("wwn") or "0x5" + hashlib.sha256(spec["serial"].encode()).hexdigest()[:15],
+            "by_id": spec.get("by_id") or "nvme-%s_%s" % (spec.get("model", "AXIOVARN FAKE DISK").replace(" ", "_"), spec["serial"]),
+            "protected_ranges": spec.get("protected_ranges", [[0, size]] if spec.get("protected") else []),
+            "size_bytes": size, "disk_guid": disk_guid if table == "gpt" else None,
+            "seed": seed, "partitions": parts, "disk_sha256": h_disk.hexdigest()}
+    with open(safe_path_check(os.path.join(outdir, name + ".json"), False), "w") as f:
+        json.dump(side, f, indent=2, sort_keys=True)
+        f.write("\n")
+    return side
+
+
+def verify(img, unchanged=None):
+    """Compare image against its sidecar. Returns list of problems (empty = identical)."""
+    img = safe_path_check(img, True)
+    side = json.load(open(img[:-4] + ".json"))
+    problems = []
+    ss = side["sector_size"]
+    with open(img, "rb") as f:
+        for p in side["partitions"]:
+            if unchanged and p.get("label") not in unchanged and str(p["index"]) not in unchanged:
+                continue
+            f.seek(p["start_lba"] * ss)
+            h = hashlib.sha256()
+            left = p["size_bytes"]
+            while left:
+                b = f.read(min(left, 4 * MIB))
+                if not b:
+                    break
+                h.update(b)
+                left -= len(b)
+            if h.hexdigest() != p["sha256"]:
+                problems.append(f"partition {p['index']} ({p.get('label')}) content changed")
+        if not unchanged:
+            f.seek(0)
+            h = hashlib.sha256()
+            while True:
+                b = f.read(4 * MIB)
+                if not b:
+                    break
+                h.update(b)
+            if h.hexdigest() != side["disk_sha256"]:
+                problems.append("whole-disk hash differs (partition table or gaps changed)")
+    return problems
+
+
+OWNER = {"esp": "esp", "windows": "foreign-windows", "msr": "foreign-windows", "recovery": "foreign-windows",
+         "linux": "foreign-linux", "swap": "foreign-linux", "unknown": "unknown"}
+
+
+def inspect(img, by_id_dir=None):
+    """Plan-'before' JSON for W05's schema (integer bytes), taken from the sidecar (not by parsing the image)."""
+    img = safe_path_check(img, True)
+    side = json.load(open(img[:-4] + ".json"))
+    ss = side["sector_size"]
+    return {"device": {"by_id": (by_id_dir.rstrip("/") + "/" if by_id_dir else "/dev/disk/by-id/") + side["by_id"],
+                       "serial": side["serial"], "wwn": side["wwn"], "model": side["model"],
+                       "size_bytes": side["size_bytes"], "logical_sector": side["logical_sector"],
+                       "physical_sector": side["physical_sector"], "sector_size": ss, "table": side["table"],
+                       "protected": side["protected"], "protected_ranges": side["protected_ranges"]},
+            "before": [{"id": "p%d" % p["index"], "start": p["start_lba"] * ss, "size": p["size_bytes"],
+                        "owner": OWNER[p["type"]], "type": p["type"], "label": p.get("label", ""),
+                        "fs": p.get("fs", "none"), "guid": p["guid"]} for p in side["partitions"]]}
+
+
+def link_by_id(side, outdir, by_id_dir):
+    """by-id stand-in: symlink BY_ID_DIR/<by_id> and <wwn> -> the image (relative path, inside the tree)."""
+    os.makedirs(by_id_dir, exist_ok=True)
+    target = os.path.relpath(os.path.join(outdir, side["image"]), by_id_dir)
+    for n in (side["by_id"], "wwn-" + side["wwn"]):
+        lp = os.path.join(by_id_dir, n)
+        if os.path.lexists(lp):
+            os.unlink(lp)
+        os.symlink(target, lp)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="mkfakedisk", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("create")
+    c.add_argument("spec", nargs="?")
+    c.add_argument("--preset", action="append", default=[])
+    c.add_argument("--out", required=True)
+    c.add_argument("--seed", type=int, default=0)
+    c.add_argument("--by-id-dir", help="also create by-id style symlinks (fake /dev/disk/by-id) in this directory")
+    v = sub.add_parser("verify")
+    v.add_argument("image")
+    v.add_argument("--unchanged", help="comma list of partition labels/indexes to check only")
+    i = sub.add_parser("inspect", help="print plan-before JSON for an image from its sidecar")
+    i.add_argument("image")
+    i.add_argument("--by-id-dir")
+    sub.add_parser("list-presets")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "list-presets":
+            print("\n".join(sorted(PRESETS)))
+        elif a.cmd == "create":
+            specs = [PRESETS[p] for p in a.preset]
+            if a.spec:
+                d = json.load(open(a.spec))
+                specs += d if isinstance(d, list) else [d]
+            if not specs:
+                ap.error("give SPEC.json or --preset")
+            serials = [s["serial"] for s in specs]
+            if len(set(serials)) != len(serials):
+                raise FakeDiskError("duplicate serials")
+            for s in specs:
+                side = build(s, a.out, a.seed)
+                if a.by_id_dir:
+                    link_by_id(side, a.out, a.by_id_dir)
+                print(f"{side['image']} serial={side['serial']} protected={side['protected']} parts={len(side['partitions'])}")
+        elif a.cmd == "inspect":
+            print(json.dumps(inspect(a.image, a.by_id_dir), indent=2, sort_keys=True))
+        elif a.cmd == "verify":
+            probs = verify(a.image, a.unchanged.split(",") if a.unchanged else None)
+            for p in probs:
+                print("CHANGED:", p)
+            print("OK identical" if not probs else "MODIFIED")
+            return 1 if probs else 0
+    except (FakeDiskError, KeyError, json.JSONDecodeError) as e:
+        print(f"mkfakedisk: error: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

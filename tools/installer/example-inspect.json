@@ -1,0 +1,67 @@
+{
+  "before": [
+    {
+      "fs": "fat32",
+      "guid": "8D705D9D-61AC-493D-9186-3B1F483FBF05",
+      "id": "p1",
+      "label": "EFI System",
+      "owner": "esp",
+      "size": 104857600,
+      "start": 1048576,
+      "type": "esp"
+    },
+    {
+      "fs": "none",
+      "guid": "FD844F7C-48C6-4077-8514-F079210B21C3",
+      "id": "p2",
+      "label": "Microsoft reserved",
+      "owner": "foreign-windows",
+      "size": 16777216,
+      "start": 105906176,
+      "type": "msr"
+    },
+    {
+      "fs": "ntfs",
+      "guid": "3D777541-3D3B-497F-96B9-F9B1940A0176",
+      "id": "p3",
+      "label": "Windows",
+      "owner": "foreign-windows",
+      "size": 209715200,
+      "start": 122683392,
+      "type": "windows"
+    },
+    {
+      "fs": "ext4",
+      "guid": "73DEC8FE-0C21-43BF-8AE2-D51AC27268B0",
+      "id": "p4",
+      "label": "Linux root",
+      "owner": "foreign-linux",
+      "size": 104857600,
+      "start": 332398592,
+      "type": "linux"
+    },
+    {
+      "fs": "swap",
+      "guid": "A0719639-5C69-404B-8CB1-5219B03AED04",
+      "id": "p5",
+      "label": "swap",
+      "owner": "foreign-linux",
+      "size": 16777216,
+      "start": 437256192,
+      "type": "swap"
+    }
+  ],
+  "device": {
+    "by_id": "/dev/disk/by-id/nvme-AXIOVARN_FAKE_DISK_FAKE-DUALBOOT-0001",
+    "logical_sector": 512,
+    "model": "AXIOVARN FAKE DISK",
+    "physical_sector": 512,
+    "protected": false,
+    "protected_ranges": [],
+    "sector_size": 512,
+    "serial": "FAKE-DUALBOOT-0001",
+    "size_bytes": 536870912,
+    "table": "gpt",
+    "wwn": "0x54fec32895d2146d"
+  }
+}

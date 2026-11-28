@@ -1,0 +1,39 @@
+{
+  "schema": "axiovarn.installer.plan/1",
+  "device": {
+    "by_id": "/dev/disk/by-id/FAKE-TARGET-0001",
+    "serial": "FAKE-TARGET-0001",
+    "size_bytes": 107374182400,
+    "sector_size": 512,
+    "table": "gpt"
+  },
+  "authorized_device_serial": "FAKE-TARGET-0001",
+  "before": [
+    {
+      "id": "p1",
+      "start": 1048576,
+      "size": 536870912,
+      "owner": "esp"
+    },
+    {
+      "id": "p2",
+      "start": 537919488,
+      "size": 42949672960,
+      "owner": "foreign-windows"
+    }
+  ],
+  "operations": [
+    {
+      "op": "create",
+      "id": "n1",
+      "start": 53687091200,
+      "size": 8589934592,
+      "label": "axiovarn-root"
+    },
+    {
+      "op": "format",
+      "target": "n1",
+      "fs": "ext4"
+    }
+  ]
+}

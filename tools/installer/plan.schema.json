@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: MIT. Structural schema only; semantic rules (overlap, alignment, ownership, ESP paths, no secrets) are enforced by plan.py validate_and_apply().",
+  "title": "axiovarn.installer.plan/1",
+  "type": "object",
+  "required": ["schema", "device", "authorized_device_serial", "before", "operations"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "axiovarn.installer.plan/1"},
+    "device": {
+      "type": "object",
+      "required": ["by_id", "serial", "size_bytes"],
+      "properties": {
+        "by_id": {"type": "string", "minLength": 1},
+        "serial": {"type": "string", "minLength": 1},
+        "size_bytes": {"type": "integer", "minimum": 1},
+        "logical_sector": {"enum": [512, 4096]},
+        "sector_size": {"enum": [512, 4096], "description": "alias of logical_sector"},
+        "physical_sector": {"type": "integer", "minimum": 512},
+        "alignment": {"type": "integer", "minimum": 512},
+        "table": {"enum": ["gpt", "mbr"]}
+      }
+    },
+    "authorized_device_serial": {"type": "string"},
+    "deterministic": {"type": "object", "required": ["disk_guid", "timestamp"],
+      "properties": {"disk_guid": {"type": "string"}, "timestamp": {"type": "integer"}}},
+    "before": {"type": "array", "items": {"type": "object", "required": ["id", "start", "size", "owner"],
+      "properties": {"id": {"type": "string"}, "start": {"type": "integer"}, "size": {"type": "integer"}, "owner": {"type": "string"}}}},
+    "operations": {"type": "array", "items": {"type": "object", "required": ["op"],
+      "properties": {"op": {"enum": ["create", "delete", "format", "wipe-table", "esp-write", "restore-table"]}}}},
+    "approval": {"type": "object", "description": "authorization token block; excluded from plan_hash"}
+  }
+}
