@@ -30,7 +30,7 @@ done
 # failed negative control into a missing result.
 for r in sched-boot sched-user; do
   A=$(cd "$AX_TMP" && pwd -P); : > "$A/afile"
-  for bad in "relative/path" "$A/no-such-parent/dir" "$A/afile/sub"; do
+  for bad in "relative-leaf" "relative/path" "$A/no-such-parent/dir" "$A/afile/sub" "$A/afile"; do
     out=$(BUILD="$bad" sh "tests/qemu/$r.sh" 2>&1); rc=$?
     if [ "$rc" = 70 ] && echo "$out" | grep -q "$r.sh: error:"; then echo "AXV-TEST PASS sched_boot.runner-$r-bad-build-rc70 ($bad)"
     else echo "AXV-TEST FAIL sched_boot.runner-$r-bad-build-rc70 ($bad): rc=$rc"; exit 1; fi
