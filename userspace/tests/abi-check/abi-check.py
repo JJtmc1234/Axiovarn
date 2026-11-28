@@ -56,8 +56,103 @@ badM = [(n, v, macros.get(n)) for n, v in errs if macros.get(n) != v]
 case("errno_macros_match_table", not badM, f"AX_E* #define vs AX_ERRNOS mismatches: {badM}")
 case("errno_below_max", all(v <= 4095 for _, v in errs), "errno above 4095")
 case("required_musl_startup_syscalls", all(n in names for n in
-     ["arch_prctl", "set_tid_address", "brk", "mmap", "exit_group", "write", "execve", "wait4", "clone", "fork", "reboot"]),
+     ["arch_prctl", "set_tid_address", "brk", "mmap", "exit_group", "write", "execve", "wait4", "clone", "fork", "reboot", "rt_sigsuspend"]),
      "missing core syscall")
+# Kernel-internal restart codes (kernel/include/ax/errno_internal.h): must not collide with any real errno,
+# must be above every Linux errno (host max) and below the AX_MAX_ERRNO boundary, and must not appear in the
+# user-visible headers.
+ei = os.path.join(os.path.dirname(hdr), "errno_internal.h")
+if os.path.exists(ei):
+    etext = read(ei)
+    restart = {n: int(v) for n, v in re.findall(r"#define\s+AX_(ERESTART\w+)\s+(\d+)", etext)}
+    maxerr = max(linux_err.values())
+    ours = {v for _, v in errs}
+    case("restart_codes_parsed", len(restart) == 4, f"parsed {restart}")
+    case("restart_codes_above_all_errnos", all(v > maxerr for v in restart.values()), f"errno max {maxerr}, restart {restart}")
+    case("restart_codes_no_collision", not (set(restart.values()) & (ours | set(linux_err.values()))), "collides with a real errno")
+    case("restart_codes_below_max_errno", all(v <= 4095 for v in restart.values()), "above AX_MAX_ERRNO")
+    case("restart_codes_not_in_user_headers",
+         not re.search(r"ERESTART(SYS|NOINTR|NOHAND|_RESTARTBLOCK)", text + read(os.path.join(os.path.dirname(hdr), "abi_types.h"))),
+         "internal restart code appears in syscall.h or abi_types.h")
+else:
+    case("restart_codes_parsed", False, f"missing {ei}")
+
+# mount / umount / statvfs flag values, compared by name against the host header text.
+def defs(path, pat):
+    out = {}
+    if os.path.exists(path):
+        for n, v in re.findall(pat, read(path), re.M):
+            try: out[n] = int(eval(v.replace("<<", "<<")))
+            except Exception: pass
+    return out
+htext = read(os.path.join(os.path.dirname(hdr), "abi_types.h"))
+ax_ms = {n: int(v) for n, v in re.findall(r"^#define AX_MS_(\w+)\s+(\d+)\s*$", htext, re.M)}
+ax_st = {n: int(v) for n, v in re.findall(r"^#define AX_ST_(\w+)\s+(\d+)\s*$", htext, re.M)}
+ax_mnt = {n: int(v) for n, v in re.findall(r"^#define AX_((?:MNT|UMOUNT)_\w+)\s+(\d+)\s*$", htext, re.M)}
+lin_ms = defs("/usr/include/linux/mount.h", r"^#define\s+MS_(\w+)\s+\(?([0-9<() ]+?)\)?\s*(?:/\*.*)?$")
+case("ms_flags_present", len(ax_ms) == 17 and len(ax_mnt) == 4 and len(ax_st) == 13, f"MS {len(ax_ms)} MNT {len(ax_mnt)} ST {len(ax_st)}")
+case("ms_flags_match_linux_mount_h", all(lin_ms.get(n) == v for n, v in ax_ms.items()),
+     f"mismatches (name, ours, linux): {[(n, v, lin_ms.get(n)) for n, v in ax_ms.items() if lin_ms.get(n) != v]}")
+st_host = {n: int(v) for n, v in re.findall(r"^\s*ST_(\w+)\s*=\s*(\d+)", read("/usr/include/bits/statvfs.h"), re.M)} if os.path.exists("/usr/include/bits/statvfs.h") else {}
+case("st_flags_match_glibc_statvfs_h", all(st_host.get(n) == v for n, v in ax_st.items()),
+     f"mismatches: {[(n, v, st_host.get(n)) for n, v in ax_st.items() if st_host.get(n) != v]}")
+mnt_host = {("UMOUNT_NOFOLLOW" if n == "UMOUNT_NOFOLLOW" else n): int(v) for n, v in re.findall(r"^\s*((?:MNT|UMOUNT)_\w+)\s*=\s*(\d+)", read("/usr/include/sys/mount.h"), re.M)}
+case("umount_flags_match_glibc_mount_h", all(mnt_host.get(n) == v for n, v in ax_mnt.items()),
+     f"mismatches: {[(n, v, mnt_host.get(n)) for n, v in ax_mnt.items() if mnt_host.get(n) != v]}")
+case("ms_mnt_flags_single_bits_unique", all(v & (v - 1) == 0 and v > 0 for v in list(ax_ms.values()) + list(ax_mnt.values())) and
+     len(set(ax_ms.values())) == len(ax_ms) and len(set(ax_mnt.values())) == len(ax_mnt), "not single-bit or duplicate")
+
+# ioctl request encodings, recomputed independently of any header (asm-generic: dir<<30 | size<<16 | type<<8 | nr).
+def ioc(d, t, nr, size): return (d << 30) | (size << 16) | (ord(t) << 8) | nr
+IOC_R, IOC_W = 2, 1
+want_ioctl = {"FAT_IOCTL_GET_ATTRIBUTES": ioc(IOC_R, "r", 0x10, 4), "FAT_IOCTL_SET_ATTRIBUTES": ioc(IOC_W, "r", 0x11, 4),
+              "FS_IOC_GETFLAGS": ioc(IOC_R, "f", 1, 8), "FS_IOC_SETFLAGS": ioc(IOC_W, "f", 2, 8)}
+got_ioctl = {n: int(v, 0) for n, v in re.findall(r"^#define AX_((?:FAT_IOCTL|FS_IOC)_\w+)\s+(0x[0-9A-Fa-f]+)", htext, re.M)}
+case("fat_fs_ioctls_match_encoding", got_ioctl == want_ioctl, f"ours {got_ioctl} want {want_ioctl}")
+fat_attr = {n: int(v, 0) for n, v in re.findall(r"^#define AX_FAT_ATTR_(\w+)\s+(0x[0-9A-Fa-f]+)", htext, re.M)}
+host_attr = {n: int(v) for n, v in re.findall(r"^#define\s+ATTR_(RO|HIDDEN|SYS|VOLUME|DIR|ARCH)\s+(\d+)", read("/usr/include/linux/msdos_fs.h"), re.M)} if os.path.exists("/usr/include/linux/msdos_fs.h") else {}
+case("fat_attr_bits_match_msdos_fs_h", len(fat_attr) == 6 and fat_attr == host_attr, f"ours {fat_attr} host {host_attr}")
+
+# poll / clock / getrandom / rusage / mmap constants, compared by name against the host header text.
+def hostdefs(path, prefix):
+    out = {}
+    if os.path.exists(path):
+        for n, v in re.findall(r"^#define\s+(" + prefix + r"\w*)\s+\(?\s*(-?(?:0x[0-9A-Fa-f]+|\d+))\s*\)?", read(path), re.M):
+            out[n] = int(v, 0)
+    return out
+def ours(prefix):
+    return {n: int(v, 0) for n, v in re.findall(r"^#define AX_(" + prefix + r"\w*)\s+\(?(-?(?:0x[0-9A-Fa-f]+|\d+))\)?\s*$", htext, re.M)}
+for name, prefix, path, expect in [("poll", "POLL", "/usr/include/asm-generic/poll.h", 11),
+                                    ("clock", "CLOCK_", "/usr/include/linux/time.h", 8),
+                                    ("grnd", "GRND_", "/usr/include/linux/random.h", 3),
+                                    ("rusage", "RUSAGE_", "/usr/include/linux/resource.h", 3),
+                                    ("map_fixed_noreplace", "MAP_FIXED_NOREPLACE", "/usr/include/asm-generic/mman-common.h", 1)]:
+    o, h = ours(prefix), hostdefs(path, prefix)
+    bad = [(n, v, h.get(n)) for n, v in o.items() if h.get(n) != v]
+    case(f"{name}_constants_match_host", len(o) == expect and not bad, f"ours {len(o)} (want {expect}); mismatches (name, ours, host): {bad}")
+
+# madvise / mremap / msync constants by name against host header text, and the AX_MS_ vs AX_MSYNC_ naming trap.
+for name, prefix, path, expect in [("madv", "MADV_", "/usr/include/asm-generic/mman-common.h", 17),
+                                    ("mremap", "MREMAP_", "/usr/include/linux/mman.h", 3)]:
+    o, h = ours(prefix), hostdefs(path, prefix)
+    bad = [(n, v, h.get(n)) for n, v in o.items() if h.get(n) != v]
+    case(f"{name}_constants_match_host", len(o) == expect and not bad, f"ours {len(o)} (want {expect}); mismatches (name, ours, host): {bad}")
+msync_ours = {n: int(v, 0) for n, v in re.findall(r"^#define AX_MSYNC_(\w+)\s+(\d+)\s*$", htext, re.M)}
+msync_host = {n: v for n, v in hostdefs("/usr/include/asm-generic/mman-common.h", "MS_").items() if n in ("MS_ASYNC", "MS_INVALIDATE", "MS_SYNC")}
+badS = [(n, v, msync_host.get("MS_" + n)) for n, v in msync_ours.items() if msync_host.get("MS_" + n) != v]
+case("msync_constants_match_host", set(msync_ours) == {"ASYNC", "INVALIDATE", "SYNC"} and not badS, f"ours {msync_ours}; mismatches {badS}")
+ms_names = set(re.findall(r"^#define AX_MS_(\w+)", htext, re.M))
+case("ms_msync_prefixes_not_confused",
+     ms_names.isdisjoint({"ASYNC", "INVALIDATE", "SYNC"}) and ms_names.isdisjoint(msync_ours) and
+     len(ms_names) == 17 and "RDONLY" in ms_names and not re.search(r"^#define AX_MS_(ASYNC|INVALIDATE|SYNC)\b", htext, re.M),
+     f"AX_MS_* names must be the 17 mount flags and never ASYNC/INVALIDATE/SYNC; got {sorted(ms_names)}")
+
+# W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
+TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
+         "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "
+         "set_tid_address setpgid stat vfork wait4 write").split()
+miss = [n for n in TRACE if n not in names]
+case("w05_interactive_trace_covered", len(TRACE) == 32 and not miss, f"missing from subset: {miss}")
 p = sum(res); f = len(res) - p
 print(f"AXV-TEST END abi pass={p} fail={f} skip=0")
 sys.exit(1 if f else 0)
