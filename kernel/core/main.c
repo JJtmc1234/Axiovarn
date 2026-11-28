@@ -11,6 +11,37 @@
 #include <ax/sched_boot.h>
 #endif
 #include <ax/klog.h>
+#include <ax/boot.h>
+#include <ax/boot_requests.h>
+#include <ax/fb.h>
+#include <ax/console.h>
+#include <ax/console_boot.h>
+#include <ax/console_start.h>
+
+/* Console bring-up (T007, L03): sinks for serial and the boot framebuffer, then the log tee.
+ * Runs after arch_init (mm up) so the framebuffer is mapped. ax_log_get_sink is a weak
+ * reference in the console, so the order with klog_init() is free. */
+static void console_bringup(void)
+{
+	struct ax_fb_info fbi;
+	const struct ax_fb_info *fb = NULL;
+	const struct limine_framebuffer *f = ax_boot_framebuffer();
+
+	if (f) {
+		fbi.addr = f->address;
+		fbi.width = (uint32_t)f->width;
+		fbi.height = (uint32_t)f->height;
+		fbi.pitch = (uint32_t)f->pitch;
+		fbi.bpp = f->bpp;
+		fbi.red_size = f->red_mask_size;     fbi.red_shift = f->red_mask_shift;
+		fbi.green_size = f->green_mask_size; fbi.green_shift = f->green_mask_shift;
+		fbi.blue_size = f->blue_mask_size;   fbi.blue_shift = f->blue_mask_shift;
+		fb = &fbi;
+	}
+	ax_console_boot_init(fb);
+	ax_console_log_attach();
+	printk("console: attached (fb=%s)\n", fb ? "yes" : "none");
+}
 
 void kmain(void)
 {
@@ -25,11 +56,15 @@ void kmain(void)
 #ifdef AX_SCHED_BOOT     /* default OFF: adopts the boot context, usermode init; no timer, no preemption */
 	ax_sched_boot_init();
 #endif
+	console_bringup();
 	bootcheck_run();
 #ifdef CONFIG_KLOG_DEBUG
 	klog_dump_json();
 #endif
 	bootcheck_finish();
+#ifdef AX_CONSOLE_START  /* default OFF: ax_console_start() never returns (debug shell, input polling) */
+	ax_console_start();
+#endif
 	for (;;)
 		__asm__ volatile("hlt");
 }
