@@ -22,9 +22,13 @@ SECTIONS
     __kernel_start = .;
 
     .limine_requests : {
+        __limine_start = .;
         KEEP(*(.limine_requests_start))
+        __limine_reqs_start = .;
         KEEP(*(.limine_requests))
+        __limine_reqs_end = .;
         KEEP(*(.limine_requests_end))
+        __limine_end = .;
     } :limine_requests
 
     . = ALIGN(CONSTANT(MAXPAGESIZE));
@@ -62,3 +66,17 @@ SECTIONS
         *(.comment)
     }
 }
+
+/* Layout checks: a wrong section order or alignment must fail the link. */
+ASSERT(__limine_start == __kernel_start,
+       "limine_requests must be the first thing at __kernel_start")
+ASSERT(__limine_reqs_start > __limine_start,
+       "limine start marker (.limine_requests_start) is missing or empty")
+ASSERT(__limine_end > __limine_reqs_end,
+       "limine end marker (.limine_requests_end) is missing or empty")
+ASSERT(__limine_reqs_end >= __limine_reqs_start,
+       "limine requests are out of order")
+ASSERT((__kernel_start & (CONSTANT(MAXPAGESIZE) - 1)) == 0, "kernel start not page aligned")
+ASSERT((__text_start   & (CONSTANT(MAXPAGESIZE) - 1)) == 0, "text segment not page aligned")
+ASSERT((__rodata_start & (CONSTANT(MAXPAGESIZE) - 1)) == 0, "rodata segment not page aligned")
+ASSERT((__data_start   & (CONSTANT(MAXPAGESIZE) - 1)) == 0, "data segment not page aligned")
