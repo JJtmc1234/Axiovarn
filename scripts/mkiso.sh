@@ -14,7 +14,9 @@
 #   BOOT_TIMEOUT Limine menu timeout in seconds, applied to the staged config
 #                only (boot/limine.conf is never modified). Default: keep the
 #                value in the config. Use BOOT_TIMEOUT=0 for fast test ISOs.
-#   ISO_ROOT     staging directory    (default <dir of OUT>/iso_root)
+#   ISO_ROOT     staging directory    (default $BUILD/iso_root). OUT and ISO_ROOT must
+#                resolve inside $BUILD. ISO_ROOT is deleted only if it holds the
+#                marker file written by this script.
 set -euo pipefail
 
 for arg in "$@"; do
@@ -31,8 +33,7 @@ LIMINE_CONF=${LIMINE_CONF:-boot/limine.conf}
 LIMINE_DIR=${LIMINE_DIR:-/usr/share/limine}
 LIMINE=${LIMINE:-limine}
 XORRISO=${XORRISO:-xorriso}
-BUILD_DIR=$(dirname "$OUT")
-ISO_ROOT=${ISO_ROOT:-$BUILD_DIR/iso_root}
+ISO_ROOT=${ISO_ROOT:-$BUILD/iso_root}
 
 die() { echo "mkiso.sh: error: $*" >&2; exit 1; }
 
@@ -44,17 +45,60 @@ for f in limine-bios-cd.bin limine-uefi-cd.bin limine-bios.sys BOOTX64.EFI; do
     [ -f "$LIMINE_DIR/$f" ] || die "missing $LIMINE_DIR/$f"
 done
 
-# Safety: output and staging must be relative to a build dir, never a device.
-for p in "$OUT" "$ISO_ROOT"; do
-    rp=$(realpath -m -- "$p")
-    case "$rp" in
+# Safety. Everything this script writes or deletes must be inside the build
+# directory. Paths are resolved with realpath -m first, so symlinks, "..", "."
+# and relative spellings cannot sneak out. ISO_ROOT is only ever deleted when
+# it carries the marker file this script wrote into it on an earlier run.
+MARKER=.axiovarn-iso-root
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+REPO_ROOT=$(realpath -- "$SCRIPT_DIR/..")
+BUILD_REAL=$(realpath -m -- "$BUILD")
+OUT_REAL=$(realpath -m -- "$OUT")
+ISO_ROOT_REAL=$(realpath -m -- "$ISO_ROOT")
+
+# inside A B: B is strictly below directory A.
+inside() { case "$2" in "$1"/*) return 0 ;; *) return 1 ;; esac; }
+# covers A B: B equals A or is below A.
+covers() { [ "$1" = "$2" ] || inside "$1" "$2"; }
+
+for p in "$BUILD_REAL" "$OUT_REAL" "$ISO_ROOT_REAL"; do
+    case "$p" in
         /dev|/dev/*) die "refusing device path: $p" ;;
     esac
-    [ ! -b "$rp" ] || die "refusing block device: $p"
+    [ ! -b "$p" ] || die "refusing block device: $p"
 done
 
-mkdir -p "$BUILD_DIR"
-rm -rf "$ISO_ROOT"
+# The build directory itself must not be /, $HOME, the repo root or the cwd.
+for protected in / "${HOME:-/}" "$REPO_ROOT" "$(pwd -P)"; do
+    [ "$BUILD_REAL" != "$protected" ] || die "BUILD resolves to $protected, refusing (use a subdirectory such as build/)"
+done
+
+inside "$BUILD_REAL" "$OUT_REAL" || die "OUT must be inside the build directory: $OUT -> $OUT_REAL (BUILD=$BUILD_REAL)"
+inside "$BUILD_REAL" "$ISO_ROOT_REAL" || die "ISO_ROOT must be inside the build directory: $ISO_ROOT -> $ISO_ROOT_REAL (BUILD=$BUILD_REAL)"
+[ ! -d "$OUT_REAL" ] || die "OUT is a directory: $OUT_REAL"
+
+# ISO_ROOT must not equal or contain /, $HOME, the repo or the cwd.
+for protected in / "${HOME:-/}" "$REPO_ROOT" "$(pwd -P)"; do
+    ! covers "$ISO_ROOT_REAL" "$protected" || die "ISO_ROOT $ISO_ROOT_REAL contains protected directory $protected, refusing"
+done
+[ "$ISO_ROOT_REAL" != "$(dirname "$OUT_REAL")" ] || die "ISO_ROOT must not be the directory holding OUT"
+
+mkdir -p "$BUILD_REAL"
+if [ -e "$ISO_ROOT_REAL" ] || [ -L "$ISO_ROOT_REAL" ]; then
+    [ -d "$ISO_ROOT_REAL" ] || die "ISO_ROOT exists and is not a directory: $ISO_ROOT_REAL"
+    # Staging dirs left by older versions of this script have no marker. Accept
+    # them only if every top-level entry is one this script creates (boot, EFI).
+    legacy=1
+    for e in $(ls -A -- "$ISO_ROOT_REAL"); do
+        case "$e" in boot|EFI) ;; *) legacy=0 ;; esac
+    done
+    [ -f "$ISO_ROOT_REAL/$MARKER" ] || [ "$legacy" = 1 ] || die "ISO_ROOT exists but was not created by mkiso.sh (no $MARKER): $ISO_ROOT_REAL. Not deleting it; remove it yourself or choose another path."
+    rm -rf -- "$ISO_ROOT_REAL"
+fi
+ISO_ROOT=$ISO_ROOT_REAL
+OUT=$OUT_REAL
+mkdir -p "$ISO_ROOT"
+: > "$ISO_ROOT/$MARKER"
 mkdir -p "$ISO_ROOT/boot/limine" "$ISO_ROOT/EFI/BOOT"
 cp "$KERNEL" "$ISO_ROOT/boot/kernel.elf"
 cp "$LIMINE_CONF" "$ISO_ROOT/boot/limine/limine.conf"
@@ -70,7 +114,7 @@ cp "$LIMINE_DIR/limine-bios.sys" "$LIMINE_DIR/limine-bios-cd.bin" \
    "$LIMINE_DIR/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine/"
 cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/"
 
-rm -f "$OUT"
+rm -f -- "$OUT"
 "$XORRISO" -as mkisofs -R -r -J \
     -b boot/limine/limine-bios-cd.bin \
     -no-emul-boot -boot-load-size 4 -boot-info-table \
