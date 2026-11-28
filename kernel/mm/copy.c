@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Cross address-space copies (T005, L04-W08).
  * Translate each page through the target space's walker (ax_translate) and
  * access the frame through its HHDM alias, so the copy works on read-only and

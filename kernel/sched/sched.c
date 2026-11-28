@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Scheduler core: run queue, yield, block/wake, idle, exit+reap. L05-W08.
  * Pure FIFO round-robin on one CPU. All entry points run with IRQs off. */
 #include <ax/sched.h>

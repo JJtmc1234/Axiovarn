@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Wait queues, sleep, timed wait. L05-W09. Single CPU: IRQs off protects all
  * lists. Waiter nodes live on the blocked thread's stack. */
 #include <ax/preempt.h>

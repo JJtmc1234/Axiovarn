@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Axiovarn kernel heap (T005, L04-W07).
  *
  * Small requests: slab pages, one size class per 4 KiB page, free lists per class.

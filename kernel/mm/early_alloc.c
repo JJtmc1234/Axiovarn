@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Early boot page source. See ax/early_alloc.h. Owner: L04-W06. */
 #include <ax/early_alloc.h>
 

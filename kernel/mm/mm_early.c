@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Early mm bring-up and boot-time self-check. See ax/mm.h. Owner: L04-W06. */
 #include <ax/mm.h>
 #include <ax/boot.h>

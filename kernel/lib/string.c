@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Freestanding string routines. Build with -ffreestanding. Each function is
  * marked no_builtin so clang cannot turn its loop into a call to itself
  * (e.g. memcpy's loop into memcpy) at -O2. */

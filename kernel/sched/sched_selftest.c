@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* In-kernel scheduler self-test for QEMU. Prints AXV-TEST markers on serial
  * (docs/DECISIONS.md format) and, if requested, exits QEMU through isa-debug-exit
  * (0x10 = pass, 0x11 = fail; QEMU status 33 / 35). L05-W08.

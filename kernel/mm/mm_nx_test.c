@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* mm_nx: boot-time check that NX is really in effect. Owner: L04-W14.
  * Output follows docs/DECISIONS.md: AXV-TEST BEGIN/PASS|FAIL|SKIP/END on the console. */
 #include <stdint.h>

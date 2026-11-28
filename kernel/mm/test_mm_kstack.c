@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Suite mm_kstack: ax_kstack_alloc/free on the real PMM and mapping layer.
  * Compiled only with -DAXV_SELFTEST=1. Owner: L04-W08. UNVERIFIED until run in QEMU.
  * W13: call axv_test_mm_kstack() from ax_mm_selftest() after paging init (ax_paging_init). */

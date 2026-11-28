@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Memory map normalization and PMM statistics (T005, L04-W11). See ax/memmap.h.
  * The pure functions have no dependencies and are built on the host by
  * tests/host/mm/test_memmap.c; ax_memmap_boot/ax_pmm_dump need the kernel. */

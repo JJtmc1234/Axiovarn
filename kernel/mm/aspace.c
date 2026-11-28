@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Address spaces (T005, L04-W02). x86-64 4-level paging.
  *
  * Kernel half = PML4 slots 256..511, shared by every space: ax_paging_init
