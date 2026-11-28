@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # T026 third-party and imported code audit
 
 Author: L14-W12 (team W10 to W12, lead L14). Date: 2026-11-28. Base: main merged into agent/L14-W12 at the time of writing.
@@ -105,3 +106,7 @@ Recounted with `git ls-files` (patterns `*.c *.h *.S *.sh *.py *.ld *.mk Makefil
 | Total | 118 | |
 
 The expected-license column follows LICENSE; it is a proposal, not a decision. No line may mention the syscall exception while it is a draft. The SPDX pass itself is not started and is T027, unclaimed.
+
+## 9. Cross-check against main (2026-11-28, after T027 sweep)
+
+Section 8's table is superseded by main: the sweep tagged the original code. Disagreements with the "files without SPDX" list in docs/THIRD-PARTY.md are in the L14 report, not repeated here. Untagged on main outside `agents/`: 107 files, of which none is a third-party source file wrongly tagged.
