@@ -46,14 +46,10 @@
 #define AX_PERCPU_RQ_LOCK_SIZE 16   /* 168..191 reserved */
 #define AX_PERCPU_RQ_SIZE      64
 
-/* cache line 3: TLB shootdown + room to grow */
-#define AX_PERCPU_TLB_PENDING  192  /* u32  set by the requester, cleared by the target once it flushed */
-#define AX_PERCPU_TLB_ACK      196  /* u32  generation the target last completed */
-#define AX_PERCPU_TLB_ADDR     200  /* u64  start (page aligned); 0 with NPAGES = 0 means flush all */
-#define AX_PERCPU_TLB_NPAGES   208  /* u64 */
-#define AX_PERCPU_TLB_ROOT     216  /* u64  CR3 root being flushed (0 = every address space) */
-#define AX_PERCPU_ACTIVE_ASPACE 224 /* ptr  struct ax_aspace *: the address space whose root CR3 holds on this CPU (L05 aspace switch) */
-#define AX_PERCPU_RESERVED1    232  /* 24 bytes, 0 */
+/* cache line 3: address space + room to grow. TLB shootdown uses a global request (W05's design), no per-CPU slots. */
+#define AX_PERCPU_ACTIVE_ASPACE 192 /* ptr  struct ax_aspace *: the address space whose root CR3 holds on this CPU (L05 aspace
+                                     * switch); remote CPUs read it with relaxed atomic loads */
+#define AX_PERCPU_RESERVED1    200  /* 56 bytes, 0 */
 
 #define AX_PERCPU_SIZE         256  /* multiple of 64, so an array of them never shares a cache line */
 #define AX_PERCPU_ALIGN        64

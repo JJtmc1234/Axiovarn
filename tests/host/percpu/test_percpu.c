@@ -35,7 +35,7 @@ int main(void)
 		CHECK(ax_percpu_slot_of_gs(0x00007f0000001000ULL) == NULL);
 		CHECK(ax_percpu_slot_of_gs(0xffff800000001234ULL) == NULL);
 	}
-	_Static_assert(offsetof(struct ax_percpu, active_aspace) == 224, "active_aspace");
+	_Static_assert(offsetof(struct ax_percpu, active_aspace) == 192, "active_aspace");
 	printf("AXV-TEST %s percpu (host, layout pinned at compile time, GS accessors not run)\n", fails ? "FAIL" : "PASS");
 	return fails != 0;
 }

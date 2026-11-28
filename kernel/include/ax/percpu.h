@@ -107,13 +107,8 @@ struct ax_percpu {
 	} rq_lock;
 	uint8_t  rq_reserved[24];
 	/* line 3 */
-	uint32_t tlb_pending;
-	uint32_t tlb_ack;
-	uint64_t tlb_addr;
-	uint64_t tlb_npages;
-	uint64_t tlb_root;
 	struct ax_aspace *active_aspace;
-	uint8_t  reserved1[24];
+	uint8_t  reserved1[56];
 } __attribute__((aligned(AX_PERCPU_ALIGN)));
 
 #define AX_PERCPU_PIN(f, off) \
@@ -138,11 +133,6 @@ AX_PERCPU_PIN(rq_tail, AX_PERCPU_RQ_TAIL);
 AX_PERCPU_PIN(rq_ready_n, AX_PERCPU_RQ_READY_N);
 AX_PERCPU_PIN(rq_lock, AX_PERCPU_RQ_LOCK);
 _Static_assert(sizeof(struct ax_spinlock) <= AX_PERCPU_RQ_LOCK_SIZE, "struct ax_spinlock (8 B, 16 B with AX_SPIN_DEBUG) must fit the rq_lock slot");
-AX_PERCPU_PIN(tlb_pending, AX_PERCPU_TLB_PENDING);
-AX_PERCPU_PIN(tlb_ack, AX_PERCPU_TLB_ACK);
-AX_PERCPU_PIN(tlb_addr, AX_PERCPU_TLB_ADDR);
-AX_PERCPU_PIN(tlb_npages, AX_PERCPU_TLB_NPAGES);
-AX_PERCPU_PIN(tlb_root, AX_PERCPU_TLB_ROOT);
 AX_PERCPU_PIN(active_aspace, AX_PERCPU_ACTIVE_ASPACE);
 AX_PERCPU_PIN(reserved1, AX_PERCPU_RESERVED1);
 AX_PERCPU_PIN(pending_unlock, AX_PERCPU_PENDING_UNLOCK);
