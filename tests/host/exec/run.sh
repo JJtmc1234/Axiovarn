@@ -5,15 +5,18 @@
 # (verified musl ones: W06 build/tests-musl/*, W07 userspace/tests/build-musl/*; W11's build/userspace/tests/* are glibc).
 # Also cross-checks the parser against readelf and elf-check. HOST-TESTED only: nothing here runs in QEMU.
 # run-all contract: exit 0 pass, 77 skip (reason on the LAST line), anything else fail. Writes only under $AX_TMP
-# (default ~/.cache/axiovarn/L05-W13/host-exec; /tmp is refused), nothing in the repo tree.
+# (a private mktemp -d inside it, removed on exit unless AX_KEEP=1; default ~/.cache/axiovarn/host-exec; /tmp is refused), nothing in the repo tree.
 # Counts (ASan+UBSan, AX_REAL_ELF_DIR unset, no arguments): `# pass=112 fail=0` = my generated fixture only.
 # +20 per extra real ELF: AX_REAL_ELF_DIR=<dir of 7 static binaries> gives 252; three ELF arguments give 172.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../../.." && pwd)
 for t in gcc readelf rg python3 objdump; do command -v $t >/dev/null 2>&1 || { echo "skip: $t not found"; exit 77; }; done
-out=${AX_TMP:-${AX_CACHE:-$HOME/.cache/axiovarn/L05-W13}/host-exec}
-case $out in /tmp/*) echo "run.sh: refusing /tmp" >&2; exit 2;; esac
-mkdir -p "$out"
+# Hygiene: $AX_TMP (the caller's) is only a parent; private mktemp -d under it, only that removed on EXIT/INT/TERM (AX_KEEP=1 keeps it).
+base=${AX_TMP:-${AX_CACHE:-$HOME/.cache/axiovarn}/host-exec}
+case $base in /tmp/*) echo "run.sh: refusing /tmp" >&2; exit 2;; esac
+mkdir -p "$base"; out=$(mktemp -d "$base/exec.XXXXXX")
+if [ "${AX_KEEP:-0}" = 1 ]; then echo "run.sh: keeping $out" >&2
+else trap 'rm -rf "${out:?}"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; fi
 cat > "$out/fix.c" <<'EOC'
 static long sc(long n,long a,long b,long c){long r;__asm__ volatile("syscall":"=a"(r):"0"(n),"D"(a),"S"(b),"d"(c):"rcx","r11","memory");return r;}
 __thread int tv = 5; char bss[8192]; int data[4] = {1,2,3,4};
@@ -55,5 +58,5 @@ for f in "$out/fixture" $real; do
   if "$root/userspace/tests/elf-check" -v "$f" | rg -q "AT_ENTRY $want"; then echo "crosscheck OK $f entry=$want"
   else echo "crosscheck FAIL $f"; rc=1; fi
 done
-echo "log: $out/test_exec.log"
+[ "${AX_KEEP:-0}" = 1 ] && echo "log: $out/test_exec.log"
 exit $rc
