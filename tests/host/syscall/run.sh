@@ -14,5 +14,15 @@ mkdir -p "$C"
 export TMPDIR="$C"   # the compiler writes its intermediates here, never /tmp (RAM-backed)
 T=$(mktemp -d "$C/syscall.XXXXXX"); trap 'rm -rf "$T"' EXIT
 "$CC" -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel/include \
-  tests/host/syscall/syscall_test.c kernel/syscall/dispatch.c kernel/syscall/usercopy.c kernel/syscall/handlers.c -o "$T/t"
+  tests/host/syscall/syscall_test.c kernel/syscall/dispatch.c kernel/syscall/usercopy.c kernel/syscall/handlers.c \
+  kernel/core/random.c -o "$T/t"   # the real L16 RNG core (freestanding, host-linkable)
 "$T/t"
+# Negative control for the type check: an op with the OLD signature (no flags) must NOT compile against the real header.
+cat >"$T/neg.c" <<'NEG'
+#include <ax/random.h>
+int (*old_op)(void *, size_t) = (int (*)(void *, size_t))0;
+long (*wrong)(void *, size_t) = ax_rng_getrandom;
+NEG
+if "$CC" -std=c11 -Wall -Wextra -Werror -Ikernel/include -c "$T/neg.c" -o "$T/neg.o" 2>/dev/null; then
+  echo "AXV-TEST FAIL syscall.random_signature_negative_control (a wrong-signature op compiled)"; exit 1
+else echo "AXV-TEST PASS syscall.random_signature_negative_control (wrong-signature op is rejected by the compiler)"; fi

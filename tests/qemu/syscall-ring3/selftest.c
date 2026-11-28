@@ -12,6 +12,10 @@
 #include <ax/printk.h>
 #include <ax/gdt.h>
 #include <ax/limine.h>
+#ifdef AX_RNG_BOOT_INIT
+#include <ax/random_boot.h>
+#endif
+#include <ax/random.h>   /* real ax_rng_getrandom (kernel/core/random.c, L16 T020) */
 #ifdef AX_NEG_VERDICT
 #define VERDICT_INSN "\tmovl $1, %r10d\n"   /* mutation: guest reports failure through reboot(2) */
 #else
@@ -126,6 +130,28 @@ __asm__(
 	"	syscall\n"
 	"	cmpq $-9, %rax\n"
 	"	movl $12, %edi\n	jne fail\n"
+	"	subq $32, %rsp\n	movq $0, (%rsp)\n	movq $0, 8(%rsp)\n"
+	"	movl $318, %eax\n"                /* getrandom(buf, 16, GRND_INSECURE) -> 16 (unseeded: NOT secure bytes) */
+	"	movq %rsp, %rdi\n	movl $16, %esi\n	movl $4, %edx\n"
+	"	syscall\n"
+	"	cmpq $16, %rax\n"
+	"	movl $30, %edi\n	jne fail\n"
+	"	movq (%rsp), %rcx\n	orq 8(%rsp), %rcx\n"   /* 16 bytes, not all zero */
+	"	movl $31, %edi\n	jz fail\n"
+	"	movl $318, %eax\n"                /* getrandom(buf, 16, GRND_RANDOM|GRND_INSECURE) -> -EINVAL (dispatcher, before the backend) */
+	"	movq %rsp, %rdi\n	movl $16, %esi\n	movl $6, %edx\n"
+	"	syscall\n"
+	"	cmpq $-22, %rax\n"
+	"	movl $32, %edi\n	jne fail\n"
+	"	movl $318, %eax\n"                /* getrandom(buf, 16, GRND_NONBLOCK): 16 if the RNG is seeded, -EAGAIN if not; both accepted, reported */
+	"	movq %rsp, %rdi\n	movl $16, %esi\n	movl $1, %edx\n"
+	"	syscall\n"
+	"	cmpq $16, %rax\n	je 5f\n"
+	"	cmpq $-11, %rax\n"
+	"	movl $33, %edi\n	jne fail\n"
+	"	leaq rng_unseeded(%rip), %rsi\n	movl $(rng_unseeded_end - rng_unseeded), %edx\n	jmp 6f\n"
+	"5:\tleaq rng_seeded(%rip), %rsi\n	movl $(rng_seeded_end - rng_seeded), %edx\n"
+	"6:\tmovl $1, %eax\n	movl $1, %edi\n	syscall\n	addq $32, %rsp\n"
 	"	movq $0x1111, %rbx\n"            /* fork round trip: callee-saved markers, fork, child + parent verify */
 	"	movq $0x2222, %rbp\n"
 	"	movq $0x3333, %r12\n"
@@ -195,6 +221,10 @@ __asm__(
 	"	ud2\n"
 	"msg:	.ascii \"hello from ring 3 via real dispatcher\\n\"\n"
 	"msg_end:\n"
+	"rng_unseeded:	.ascii \"getrandom(NONBLOCK): -EAGAIN, RNG unseeded\\n\"\n"
+	"rng_unseeded_end:\n"
+	"rng_seeded:	.ascii \"getrandom(NONBLOCK): 16 bytes, RNG seeded\\n\"\n"
+	"rng_seeded_end:\n"
 	"msg2:	.ascii \"[writev part 2]\\n\"\n"
 	"msg2_end:\n"
 	"ax_sc_end:\n"
@@ -284,14 +314,25 @@ static int64_t stub_shutdown(int how, int status)
 	return ax_test_shutdown(how, status);
 }
 
+#ifdef AX_NEG_RANDOM   /* mutation: a backend that claims n bytes but writes zeros: guest check 31 must fail */
+static long rng_backend(void *b, size_t n, unsigned fl) { (void)fl; char *c = b; for (size_t i = 0; i < n; i++) c[i] = 0; return (long)n; }
+#else
+#define rng_backend ax_rng_getrandom
+#endif
+
 void ax_syscall_ring3_selftest(void)
 {
 	static const ax_syscall_ops_t ops = {
 		.arch_copy_from_user = cp_from, .arch_copy_to_user = cp_to,
 		.console_write = con_write, .getpid = stub_getpid, .exit = stub_exit,
 		.fork = stub_fork, .wait4 = stub_wait4, .shutdown = stub_shutdown,
+		.random_fill = rng_backend,
 	};
 	printk("AXV-TEST BEGIN syscall-ring3\n");
+#ifdef AX_RNG_BOOT_INIT   /* optional: seed the RNG first (EXTRA_CFLAGS=-DAX_RNG_BOOT_INIT); default kmain does not */
+	random_boot_init();
+#endif
+	printk("syscall-ring3: rng_seed_state=%u (0 unseeded, 1 weak, 2 seeded; default kmain does not call random_boot_init)\n", rng_seed_state());
 	hhdm = limine_hhdm_request.response->offset;
 	uint64_t *cur = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
 	for (int i = 256; i < 512; i++) pml4[i] = cur[i];

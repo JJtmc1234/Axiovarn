@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Host unit test for kernel/syscall pure logic. Prints AXV-TEST markers. HOST-TESTED only. */
 #include <sys/prctl.h>
-#include "ax_random_contract.h"
+#include <ax/random.h>   /* the real L16 header (T020) */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -35,7 +35,7 @@ static uint64_t gfs(void) { return fsb; }
 static int64_t b_wait4(int64_t pid, int *st, uint64_t o) { (void)o; if (pid == 99) return -AX_ECHILD; *st = 0x0300; return 7; }
 static int64_t b_mprotect(uint64_t a, uint64_t l, uint64_t p) { (void)a; (void)l; (void)p; mpcalls++; return 0; }
 static int64_t b_fstat(int64_t fd, void *k, size_t n) { if (fd != 1) return -AX_EBADF; memset(k, 0xAB, 8); return (int64_t)(n * 0); }
-/* fake of L16's ax_rng_getrandom contract (tests/host/syscall/ax_random_contract.h): seeded / unseeded, call log */
+/* fake of L16's ax_rng_getrandom contract (kernel/include/ax/random.h): seeded / unseeded, call log; the REAL one is tested below */
 static int rng_seeded = 1, rng_calls, rng_fail_after = -1; static size_t rng_maxn; static unsigned rng_last_flags; static size_t rng_sizes[16];
 static long b_rand(void *b, size_t n, unsigned fl)
 {
@@ -557,6 +557,36 @@ int main(void)
       { ax_syscall_ops_t os = ops; os.random_fill = b_rand_short; ax_syscall_init(&os);
         check("getrandom_short_backend_count_einval", GR(UBASE + 1000, 8, 0) == -AX_EINVAL); ax_syscall_init(&ops); }
       #undef GR
+    }
+    /* ---- the REAL ax_rng_getrandom (kernel/core/random.c, L16 T020, host-compiled and linked) behind the dispatcher ---- */
+    {
+      long (*typecheck)(void *, size_t, unsigned) = ax_rng_getrandom;   /* the op must have exactly this type (see run.sh negative) */
+      ax_syscall_ops_t orl = ops; orl.random_fill = ax_rng_getrandom; ax_syscall_init(&orl);
+      #define NZ(off, n) ({ int z = 1; for (size_t i_ = 0; i_ < (n); i_++) if (um[(off) + i_]) z = 0; !z; })
+      check("real_rng_function_type_matches_op", typecheck == orl.random_fill);
+      rng_init();
+      check("real_rng_starts_unseeded", rng_seed_state() == RNG_UNSEEDED);
+      memset(um + 1000, 0, 16);
+      check("real_rng_unseeded_flags0_eagain_buffer_untouched", call(AX_SYS_getrandom, UBASE + 1000, 16, 0) == -AX_EAGAIN && !NZ(1000, 16));
+      check("real_rng_unseeded_nonblock_eagain", call(AX_SYS_getrandom, UBASE + 1000, 16, AX_GRND_NONBLOCK) == -AX_EAGAIN);
+      check("real_rng_unseeded_random_eagain", call(AX_SYS_getrandom, UBASE + 1000, 16, AX_GRND_RANDOM) == -AX_EAGAIN);
+      check("real_rng_unseeded_insecure_returns_16_nonzero", call(AX_SYS_getrandom, UBASE + 1000, 16, AX_GRND_INSECURE) == 16 && NZ(1000, 16));
+      check("real_rng_unseeded_insecure_600_in_chunks", call(AX_SYS_getrandom, UBASE + 1000, 600, AX_GRND_INSECURE | AX_GRND_NONBLOCK) == 600 && NZ(1300, 300));
+      { uint8_t seed[64]; for (int i = 0; i < 64; i++) seed[i] = (uint8_t)(i * 7 + 1);   /* fixed test seed, not secret */
+        rng_add_entropy(seed, sizeof seed, 256); }
+      check("real_rng_seeded_after_256_credited_bits", rng_seed_state() == RNG_SEEDED);
+      memset(um + 1000, 0, 700);
+      check("real_rng_seeded_flags0_returns_16_nonzero", call(AX_SYS_getrandom, UBASE + 1000, 16, 0) == 16 && NZ(1000, 16));
+      memcpy(um + 2000, um + 1000, 16);
+      check("real_rng_two_calls_differ", call(AX_SYS_getrandom, UBASE + 1000, 16, 0) == 16 && memcmp(um + 2000, um + 1000, 16) != 0);
+      memset(um + 1000, 0, 700);
+      check("real_rng_seeded_600_all_chunks_filled", call(AX_SYS_getrandom, UBASE + 1000, 600, 0) == 600 && NZ(1000, 16) && NZ(1256, 16) && NZ(1512, 16) && um[1600] == 0);
+      check("real_rng_seeded_nonblock_ok", call(AX_SYS_getrandom, UBASE + 1000, 16, AX_GRND_NONBLOCK) == 16);
+      check("real_rng_random_and_insecure_still_einval_from_dispatcher", call(AX_SYS_getrandom, UBASE + 1000, 16, 6) == -AX_EINVAL);
+      #undef NZ
+      (void)typecheck;
+      rng_init();   /* leave the RNG unseeded for anything after */
+      ax_syscall_init(&ops);
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
