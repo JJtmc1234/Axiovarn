@@ -51,10 +51,11 @@ Cases live in `tests/boot/cases/*.case` (W04), each a set of `key=value` lines: 
 ## Artifacts
 Status: PLANNED (W08).
 
-Run dirs default to `build/test-runs/<timestamp>-<case>/` with a `latest` symlink. Each run gets a
-unique directory, `$AXV_RUN_DIR`, containing `serial.log`, `qemu.cmdline`, `stderr`
-and `meta.json` (git commit, image sha256, host accel, version), plus a `latest` symlink.
-`$AXV_SERIAL_LOG` overrides the serial log path.
+Per L08's decision, the default run base is `${AXV_BUILD:-build}/test-run/` (override with
+`AXV_RUN_BASE`). W08's allocator is the only one that creates run dirs. Each run gets a unique
+directory, `$AXV_RUN_DIR`, containing `serial.log`, `qemu.cmdline`, `stderr`, `meta.json` (git
+commit, image sha256, host accel, version) and `supervise.json`. A `latest` symlink points at the
+newest run. `$AXV_SERIAL_LOG` overrides the serial log path.
 
 ## Exit codes
 Status: PLANNED.
