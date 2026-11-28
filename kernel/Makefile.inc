@@ -1,0 +1,44 @@
+# Axiovarn kernel build rules (L06-W01). Included by the top-level Makefile,
+# or run standalone: make -f kernel/Makefile.inc build/kernel.elf
+# CC, LD, CFLAGS, LDFLAGS, BUILD are overridable (make VAR=... or environment).
+
+BUILD      ?= build
+KERNEL     ?= $(BUILD)/kernel.elf
+KERNEL_DIR ?= kernel
+KLINKER    ?= $(KERNEL_DIR)/arch/x86_64/linker.ld
+
+CC ?= clang
+LD ?= ld.lld
+# Make's built-in CC=cc / LD=ld defaults must not win over ours.
+ifeq ($(origin CC),default)
+CC := clang
+endif
+ifeq ($(origin LD),default)
+LD := ld.lld
+endif
+
+KTARGET ?= x86_64-unknown-none-elf
+
+KCFLAGS_BASE := --target=$(KTARGET) -std=gnu11 -ffreestanding -fno-stack-protector \
+    -fno-pic -fno-pie -fno-builtin -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
+    -mcmodel=kernel -Wall -Wextra -O2 -g -MMD -MP -I$(KERNEL_DIR)/include
+CFLAGS  ?=
+KLDFLAGS_BASE := -nostdlib -static -z max-page-size=0x1000 -T $(KLINKER) --no-dynamic-linker
+LDFLAGS ?=
+
+KSRC := $(shell find $(KERNEL_DIR) -name '*.c' 2>/dev/null | sort)
+KOBJ := $(patsubst $(KERNEL_DIR)/%.c,$(BUILD)/kobj/%.o,$(KSRC))
+
+$(BUILD)/kobj/%.o: $(KERNEL_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(KCFLAGS_BASE) $(CFLAGS) -c $< -o $@
+
+$(KERNEL): $(KOBJ) $(KLINKER)
+	@test -n "$(KOBJ)" || { echo "error: no .c files under $(KERNEL_DIR)/" >&2; exit 1; }
+	@mkdir -p $(dir $@)
+	$(LD) $(KLDFLAGS_BASE) $(LDFLAGS) $(KOBJ) -o $@
+
+.PHONY: kernel
+kernel: $(KERNEL)
+
+-include $(KOBJ:.o=.d)
