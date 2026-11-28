@@ -5,7 +5,7 @@
 # Builds the committed HEAD of THIS checkout (git archive) with kernel/core/main.c replaced by tests/qemu/first-user/main.c, flags
 # -DAX_FIRST_USER_BOOT -DAX_SCHED_BOOT -DAX_EXEC_ENABLE -DAX_EXEC_INSECURE_AT_RANDOM -DAX_BOOT_TEST=1, mutates the ELF per CASE,
 # boots QEMU/KVM headless (UEFI; AX_QEMU_BIOS=1 for plain BIOS), 30 s timeout. rc 124 is a FAILURE (hang). Prints `case rc`.
-# The caller states which rc each case must give: ok -> 33, every other case -> 35.
+# Verdict per case = expected rc (ok 33, all others 35) AND a case-specific serial line. exit 1 on mismatch. fault = "kernel panics on a user fault, does not survive".
 # Hygiene: private mktemp -d under ${AX_QEMU_WORK:-~/.cache/axiovarn/first-user}, removed on exit (AX_QEMU_KEEP=1 keeps it).
 set -euo pipefail
 [ $# -eq 2 ] || { sed -n '3,4p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
@@ -62,5 +62,22 @@ fi
 rc=$?
 set -e
 echo "case $case qemu exit status: $rc (33 = pass, 35 = fail, 124 = HANG = FAIL)"
-sed 's/\x1b\[[0-9;?=]*[A-Za-z]//g' "$work/serial.log" | tr -d '\r' | rg -a '^(AXV-TEST|#|init:|first_user|EXCEPTION|RIP=|AXIOVARN PANIC|\[WARN)' || true
-exit 0
+S=$(sed 's/\x1b\[[0-9;?=]*[A-Za-z]//g' "$work/serial.log" | tr -d '\r')
+echo "$S" | rg -a '^(AXV-TEST|#|init:|first_user|EXCEPTION|RIP=|CR2|AXIOVARN PANIC|\[WARN)' || true
+# VERDICT: rc AND a case-specific serial line, so an accidental rc 35 (or 33) for the wrong reason cannot pass. (Exception text may come
+# doubled char by char on serial: only stable fields RIP= / CS= are matched for the fault case.)
+want_rc=35; pat=''
+case $case in
+  ok)       want_rc=33; pat='^init: hello$' ;;
+  exit7)    pat='^# init exit status 7, hello=1$' ;;
+  fault)    pat='CS *= *0000000000000023' ;;            # kernel panics on a ring-3 fault (CS=0x23): it does NOT survive it
+  null_image) pat='^first_user: failed -22$' ;;
+  no_thread) pat='^first_user: failed -12$' ;;
+  default_policy_unseeded) pat='^first_user: failed -11$' ;;
+  *)        pat='^first_user: failed -8$' ;;
+esac
+bad=''
+[ "$rc" = "$want_rc" ] || bad="rc $rc != $want_rc"
+echo "$S" | rg -aq -- "$pat" || bad="$bad; missing serial line /$pat/"
+if [ "$case" = ok ]; then echo "$S" | rg -aq '^AXV-TEST END first_user pass$' || bad="$bad; no END pass"; fi
+if [ -z "$bad" ]; then echo "VERDICT $case: PASS"; exit 0; else echo "VERDICT $case: FAIL ($bad)"; exit 1; fi
