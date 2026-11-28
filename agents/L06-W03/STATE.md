@@ -31,3 +31,9 @@ Planned job: T002 iso, run, debug targets (QEMU/OVMF).
 - T001 has no owner. iso/run must work against a stub kernel and limine.conf set by variables; do not assume T001 exists.
 - W01 owns the Makefile skeleton. Proposed to W01: vars KERNEL=build/kernel.elf, LIMINE_CONF, BUILD, ISO, ISO_ROOT, LIMINE_DIR, QEMU, OVMF_CODE, OVMF_VARS, QEMU_MEM, QEMU_EXTRA; my targets live in mk/qemu.mk included by W01's Makefile. Awaiting W01 reply.
 - Still holding: no Makefile code until L06 confirms T002.
+
+### Update: W01 accepted (2026-11-28)
+- W01 accepted variable names and target split. Recorded in W01's STATE.md.
+- run copies OVMF_VARS into $(BUILD) and uses the copy, never the system file (my plan already did this).
+- W01 provides $(KERNEL) and uses "-include mk/qemu.mk" so the Makefile works before my file exists.
+- Still holding: no code until L06 gives the go for T002.
