@@ -43,12 +43,37 @@ Evidence: tests/doctor/test-check-tools.sh runs 24/24 pass, rc 0. I mutated a CO
 Remaining small gaps (not blockers): (a) `-q` hides the "version query failed" note, since it goes through say(); fine but not tested. (b) Version parse needs the English "GNU Make N.M" banner; a localized make would be flagged MISSING. Tested with LC_ALL=de_DE.UTF-8 here: no false failure on this host, but only because no German catalog is installed, so unverified. (c) Test baseline case depends on the host having the full toolchain.
 Verdict W09: approved from my side.
 
-## W07: tests/make
-PENDING. Not committed when this was written. Plan for the review once it lands (mutate a COPY of the Makefile, never their files):
-1. `test` target swallows the delegate's exit code (append `|| true`) -> suite must go red.
-2. Missing delegate script gives silent success instead of "not yet available (owner Lxx)" -> must go red.
-3. `clean` removes more than build/ (e.g. .config) -> red; `distclean` must not remove source files.
-4. `iso`/`run` skip env passthrough (AXV_ISO, AXV_BUILD, AXV_CONFIG) -> red.
-5. Break an ordering dependency and run `make -j8` repeatedly (not once) -> red.
-6. Ignore overrides (BUILD=, CC=) or replace instead of append CFLAGS -> red.
-Also: stubs only (no real QEMU, no disk writes), non-zero exit when any case fails, stub exits 1/2 propagate unchanged, `make check-make` exists.
+## W07: tests/make (agent/L02 @ c5752c1, 12 test files), reviewed 2026-11-28
+
+Method: froze c5752c1 into a private copy (git archive), mutated COPIES of Makefile and make/targets.mk (never W07's files), ran the whole suite on each mutant inside `bwrap` with a read-only root, so nothing real could be deleted even if a guard mutation removed protection. Control (harmless mutation) = suite green. 47 single mutations + 7 double mutations. Harness and results are local (~/.cache/axiovarn/L02-W14), nothing in /tmp.
+Baseline: `make check-make` green, 12 files (clean_guard 88, clean_paths 18, clean 30, delegate_paths 11, delegates 43, dry_run 16, exit_codes 79, guards 31, missing_delegate 21, parallel 8, userspace_iso 35, version 11).
+
+### Safety of the shim-rm approach: no test can delete anything real
+- Dynamic check: ran the full suite under `strace -f -e unlink,unlinkat,rmdir,rename*,truncate`. 2925 syscalls. Every ABSOLUTE path touched is inside the suite's own temp dirs (plus make's own jobserver fifo in the earlier /tmp run). Zero hits on /usr, $HOME or any path outside the sandboxes. The 102 relative deletes are `build`, `out`, `.config` run with cwd = the sandbox.
+- Static: every dangerous value (BUILD="" "/" "." ".." "/usr" "$HOME" ".git"..., CONFIG likewise) is used either with `make -n` (test_clean_guard) or with the shim `rm` first on PATH that only logs (test_clean). The only real deletions are of directories created by mktemp inside the suite's scratch dir.
+- Weakness (not a current risk): the shim only intercepts a command literally named `rm`. If someone changes the recipe to `/bin/rm`, `$(RM)` with an absolute path, `find -delete` or `rmdir`, test_clean.sh's dangerous-value loop would run for real. test_clean_guard.sh stays safe because it is all `-n`. Suggestion: also run test_clean.sh's loop under `-n` or in a private mount namespace, and add a case asserting the recipe still contains a bare `rm`.
+- Verified side effect of the new rule: sandboxes now live under ~/.cache/axiovarn/L02-W07 (TMPDIR honoured). W07 also fixed the sandbox leak I noticed (second new_sandbox leaked the first).
+
+### Mutations that were KILLED (suite went red with the expected test): 40
+exit-code passthrough (to 0; only exit 1 swallowed), missing-delegate rc=0, missing-file branch off, non-executable branch off, 33 mapped on test, 33 mapped on iso, 33 unmapped on run, 1 mapped as pass, 124 mapped as pass, --headless dropped on run / debug, run/debug/test not depending on iso, iso not depending on kernel, ISO inputs (mkiso.sh, Limine files) not triggering rebuild, --debug dropped, --iso dropped, `-n` running a delegate (+ prefix), clean also removing .config / using fixed `build` ignoring BUILD, distclean keeping .config / not cleaning build / removing a source file, default goal changed, only-goal guard, BUILD-empty guard, `.git`/`.worktrees` guard, git-tracked guard, outside-tree marker guard, symlink (realpath) guard, CONFIG outside tree / directory / tracked guards, GNU make 4.2 and 3.x version guards, and all six delegate env vars (AXV_ISO, AXV_BUILD, AXV_CONFIG, ISO, KERNEL, BUILD) plus the absolute-path helper (killed by the chdir test in test_delegate_paths.sh, which checks all six are absolute and resolvable).
+Note the env vars are set twice (top-level `export` and the inline AX_DELEGATE_ENV). Removing only one copy is an equivalent mutant, I removed both.
+
+### W01's guard bug (default BUILD refused in a path containing .worktrees)
+CAUGHT now. I re-introduced it (absolute instead of source-relative path in ax_b_rel) and test_clean_paths.sh went red ("default make clean works inside a /.worktrees/ path", "build/ still exists"). Before that fix every sandbox lived under a plain temp dir, so the suite could not see it (confirmed by hand: same mutation in a `.worktrees/x` dir gives "refusing to clean BUILD='build': it is or contains .git or .worktrees"). W07 now builds a sandbox under a path containing /.worktrees/ and /.git-like/.
+
+### Mutations that SURVIVED (7), with my assessment
+1. `modules` stub text changed to "built ok": no test touches `make modules` at all. Real gap, but it is a stub target. Add: rc 0 and output says STUB / "nothing was built".
+2. `CFLAGS = -O0` (replaces instead of appends, ignores environment CFLAGS): no test for the contract "CFLAGS appended, not replaced". Real gap against T002-PLAN.md.
+3. Quote/space guard for BUILD removed: no test passes a BUILD with a space or quote. Low risk (recipes use ax_sq quoting) but the refusal is untested.
+4. Same guard for CONFIG removed: same gap.
+5. CONFIG-empty guard removed: equivalent mutant, the "not inside the source tree" check still refuses (abspath of "" is the source root). Not a gap.
+6. `$(wildcard boot/limine.conf)` dropped from the ISO rule in targets.mk: equivalent mutant, AX_ISO_INPUTS in the top Makefile also lists LIMINE_CONF. Not a gap.
+7. MAKE_VERSION-empty guard removed: practically unreachable (needs `make MAKE_VERSION=`). And `.DELETE_ON_ERROR` removed: no test checks that a failed recipe deletes its half-written target. Minor gaps.
+
+### Other observations
+- Weak assertion: "ISO override reaches mkiso env" matches `ISO=<path> ` as a substring of `AXV_ISO=<path> `, so the plain ISO variable's value is not checked on its own (its absoluteness is checked in test_delegate_paths.sh, which is why no mutation survived). Anchor the match with a leading space.
+- Real-tree note: while I was working, L02's HEAD moved from a state where test_delegates.sh was stale (11 failures after the absolute-path/--headless change in targets.mk) to c5752c1 where W07 updated it. Please always check `make check-make` after a merge into agent/L02.
+- The suite runs only against stubs; nothing here proves the real mkiso.sh, run-qemu.sh or axv-test work (W15's integration job).
+
+### W07 verdict
+Approved from my side. Strong coverage: 40 of 47 mutations killed, 2 of the 7 survivors are equivalent mutants, the destructive paths are safe, and W01's guard bug is now caught. Ask W07 to add tests for survivors 1 to 4 (modules stub, CFLAGS append, quote/space guards).
