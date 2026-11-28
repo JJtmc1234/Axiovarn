@@ -68,6 +68,21 @@ static void s_lost(void *a)
 	lw_empty_after_wake = ax_waitq_empty(&q);
 }
 
+/* 4b. wake_one wakes exactly ONE waiter (the first in FIFO order); the second stays queued and blocked until the next
+ * wake_one. (A wake_one that woke everybody would pass every test above: they never have two live waiters.) */
+static volatile int wo_t1_ready, wo_t2_blocked, wo_q_has_second, wo_ret1, wo_ret2, wo_empty_end;
+static void s_wake_once(void *a)
+{
+	(void)a;
+	wo_ret1 = ax_waitq_wake_one(&q);
+	wo_t1_ready = (T1->state != AX_THREAD_BLOCKED);
+	wo_t2_blocked = (T2->state == AX_THREAD_BLOCKED);
+	{ struct ax_waitq probe = q; wo_q_has_second = (probe.head != NULL && probe.head->thread == T2 && probe.head == probe.tail); }
+	if (!(wo_t1_ready && wo_t2_blocked && wo_q_has_second)) return;   /* do not wake the rest: report as CHECKs */
+	wo_ret2 = ax_waitq_wake_one(&q);
+	wo_empty_end = ax_waitq_empty(&q);
+}
+
 /* 5. cond */
 static int cond_flag_fn(void *a) { return *(volatile int *)a; }
 static volatile int cflag;
@@ -136,6 +151,20 @@ int main(void)
 		printf("AXV-TEST END waitq_real pass=%d fail=%d skip=0\n", pass, fail);
 		return 1;
 	}
+
+	/* 4b */
+	reset();
+	T1 = ax_thread_create("w1", w_intr, 0); T2 = ax_thread_create("w2", w_second, 0); settle();
+	CHECK("wo_two_blocked", T1->state == AX_THREAD_BLOCKED && T2->state == AX_THREAD_BLOCKED);
+	ax_thread_create("wo", s_wake_once, 0); drain(); settle();
+	CHECK("wo_first_wake_one_returns_1", wo_ret1 == 1);
+	CHECK("wo_first_woken_in_fifo_order", wo_t1_ready);
+	CHECK("wo_second_still_blocked", wo_t2_blocked);
+	CHECK("wo_second_still_queued_alone", wo_q_has_second);
+	if (fail) { printf("AXV-TEST END waitq_real pass=%d fail=%d skip=0\n", pass, fail); return 1; }   /* threads still blocked: do not run on */
+	CHECK("wo_second_wake_one_returns_1", wo_ret2 == 1);
+	CHECK("wo_queue_empty_at_end", wo_empty_end && ax_waitq_empty(&q));
+	CHECK("wo_both_woken_rc_0", done1 && done2 && r1 == 0 && r2 == 0);
 
 	/* 5 */
 	reset();
