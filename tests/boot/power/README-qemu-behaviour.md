@@ -5,7 +5,7 @@ Observed with scratch guests that wrote the ports directly (not the T031 drivers
 
 | action | observed |
 |---|---|
-| guest writes SLP_TYP=5 + SLP_EN (0x2000) to PM1a_CNT, q35 port 0x604 | QEMU exits by itself, status 0 |
+| guest writes 0x2000 (SLP_EN, SLP_TYP=0) to PM1a_CNT, q35 port 0x604 | QEMU exits by itself, status 0. The q35 DSDT `_S5_` is `Package(4){0,0,0,0}`, so S5 is SLP_TYP 0 here, NOT 5 (raw bytes `08 5f 53 35 5f 12 06 04 00 00 00 00`, see the FADT/_S5_ evidence); a driver must use the decoded value |
 | same, with `-no-shutdown` | QEMU stays alive, VM stopped; QMP `query-status` = `{"status": "shutdown", "running": false}`; QMP `quit` ends it, status 0 |
 | guest writes 0x06 to port 0xCF9 (reset), run.sh default has `-no-reboot` | QEMU exits by itself, status 0; the log has exactly one boot |
 | same with a later `-action reboot=reset` (after run.sh's `-no-reboot`) | the later option wins: the guest resets and boots again (CMOS byte 0x40 survives the reset, counter 0 -> 1); the guest's second-boot shutdown ends the run with status 0 |
