@@ -54,7 +54,8 @@ $(ISO): $(KERNEL) $(wildcard boot/limine.conf)
 
 iso: $(ISO)
 
-# 33 = guest pass via isa-debug-exit (documented in scripts/run-qemu.sh header).
+# 33 = guest pass via isa-debug-exit ((0x10<<1)|1). Confirmed on a scratch kernel by L06-W04 (KVM boot: outl(0xf4,0x10) -> 33,
+# outl(0xf4,0x00) -> 1); the real kernel has no debug-exit helper yet (ax_debug_exit coming). Status 1 is a FAIL, never a pass.
 run: iso
 	$(call ax_delegate,run,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_sq,$(ISO)),33)
 
