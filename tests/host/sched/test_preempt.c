@@ -255,6 +255,12 @@ static void t_fatal(void)
 static void blk_cond_set_wake(void) { cond_val = 1; ax_waitq_wake_one(&q); }
 static void blk_wake_then_true(void) { static int n; if (++n == 1) ax_waitq_wake_one(&q); else { cond_val = 1; ax_waitq_wake_one(&q); } }
 static void blk_tick_timeout(void) { tick(7); }
+static int ms55_waiting_at_6, ms55_waiting_at_7;
+static void blk_ms55(void)
+{
+	tick(6);  ms55_waiting_at_6 = !ax_waitq_empty(&q);   /* N+6: must NOT have expired */
+	tick(1);  ms55_waiting_at_7 = !ax_waitq_empty(&q);   /* N+7: must have expired */
+}
 static void t_cond(void)
 {
 	cond_val = 1; block_calls = 0; cond_calls = 0;
@@ -280,9 +286,26 @@ static void t_cond(void)
 	/* ms API: FOREVER does not overflow and is not turned into a short timeout */
 	cond_val = 1;
 	CHECK("until_ms_forever_no_overflow", ax_waitq_wait_cond_ms(&q, cond_fn, &cond_val, AX_WAIT_FOREVER) == 1);
-	cond_val = 0; ticks_now = 700; on_block = blk_tick_timeout; hz = 100;
-	CHECK("until_ms_timeout_rc_0", ax_waitq_wait_cond_ms(&q, cond_fn, &cond_val, 55) == 0);   /* 55 ms -> 6 ticks, ticked 7 */
-	{ uint64_t t0 = ticks_now; CHECK("until_ms_lower_bound", t0 - 700 >= 6); }
+	/* ms -> ticks is rounded UP: ceil(ms*hz/1000). A non-multiple of the tick (55 ms at 100 Hz = 5.5 ticks) is what
+	 * tells round-up from round-down; 50 ms (exactly 5 ticks) cannot. */
+	hz = 100;
+	CHECK("ms_to_ticks_55ms_is_6", ax_ms_to_ticks(55) == 6);
+	CHECK("ms_to_ticks_50ms_is_5", ax_ms_to_ticks(50) == 5);
+	CHECK("ms_to_ticks_1ms_is_1", ax_ms_to_ticks(1) == 1);        /* round down would make it 0 = non-blocking */
+	CHECK("ms_to_ticks_11ms_is_2", ax_ms_to_ticks(11) == 2);
+	CHECK("ms_to_ticks_0_is_0", ax_ms_to_ticks(0) == 0);
+	CHECK("ms_to_ticks_forever", ax_ms_to_ticks(AX_WAIT_FOREVER) == AX_WAIT_FOREVER);
+	hz = 1000; CHECK("ms_to_ticks_1000hz_exact", ax_ms_to_ticks(55) == 55 && ax_ms_to_ticks(1) == 1);
+	hz = 250;  CHECK("ms_to_ticks_250hz_55ms_is_14", ax_ms_to_ticks(55) == 14);   /* 13.75 -> 14 */
+	hz = 100;
+	/* exact tick numbers: now N=700, 55 ms = 6 ticks, deadline N+6+1 = 707. Still waiting after N+6, expired at N+7. */
+	cond_val = 0; ticks_now = 700; on_block = blk_ms55;
+	CHECK("until_ms_timeout_rc_0", ax_waitq_wait_cond_ms(&q, cond_fn, &cond_val, 55) == 0);
+	CHECK("until_ms_still_waiting_at_N_plus_6", ms55_waiting_at_6 == 1);
+	CHECK("until_ms_expired_at_N_plus_7", ticks_now == 707 && ms55_waiting_at_7 == 0);
+	/* 1 ms must block (>= 1 tick), not return at once */
+	cond_val = 0; ticks_now = 800; block_calls = 0; on_block = blk_tick_timeout;
+	CHECK("until_1ms_blocks_not_polls", ax_waitq_wait_cond_ms(&q, cond_fn, &cond_val, 1) == 0 && block_calls == 1);
 	ticks_now = 12345; CHECK("now_ms", ax_now_ms() == 123450);
 	hz = 1000; CHECK("now_ms_hz1000", ax_now_ms() == 12345); hz = 100;
 }

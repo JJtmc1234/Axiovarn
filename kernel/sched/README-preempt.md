@@ -63,3 +63,17 @@ interruptible and `-AX_ERESTARTSYS` is mapped to `-AX_EINTR` inside the file. Th
 only when `kernel/fs/include/axfs/wait.h` exists; until L07's header is in the tree it is excluded from the kernel image.
 The lost-wakeup window inside the binder is closed by the same IRQ-off argument as above (ARGUED); the host test shows that the
 old check-then-sleep pattern loses a wakeup in the same schedule and that the binder does not.
+
+## Known limits of the wait queues and of the host script (documented, harmless, no code change planned)
+
+- **FIFO is per wait, not per slot.** A waiter that wakes and finds its cond false again (a spurious wake, for example because
+  another channel shares its hash slot) re-enqueues at the TAIL, so it loses its place in line. Order among waiters of one
+  channel is therefore not guaranteed under contention.
+- **`ax_wake` / `wake_all` is a thundering herd on a hot channel.** Every sleeper of the slot is made READY and re-tests its own
+  cond; the losers sleep again. Fine for the current users (pipes, tty, locks); a very hot channel would want a dedicated queue
+  or `wake_one` with exclusive waiters.
+- **`tests/host/sched/run-preempt.sh` stops at the first failing suite** (stubbed scheduler, then real scheduler, then binder): a
+  failure in `preempt` hides `waitq_real` and `wait_bind`. When debugging, run the later binaries on their own.
+- **ms -> ticks is rounded UP** (`ceil(ms*hz/1000)`), deadline = now + ticks + 1. 55 ms at 100 Hz is 6 ticks and expires at N+7;
+  1 ms is 1 tick, never a non-blocking poll. Tested with non-multiples of the tick (a multiple like 50 ms cannot tell round-up
+  from round-down).

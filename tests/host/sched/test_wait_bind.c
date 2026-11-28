@@ -107,6 +107,16 @@ int main(void)
 	CHECK("timeout_still_blocked", !R[0].done);
 	ticks_now = 1006; CHECK("timeout_expires_one_waiter", ax_waitq_expire(ticks_now) == 1); drain(); settle();
 	CHECK("timeout_rc_0", R[0].done && R[0].rc == 0);
+	/* NON-multiple of the tick: 55 ms at 100 Hz is 5.5 ticks, rounded UP to 6; deadline = N + 6 + 1. Round-down (5 ticks)
+	 * would expire at N+6: the 50 ms case above cannot tell the two apart. Exact tick numbers, N = 3000. */
+	static struct dev d2c; reset(); R[0].d = &d2c; R[0].ms = 55; ticks_now = 3000;
+	struct ax_thread *t2c = ax_thread_create("r2c", reader, &R[0]); settle();
+	CHECK("ms55_reader_blocked", t2c->state == AX_THREAD_BLOCKED && !R[0].done);
+	ticks_now = 3006; CHECK("ms55_not_expired_at_N_plus_6", ax_waitq_expire(ticks_now) == 0); settle();
+	CHECK("ms55_still_blocked_at_N_plus_6", t2c->state == AX_THREAD_BLOCKED && !R[0].done);
+	ticks_now = 3007; CHECK("ms55_expires_at_N_plus_7", ax_waitq_expire(ticks_now) == 1); drain(); settle();
+	CHECK("ms55_rc_0", R[0].done && R[0].rc == 0);
+	CHECK("ms_to_ticks_55_is_6", ax_ms_to_ticks(55) == 6);
 	/* data before the timeout: returns 1, no stale timed node left */
 	static struct dev d2b; reset(); R[0].d = &d2b; R[0].ms = 50; ticks_now = 2000;
 	ax_thread_create("r2b", reader, &R[0]); settle();
