@@ -36,6 +36,10 @@ expect limine-empty-file 1 'BOOTX64.EFI' -- env LIMINE_DIR="$t/lim" "$ct" -q
 rm "$t/lim/BOOTX64.EFI"; mkdir "$t/lim/BOOTX64.EFI"
 expect limine-file-is-dir 1 'BOOTX64.EFI' -- env LIMINE_DIR="$t/lim" "$ct" -q
 
+echo "release tools (make release): python3 and sha256sum are required"
+expect python3-missing 1 'python3.*make release' -- env PYTHON3="$t/no-such-python" "$ct" -q
+expect sha256sum-missing 1 'sha256sum.*make release' -- env SHA256SUM="$t/no-such-sha" "$ct" -q
+
 echo "finding 2: CC and LD with arguments"
 expect cc-with-args 0 '' -- env CC="clang --target=x86_64-elf -O2" "$ct" -q
 expect cc-wrapper-and-args 0 '' -- env CC="env clang --target=x86_64-elf" "$ct" -q

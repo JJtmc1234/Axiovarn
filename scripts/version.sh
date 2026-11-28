@@ -9,6 +9,8 @@
 #   -m CONFIG_MK generated config (env AX_CONFIG_MK, default $BUILD/config.mk)
 #   --print      print KEY=VALUE lines instead of writing a header
 #   --string     print only the version string, e.g. 0.0.1-dev.42+g1a2b3c4-dirty
+#   --epoch      print only the build timestamp (SOURCE_DATE_EPOCH if set, else HEAD commit
+#                time): `export SOURCE_DATE_EPOCH=$(scripts/version.sh --epoch)` before mkiso.sh
 #
 # Environment:
 #   AX_VERSION_BASE  base version, default 0.0.1
@@ -41,6 +43,7 @@ while [ $# -gt 0 ]; do
 	-c) [ $# -ge 2 ] || { echo "version.sh: -c needs an argument" >&2; exit 2; }; cfg=$2; shift ;;
 	--print) mode=print ;;
 	--string) mode=string ;;
+	--epoch) mode=epoch ;;
 	-m) [ $# -ge 2 ] || { echo "version.sh: -m needs an argument" >&2; exit 2; }; mk=$2; shift ;;
 	-h|--help) sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "version.sh: unknown argument: $1" >&2; exit 2 ;;
@@ -97,6 +100,7 @@ full=$dev
 
 case $mode in
 string) echo "$full"; exit 0 ;;
+epoch) echo "$epoch"; exit 0 ;;
 print)
 	cat <<EOF
 AX_VERSION_BASE=$base

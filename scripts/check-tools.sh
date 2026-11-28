@@ -8,7 +8,7 @@
 #
 # Environment overrides (all optional):
 #   CC LD MAKE      compiler, linker, make program names (defaults clang ld.lld make)
-#   XORRISO QEMU PYTHON3 LIMINE   program names
+#   XORRISO QEMU PYTHON3 LIMINE SHA256SUM   program names
 #   OVMF_CODE       path to the OVMF CODE firmware file
 #   LIMINE_DIR      directory holding limine-bios.sys, limine-bios-cd.bin,
 #                   limine-uefi-cd.bin and BOOTX64.EFI
@@ -39,6 +39,7 @@ done
 : "${QEMU:=qemu-system-x86_64}"
 : "${PYTHON3:=python3}"
 : "${LIMINE:=limine}"
+: "${SHA256SUM:=sha256sum}"
 
 missing=0
 missing_list=""
@@ -141,8 +142,9 @@ if [ -n "$mword" ] && mpath=$(command -v "$mword" 2>/dev/null) && [ -x "$mpath" 
 fi
 check_tool "xorriso"              "$XORRISO" 1 "install xorriso, needed to build the ISO"
 check_tool "qemu-system-x86_64"   "$QEMU"    1 "install qemu, needed to run and test"
-check_tool "python3"              "$PYTHON3" 1 "install python, needed by axconfig"
+check_tool "python3"              "$PYTHON3" 1 "install python, needed by axconfig and make release"
 check_tool "limine"               "$LIMINE"  1 "install limine, needed to make the ISO bootable"
+check_tool "sha256sum"             "$SHA256SUM" 1 "install coreutils, needed by make release"
 check_tool "git"                  git        0 "only needed for version stamps"
 check_tool "qemu-img"             qemu-img   0 "only needed to create VM disks"
 
