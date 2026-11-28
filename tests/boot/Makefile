@@ -41,9 +41,10 @@ lint-repo:
 	@-$(PYTHON) lint_dumpable.py ../../tests ../../scripts ../../tools
 	@echo "lint-repo: report only, exit 0"
 
+# run_unit.py keeps all test temp files in a private dir under ~/.cache/axiovarn (never RAM-backed /tmp).
 unit:
 	@if [ -z "$(strip $(wildcard test_*.py tests/test_*.py))" ]; then echo "unit: no test_*.py found"; \
-	else $(PYTHON) -m unittest discover -v -s . -p 'test_*.py' && { [ ! -d tests ] || $(PYTHON) -m unittest discover -v -s tests -t . -p 'test_*.py'; }; fi
+	else $(PYTHON) run_unit.py; fi
 
 selftest:
 	@[ -x "$(SELFTEST)" ] || { echo "selftest: $(SELFTEST) missing or not executable (W07 owns it)" >&2; exit 2; }
