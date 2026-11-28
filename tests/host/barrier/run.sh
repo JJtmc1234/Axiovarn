@@ -1,12 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Barrier header compile check: strict warnings, hosted and freestanding, then run.
-# Scratch: ~/.cache/axiovarn/L11-W09/. Host-tested only.
+# Scratch: ~/.cache/axiovarn/t023/. Host-tested only.
 cd "$(dirname "$0")/../../.." || exit 2
 ulimit -c 0
 export ASAN_OPTIONS=abort_on_error=0:handle_abort=0:exitcode=1 UBSAN_OPTIONS=abort_on_error=0:handle_abort=0:exitcode=1 MSAN_OPTIONS=exitcode=1
 CC=${CC:-clang}
-C=${AX_CACHE:-$HOME/.cache/axiovarn/L11-W09}; mkdir -p "$C" || exit 2
+C=${AX_CACHE:-$HOME/.cache/axiovarn/t023}; mkdir -p "$C" || exit 2
 T=$(mktemp -d "$C/barrier.XXXXXX") || exit 2; trap 'rm -rf "$T"' EXIT
 F="-std=gnu11 -Wall -Wextra -Werror -Ikernel/include"
 $CC $F -fsyntax-only -ffreestanding -mno-red-zone -mno-sse tests/host/barrier/test_barrier.c || exit 1

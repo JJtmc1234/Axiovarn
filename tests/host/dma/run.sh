@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Host checks for kernel/include/ax/barrier.h. Scratch under ~/.cache/axiovarn/L11-W04/.
+# Host checks for kernel/include/ax/barrier.h. Scratch under ~/.cache/axiovarn/t023/.
 cd "$(dirname "$0")/../../.." || exit 2
-C=${AX_CACHE:-$HOME/.cache/axiovarn/L11-W04}
+C=${AX_CACHE:-$HOME/.cache/axiovarn/t023}
 mkdir -p "$C" || exit 2
 T=$(mktemp -d "$C/barrier.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT

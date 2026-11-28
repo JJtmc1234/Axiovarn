@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Self-test of the DMA host test infrastructure (fake PMM + stub headers).
-# Usage: sh tests/host/dma/run-host.sh  (from repo root). Scratch under ~/.cache/axiovarn/L11-W07 (override BUILD).
+# Usage: sh tests/host/dma/run-host.sh  (from repo root). Scratch: private mktemp dir under ~/.cache/axiovarn/t023 (override AX_CACHE), removed on exit.
 # Other DMA tests reuse this directory: compile fake_phys.c with -Ikernel/include.
 set -e
-out=${BUILD:-$HOME/.cache/axiovarn/L11-W07}/dma-host; mkdir -p "$out"
+base=${AX_CACHE:-$HOME/.cache/axiovarn/t023}; mkdir -p "$base"; out=$(mktemp -d -p "$base" host.XXXXXX); trap 'rm -rf "$out"' EXIT
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -g -DAX_HOST_TEST -Ikernel/include -Itests/host/dma \
    tests/host/dma/fake_phys.c tests/host/dma/test_fake_phys.c -o "$out/test_fake_phys" -fno-pie -no-pie
 echo "AXV-TEST BEGIN dma-fake"
