@@ -296,7 +296,7 @@ u32 xhci_event_route(struct ax_xhci *x, const struct xhci_trb *ev)
 	}
 	case XHCI_EV_TRANSFER: {
 		u32 slot = XHCI_TRB_SLOT(ev->control);
-		if (slot == 0 || slot > x->max_slots) {
+		if (slot == 0 || slot > x->max_slots_en) {
 			if (++r->n_bad_slot <= LOG_LIMIT)
 				printk("xhci: transfer event with slot id %u out of range, dropped\n", slot);
 			break;
@@ -445,9 +445,9 @@ int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *comp
 	}
 	if (type == XHCI_CMD_ENABLE_SLOT) {
 		u32 slot = XHCI_TRB_SLOT(ev.control);
-		if (slot == 0 || slot > x->max_slots) {
+		if (slot == 0 || slot > x->max_slots_en) {
 			r->n_cmd_fail++;
-			printk("xhci: Enable Slot returned slot id %u, valid range is 1..%u\n", slot, x->max_slots);
+			printk("xhci: Enable Slot returned slot id %u, valid range is 1..%u\n", slot, x->max_slots_en);
 			return XHCI_E_PROTO;
 		}
 	}
@@ -501,7 +501,7 @@ static void fill_xfer(struct xhci_xfer_result *res, const struct xhci_trb *ev)
 int xhci_xfer_wait(struct ax_xhci *x, u8 slot, u8 dci, struct xhci_xfer_result *res, u32 timeout_ms)
 {
 	struct xhci_rings *r = x ? XHCI_RINGS(x) : NULL;
-	if (!r || slot == 0 || slot > x->max_slots || dci == 0 || dci > 31)
+	if (!r || slot == 0 || slot > x->max_slots_en || dci == 0 || dci > 31)
 		return XHCI_E_BADARG;
 	struct xfer_key k = { slot, dci };
 	for (u32 i = 0; i < r->xfer_count; i++) {      /* an earlier wait may have stashed it */

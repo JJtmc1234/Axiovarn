@@ -51,11 +51,11 @@ ring-full-not-checked@if (r->used >= r->n - 1)@if (0)
 boundary-rule-removed@|| ((p & 0xFFFFu) + size) > 0x10000u@
 misaligned-pointer-accepted@if (!r->cmd || (p & 15u))@if (!r->cmd)
 link-trb-accepted-as-completion@(u64)(r->cmd->n - 1) * XHCI_TRB_SIZE@(u64)(r->cmd->n) * XHCI_TRB_SIZE
-enable-slot-range-unchecked@if (slot == 0 || slot > x->max_slots) {\n\t\t\tr->n_cmd_fail++;@if (0) {\n\t\t\tr->n_cmd_fail++;
+enable-slot-range-unchecked@if (slot == 0 || slot > x->max_slots_en) {\n\t\t\tr->n_cmd_fail++;@if (0) {\n\t\t\tr->n_cmd_fail++;
 late-completion-not-cleared-in-route@r->cmd_pending_phys = 0;               /* late completion of a timed-out command */@
 pending-not-cleared-on-success@r->cmd_pending_phys = 0;\n\tif (completion)@if (completion)
 busy-check-removed@if (r->cmd_pending_phys) {                     /* an earlier@if (0) {                     /* an earlier
-bad-slot-transfer-stashed@if (slot == 0 || slot > x->max_slots) {\n\t\t\tif (++r->n_bad_slot@if (0) {\n\t\t\tif (++r->n_bad_slot
+bad-slot-transfer-stashed@if (slot == 0 || slot > x->max_slots_en) {\n\t\t\tif (++r->n_bad_slot@if (0) {\n\t\t\tif (++r->n_bad_slot
 stash-overflow-unchecked@if (r->xfer_count >= XHCI_STASH_XFER) {@if (0) {
 doorbell-not-rung@xhci_ring_doorbell(x, 0, 0);@
 inject-crash-NULL-store@r->n_events++;@*(volatile int *)0 = 0;   /* deliberate, only to prove exit 99 and no core */

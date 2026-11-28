@@ -216,6 +216,14 @@ static void test_bad_completion(void)
 	CHECK_EQ(xhci_cmd(&t.x, &en, &comp), XHCI_E_PROTO);
 	t.f->slot_override = 8;
 	CHECK_EQ(xhci_cmd(&t.x, &en, &comp), 0);
+	t.x.max_slots_en = 4;                                          /* CONFIG enabled only 4 of the 8 hardware slots */
+	t.f->slot_override = 5;
+	CHECK_EQ(xhci_cmd(&t.x, &en, &comp), XHCI_E_PROTO);            /* valid for the hardware, not for what we enabled */
+	t.f->slot_override = 4;
+	CHECK_EQ(xhci_cmd(&t.x, &en, &comp), 0);
+	struct xhci_xfer_result xr0;
+	CHECK_EQ(xhci_xfer_wait(&t.x, 5, 1, &xr0, 1), XHCI_E_BADARG);
+	t.x.max_slots_en = 8;
 
 	struct xhci_cmd_result res;
 	t.f->slot_override = -1;
@@ -224,6 +232,7 @@ static void test_bad_completion(void)
 	CHECK_EQ(res.cc, 7);
 	CHECK_EQ(xhci_cmd_submit(&t.x, 0, 0, XHCI_TRB_MK(XHCI_CMD_ENABLE_SLOT, 0), &res, 100), 0);
 	CHECK_EQ(res.cc, 1); CHECK(res.slot_id >= 1);
+	CHECK_EQ(t.f->n_bad_width, 0);                                 /* only 32-bit register accesses, as agreed */
 	CHECK_EQ(t.r->cmd_timeout_us, 5000000);                        /* per-call timeout does not stick */
 	teardown(&t);
 }

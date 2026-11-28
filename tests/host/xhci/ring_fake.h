@@ -6,6 +6,7 @@
 #define AX_TESTS_RING_FAKE_H
 #include <stdint.h>
 #include <stddef.h>
+#include <ax/xhci_hw.h>
 #include "xhci_core.h"
 #include "xhci_ring.h"
 
@@ -13,6 +14,7 @@
 struct rf_wr { uint32_t off; uint64_t val; };
 
 struct rf {
+	struct ax_xhci_hw hw;
 	/* registers as the driver programmed them */
 	uint64_t crcr, erstba, erdp; uint32_t erstsz;
 	int crr;                          /* value returned in CRCR bit 3 */
@@ -41,9 +43,5 @@ void rf_attach(struct rf *f, struct ax_xhci *x);
 int rf_post(struct rf *f, struct xhci_trb t);                       /* post a valid event now; 0 or -1 if full */
 void rf_release(struct rf *f);                                      /* post held completions */
 
-/* Memory mock knobs (global, shared by all instances) */
-struct rfmem { unsigned allocs, frees; uint32_t last_flags; int fail_after; int force_cross; unsigned live; };
-extern struct rfmem rfmem;
-void rfmem_reset(void);
-unsigned rf_printk_lines_get(void);
+#include "ring_mem.h"
 #endif

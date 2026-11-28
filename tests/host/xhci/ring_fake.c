@@ -1,59 +1,10 @@
 /* SPDX-License-Identifier: MIT */
-/* MOCK: minimal xHCI controller model + DMA/heap/printk mocks for the ring-layer tests. NOT hardware. */
+/* MOCK: minimal xHCI controller model for the ring-layer tests. NOT hardware. Owner: L01-W06. */
 #include "ring_fake.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdarg.h>
-#include <ax/dma.h>
 #include "nodump.h"      /* no core dumps, fatal signals exit 99 (Archie rule) */
-
-struct rfmem rfmem;
-static int quiet = 1;
-unsigned rf_printk_lines;
-unsigned rf_printk_lines_get(void) { return rf_printk_lines; }
-void rfmem_reset(void) { memset(&rfmem, 0, sizeof rfmem); rfmem.fail_after = -1; }
-
-/* ---- memory mocks: phys == virtual address ---------------------------------------------------- */
-struct blk { void *user, *orig; size_t size; struct blk *next; };
-static struct blk *blks;
-
-void *ax_dma_alloc_flags(size_t size, size_t align, uint32_t flags, uint64_t *phys_out)
-{
-	if (rfmem.fail_after == 0) return NULL;
-	if (rfmem.fail_after > 0) rfmem.fail_after--;
-	(void)align;
-	void *orig = NULL;
-	if (posix_memalign(&orig, 0x10000, 0x20000)) return NULL;
-	memset(orig, 0, 0x20000);
-	void *user = rfmem.force_cross ? (char *)orig + 0xFFC0 : orig;    /* 64-aligned but crosses the 64 KiB line */
-	struct blk *b = malloc(sizeof *b);
-	b->user = user; b->orig = orig; b->size = size; b->next = blks; blks = b;
-	rfmem.allocs++; rfmem.live++; rfmem.last_flags = flags;
-	*phys_out = (uint64_t)(uintptr_t)user;
-	return user;
-}
-void *ax_dma_alloc(size_t size, size_t align, uint64_t *phys_out) { return ax_dma_alloc_flags(size, align, 0, phys_out); }
-void ax_dma_free(void *virt, size_t size)
-{
-	if (!virt) return;
-	for (struct blk **p = &blks; *p; p = &(*p)->next)
-		if ((*p)->user == virt) {
-			if ((*p)->size != size) { fprintf(stderr, "MOCK: ax_dma_free size mismatch\n"); abort(); }
-			struct blk *b = *p; *p = b->next; free(b->orig); free(b);
-			rfmem.frees++; rfmem.live--;
-			return;
-		}
-	fprintf(stderr, "MOCK: ax_dma_free of unknown pointer\n"); abort();
-}
-void *ax_kzalloc(size_t n) { return calloc(1, n); }
-void ax_kfree(void *p) { free(p); }
-
-void printk(const char *fmt, ...)
-{
-	rf_printk_lines++;
-	if (!quiet) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
-}
 
 /* ---- the controller ----------------------------------------------------------------------------- */
 struct rf *rf_new(void)
@@ -63,13 +14,6 @@ struct rf *rf_new(void)
 	return f;
 }
 void rf_free(struct rf *f) { free(f); }
-
-void rf_attach(struct rf *f, struct ax_xhci *x)
-{
-	memset(x, 0, sizeof *x);
-	x->op_off = 0x20; x->rt_off = 0x2000; x->db_off = 0x1000; x->max_slots = 8; x->ac64 = true;
-	x->fake = f;
-}
 
 static void ev_load(struct rf *f)             /* learn the event ring from ERSTBA when it is first needed */
 {
@@ -143,35 +87,41 @@ static void wlog(struct rf *f, uint32_t off, uint64_t v)
 	if (f->nlog < RF_MAX_LOG) { f->log[f->nlog].off = off; f->log[f->nlog].val = v; f->nlog++; }
 }
 
-#define FX(x) ((struct rf *)(x)->fake)
+/* ---- register interface: struct ax_xhci_hw (ax/xhci_hw.h), the same hook W08's fake uses ---------------- */
+#define OPOFF 0x20u
+#define RTOFF 0x2000u
+#define DBOFF 0x1000u
 
-u32 xhci_rd32(struct ax_xhci *x, u32 off)
+static uint64_t hw_read(void *ctx, uint32_t off, uint8_t width)
 {
-	struct rf *f = FX(x);
-	if (off == x->op_off + 0x18) return (u32)(f->crcr & ~0x7ULL) | (f->crr ? 8u : 0u);
-	if (off == x->op_off + 0x1C) return (u32)(f->crcr >> 32);
+	struct rf *f = ctx;
+	if (width != 4) f->n_bad_width++;
+	if (off == OPOFF + 0x18) return (uint32_t)(f->crcr & ~0x7ULL) | (f->crr ? 8u : 0u);
+	if (off == OPOFF + 0x1C) return (uint32_t)(f->crcr >> 32);
 	return 0;
 }
 
-void xhci_wr32(struct ax_xhci *x, u32 off, u32 v)
+static void hw_write(void *ctx, uint32_t off, uint8_t width, uint64_t val)
 {
-	struct rf *f = FX(x);
+	struct rf *f = ctx;
+	uint32_t v = (uint32_t)val;
+	if (width != 4) f->n_bad_width++;
 	wlog(f, off, v);
-	if (off == x->rt_off + 0x28) { f->erstsz = v; return; }
-	if (off == x->op_off + 0x18) { f->crcr = (f->crcr & ~0xFFFFFFFFULL) | v; return; }
-	if (off == x->op_off + 0x1C) {
+	if (off == RTOFF + 0x28) { f->erstsz = v; return; }
+	if (off == OPOFF + 0x18) { f->crcr = (f->crcr & ~0xFFFFFFFFULL) | v; return; }
+	if (off == OPOFF + 0x1C) {
 		f->crcr = (f->crcr & 0xFFFFFFFFULL) | ((uint64_t)v << 32);
 		f->cdeq = f->crcr & ~0x3FULL; f->ccs = (int)(f->crcr & 1); f->cmd_armed = 1; return;
 	}
-	if (off == x->rt_off + 0x30) { f->erstba = (f->erstba & ~0xFFFFFFFFULL) | v; return; }
-	if (off == x->rt_off + 0x34) { f->erstba = (f->erstba & 0xFFFFFFFFULL) | ((uint64_t)v << 32); return; }
-	if (off == x->rt_off + 0x38) {
+	if (off == RTOFF + 0x30) { f->erstba = (f->erstba & ~0xFFFFFFFFULL) | v; return; }
+	if (off == RTOFF + 0x34) { f->erstba = (f->erstba & 0xFFFFFFFFULL) | ((uint64_t)v << 32); return; }
+	if (off == RTOFF + 0x38) {
 		f->erdp = (f->erdp & ~0xFFFFFFFFULL) | v;
 		f->n_erdp_writes++;
 		if (f->ev && !(v & 8)) f->n_erdp_no_ehb++;
 		return;
 	}
-	if (off == x->rt_off + 0x3C) {
+	if (off == RTOFF + 0x3C) {
 		f->erdp = (f->erdp & 0xFFFFFFFFULL) | ((uint64_t)v << 32);
 		if (f->ev) {
 			uint64_t p = f->erdp & ~0xFULL, b = (uint64_t)(uintptr_t)f->ev;
@@ -179,25 +129,27 @@ void xhci_wr32(struct ax_xhci *x, u32 off, u32 v)
 		}
 		return;
 	}
-	if (off >= x->db_off && off < x->db_off + 4 * 256) {
-		if (off == x->db_off) { f->n_db0++; run_cmd_ring(f); } else f->n_db_other++;
+	if (off >= DBOFF && off < DBOFF + 4 * 256) {
+		if (off == DBOFF) { f->n_db0++; run_cmd_ring(f); } else f->n_db_other++;
 		return;
 	}
 }
 
-void xhci_wr64(struct ax_xhci *x, u32 off, u64 v)
+static void hw_delay(void *ctx, uint32_t us)
 {
-	xhci_wr32(x, off, (u32)v);
-	xhci_wr32(x, off + 4, (u32)(v >> 32));
-}
-
-void xhci_delay_us(struct ax_xhci *x, u32 us)
-{
-	struct rf *f = FX(x);
+	struct rf *f = ctx;
 	f->delay_calls++; f->now_us += us;
 }
 
-void xhci_ring_doorbell(struct ax_xhci *x, u8 slot, u8 target)
+static uint64_t hw_now(void *ctx) { return ((struct rf *)ctx)->now_us; }
+
+void rf_attach(struct rf *f, struct ax_xhci *x)
 {
-	xhci_wr32(x, x->db_off + 4u * slot, target);
+	memset(x, 0, sizeof *x);
+	f->hw.read = hw_read; f->hw.write = hw_write; f->hw.delay_us = hw_delay; f->hw.now_us = hw_now; f->hw.ctx = f;
+	x->hw = &f->hw;
+	x->op_off = OPOFF; x->rt_off = RTOFF; x->db_off = DBOFF;
+	x->max_slots = 8; x->max_slots_en = 8; x->ac64 = true;
+	x->mmio_len = 0x10000;
 }
+
