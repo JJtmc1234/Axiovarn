@@ -63,12 +63,16 @@ hits=$(for f in $files; do
 		for (i = 1; i <= NR; i++) {
 			s = line[i]
 			if (s ~ /^[ \t]*#/) continue
+			prevname = ""; prevrhs = ""
 			nseg = split(s, seg, /;|&&|\|\|/)       # several assignments may share a line
 			for (q = 1; q <= nseg; q++) {
-				t0 = seg[q]
+				t0 = seg[q]; sub(/^[ \t]*((then|else|do|elif)[ \t]+|[{(][ \t]*)+/, "", t0)
 				if (match(t0, /^[ \t]*(export[ \t]+|local[ \t]+|readonly[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*(:=|\?=|\+=|=)/)) {
 					a = substr(t0, RSTART, RLENGTH); rhs = substr(t0, RSTART + RLENGTH)
 					name = a; sub(/^[ \t]*(export[ \t]+|local[ \t]+|readonly[ \t]+)?/, "", name); sub(/[ \t]*(:=|\?=|\+=|=)$/, "", name)
+					# idiom  B=$(mktemp ...); OWN=$B  on one line: OWN is the mktemp dir too (path-sensitive, the other branch never sets OWN to it)
+					if (prevname != "" && prevrhs ~ /mktemp/ && rhs ~ ("^[ \t]*\"?\\$\\{?" prevname "\\}?\"?[ \t]*$")) rhs = rhs " mktemp"
+					prevname = name; prevrhs = rhs
 					ass[name] = ass[name] "\n" rhs; nass[name]++
 				}
 			}
@@ -87,11 +91,12 @@ hits=$(for f in $files; do
 				for (k = 1; k <= nn; k++) {
 					if (rs[k] == "" && k == 1) continue
 					cnt++; r = trim(rs[k]); good = 0
-					if (r ~ /mktemp/) good = 1
+					if (r == "" || r ~ /^(""|\x27\x27)[ \t]*$/) { good = 1; isempty[name] = 1 }   # empty: rm -rf "$V" is then a no-op (guarded) but "$V/x" would be /x
+					else if (r ~ /mktemp/) good = 1
 					else if (r ~ /\$\$/ && r !~ /^["\x27]?\$\{?[A-Za-z_]+:[-=]/) good = 1
 					else if (match(r, /^["\x27]?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\/?/)) {
 						rv = substr(r, RSTART, RLENGTH); gsub(/[\$\{\}"\x27\/]/, "", rv)
-						if (prov[rv] && r !~ /:-|:=/) good = 1
+						if (prov[rv] && r !~ /:-|:=/) { good = 1; if (isempty[rv]) isempty[name] = 1 }
 					}
 					if (!good) ok = 0
 				}
@@ -134,6 +139,7 @@ hits=$(for f in $files; do
 					if (first ~ /^[0-9@*#]$/) ok = 0
 					else if (prov[first] && !loopv[first]) ok = 1
 					else if (uniq[last] && tok !~ /\/$/) ok = 1
+					if (ok && isempty[first] && tok !~ /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/) ok = 0   # may be empty: only the bare variable is safe, not a subpath
 					if (!ok) bad = bad (bad == "" ? "" : ",") first
 				}
 				if (bad != "") print F "\t" i "\t" cls "\t" bad "\t" nz(s)
@@ -169,7 +175,7 @@ done
 cat "$W/out"
 while IFS= read -r e; do
 	key=$(echo "$e" | cut -d: -f1-3)
-	rg -q -F -x -e "$key" "$W/matched" || echo "WARN $key FIXED: allowlist entry matches no hit; remove it (lint.sh --regen)"
+	[ "$mode" = files ] || rg -q -F -x -e "$key" "$W/matched" || echo "WARN $key FIXED: allowlist entry matches no hit; remove it (lint.sh --regen)"
 done < "$W/allow"
 if [ "$regen" = 1 ]; then
 	# rewrite the allowlist from the current tree: keep status/owner/reason of matching keys, new hits become status NEW, fixed ones drop out

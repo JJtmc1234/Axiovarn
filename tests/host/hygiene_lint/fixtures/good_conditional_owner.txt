@@ -1,0 +1,3 @@
+#!/bin/sh
+if [ -n "$BUILD_DIR" ]; then B=$BUILD_DIR; OWN=""; else B=$(mktemp -d "$ROOT/x.XXXXXX"); OWN=$B; fi
+cleanup() { if [ -n "$OWN" ]; then rm -rf "$OWN"; fi; }
