@@ -41,7 +41,9 @@ for src in "${srcs[@]}"; do
   if [ -z "$sum" ]; then echo "FAIL $g: no SUMMARY line (exit $r; >128 = killed by a signal)"; rc=1; continue; fi
   tp=$((tp+p)); tf=$((tf+f)); ts_=$((ts_+s))
   stray=$(grep -ac "^not ok" "$log")   # e.g. a stray forked child reports not ok without touching the parent SUMMARY
-  if [ "$r" != 0 ] || [ "$f" != 0 ] || { [ "$stray" != 0 ] && [ "$f" = 0 ]; }; then echo "FAIL $g: $sum exit=$r"; rc=1; grep -a '^not ok' "$log" | head -20
+  allskip=0; [ "$p" = 0 ] && [ "${AXT_ALLOW_ALL_SKIP:-0}" != 1 ] && allskip=1   # nothing passed: all skipped or empty
+  if [ "$allskip" = 1 ]; then echo "FAIL $g: pass=0 ($sum); every test skipped or no tests (AXT_ALLOW_ALL_SKIP=1 to allow)"; rc=1
+  elif [ "$r" != 0 ] || [ "$f" != 0 ] || { [ "$stray" != 0 ] && [ "$f" = 0 ]; }; then echo "FAIL $g: $sum exit=$r"; rc=1; grep -a '^not ok' "$log" | head -20
   else echo "ok   $g: $sum"; fi
   [ -n "$left" ] && echo "WARN $g: scratch not removed ($left)"
 done

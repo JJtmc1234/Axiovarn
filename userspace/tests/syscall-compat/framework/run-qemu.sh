@@ -37,6 +37,7 @@ rc=0
 echo "qemu rc=$rc (33 = guest passed via isa-debug-exit 0x10, 35 = guest failed, 124 = timeout)"
 sums=$(grep -a '^SUMMARY ' "$LOG" 2>/dev/null)
 [ -n "$sums" ] || { echo "FAIL: no SUMMARY line in serial log (guest died, hung or has no userspace; qemu rc=$rc)"; exit 1; }
+if [ "${AXT_ALLOW_ALL_SKIP:-0}" != 1 ] && echo "$sums" | grep -aq 'pass=0 '; then echo "FAIL: a group has pass=0 (all tests skipped or none; AXT_ALLOW_ALL_SKIP=1 to allow)"; exit 1; fi
 if grep -aq '^not ok' "$LOG" || echo "$sums" | grep -aqv 'fail=0 '; then echo "FAIL: failing tests (qemu rc=$rc)"; grep -a '^not ok' "$LOG" | head -20; exit 1; fi
 [ "$rc" = 33 ] || { echo "FAIL: SUMMARY ok but qemu rc=$rc (expected 33 = guest pass)"; exit 1; }
 echo "PASS [QEMU]: $(echo "$sums" | wc -l) group(s) fail=0"

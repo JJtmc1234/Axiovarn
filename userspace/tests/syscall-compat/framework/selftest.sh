@@ -22,6 +22,11 @@ chk "pass: scratch removed" '[ -z "$(ls -A $W/s-pass)" ]'
 mkdir -p "$W/groups/good" "$W/groups/framework"; cp "$FW_DIR/selftest/pass.c" "$W/groups/good/g.c"; cp "$FW_DIR/selftest/neg.c" "$W/groups/framework/n.c"
 AXT_CACHE=$W AXT_GROUPS_DIR=$W/groups bash "$FW_DIR/run-host.sh" >"$W/disc.out" 2>&1; echo $? >"$W/disc.rc"
 chk "discovery: finds good/g.c, skips framework/, rc 0" '[ "$(cat $W/disc.rc)" = 0 ] && grep -q "^ok   good-g:" $W/disc.out && ! grep -q "framework-n" $W/disc.out'
+# all-skipped group fails unless AXT_ALLOW_ALL_SKIP=1
+AXT_CACHE=$W bash "$FW_DIR/run-host.sh" "$FW_DIR/selftest/allskip.c" >"$W/as.out" 2>&1; echo $? >"$W/as.rc"
+AXT_CACHE=$W AXT_ALLOW_ALL_SKIP=1 bash "$FW_DIR/run-host.sh" "$FW_DIR/selftest/allskip.c" >"$W/as2.out" 2>&1; echo $? >"$W/as2.rc"
+chk "all-skip: fails by default" '[ "$(cat $W/as.rc)" != 0 ] && grep -q "pass=0" $W/as.out'
+chk "all-skip: passes with AXT_ALLOW_ALL_SKIP=1" '[ "$(cat $W/as2.rc)" = 0 ]'
 # -Werror include-both proof: axt.h + <ax/abi_types.h> + axt_linux.h, no redefinition.
 $AXT_CC $AXT_CFLAGS -Werror "$FW_DIR/selftest/includeboth.c" -o "$W/incboth" 2>"$W/incboth.err"; ibrc=$?
 chk "include-both: compiles under -Werror" '[ $ibrc = 0 ]'
