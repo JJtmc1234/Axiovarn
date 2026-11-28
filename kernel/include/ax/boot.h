@@ -11,7 +11,7 @@ struct ax_boot_info {
      * 0 if the bootloader gave no HHDM response. */
     uint64_t hhdm_offset;
     /* Physical address of the ACPI RSDP, 0 if absent. Always physical:
-     * base revision 3 returns it physical, revisions 2 and 4+ return it
+     * base revision 3 returns it physical, revisions 2 and 4+ (we request 4) return it
      * virtual (inside the HHDM), and boot.c subtracts hhdm_offset in that case. */
     uint64_t rsdp_phys;
 };

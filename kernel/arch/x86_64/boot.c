@@ -14,7 +14,7 @@ __attribute__((used, section(".limine_requests_start")))
 static volatile uint64_t limine_requests_start[4] = LIMINE_REQUESTS_START_MARKER;
 
 __attribute__((used, section(".limine_requests")))
-volatile uint64_t limine_base_revision[3] = LIMINE_BASE_REVISION(3);
+volatile uint64_t limine_base_revision[3] = LIMINE_BASE_REVISION(4);
 
 __attribute__((used, section(".limine_requests")))
 volatile struct limine_firmware_type_request limine_firmware_type_request = {
