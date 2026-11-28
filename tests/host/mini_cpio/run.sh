@@ -16,6 +16,6 @@ printf '\177ELF-not-really' > "$T/root/sbin/tool"
 printf 'x' > "$T/root/etc/one"
 mkdir "$T/root/dir"
 ( cd "$T/root" && find . -mindepth 1 | LC_ALL=C sort | cpio -o -H newc 2>/dev/null ) > "$T/good.cpio" || exit 1
-"$CC" -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+"$CC" -DAX_HOST_TEST -std=gnu11 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -Ikernel/include tests/host/mini_cpio/test_mini_cpio.c kernel/core/mini_cpio.c -o "$T/t" || exit 1
 "$T/t" "$T/good.cpio" "$T"

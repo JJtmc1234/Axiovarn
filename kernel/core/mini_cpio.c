@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Minimal read-only cpio newc lookup. See ax/mini_cpio.h. Freestanding: no libc, no allocation. */
+/* Built only into the first-userspace boot kernel (-DAX_USERSPACE_BOOT) or the host test (-DAX_HOST_TEST), so the
+ * default kernel image stays byte-identical to one without this file. */
+#if defined(AX_USERSPACE_BOOT) || defined(AX_HOST_TEST)
 #include <ax/mini_cpio.h>
 #include <stdint.h>
 
@@ -97,3 +100,4 @@ int ax_mini_cpio_find(const void *buf, size_t len, const char *path, const void 
 		if (off < data_off) return AX_MINI_CPIO_EINVAL;
 	}
 }
+#endif /* AX_USERSPACE_BOOT || AX_HOST_TEST */
