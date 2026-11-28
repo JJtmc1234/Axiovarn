@@ -728,6 +728,15 @@ ax_sysret_t ax_do_tgkill(const ax_syscall_frame_t *f)
     return ret_zero(OPS->tgkill(tgid, tid, sig));
 }
 
+ax_sysret_t ax_do_rt_sigsuspend(const ax_syscall_frame_t *f)
+{
+    uint64_t kmask;
+    if (!OPS || !OPS->rt_sigsuspend) return ENOSYS_R;
+    if (f->arg[1] != 8) return AX_ERR(AX_EINVAL);                                   /* first, PROBED */
+    if (ax_copy_from_user(&kmask, f->arg[0], sizeof kmask) < 0) return AX_ERR(AX_EFAULT);   /* before the backend: it never sees NULL */
+    return ret_zero(OPS->rt_sigsuspend(&kmask, 8));   /* -EINTR normally; -514 becomes -EINTR in the final guard (TEMPORARY) */
+}
+
 #define REG(nr, fn, nm, na, fl) do { \
     ax_syscall_entry_t e_ = { fn, nm, na, fl }; (void)ax_syscall_register(nr, &e_); } while (0)
 
@@ -784,6 +793,7 @@ void ax_syscall_init(const ax_syscall_ops_t *ops)
     REG(AX_SYS_kill, ax_do_kill, "kill", 2, 0);
     REG(AX_SYS_tkill, ax_do_tkill, "tkill", 2, 0);
     REG(AX_SYS_tgkill, ax_do_tgkill, "tgkill", 3, 0);
+    REG(AX_SYS_rt_sigsuspend, ax_do_rt_sigsuspend, "rt_sigsuspend", 2, 0);
     REG(AX_SYS_dup, ax_do_dup, "dup", 1, 0);
     REG(AX_SYS_dup2, ax_do_dup2, "dup2", 2, 0);
     REG(AX_SYS_openat, ax_do_openat, "openat", 4, 0);

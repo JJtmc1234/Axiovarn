@@ -258,6 +258,12 @@ typedef struct ax_syscall_ops {
      * result of 0 (EFAULT on a bad old pointer is NOT rolled back: BELIEVED same as Linux, unprobed). The backend gets sigsetsize 8. */
     int64_t (*rt_sigaction)(int64_t sig, const struct ax_proc_sigact *knew, struct ax_proc_sigact *kold, uint64_t sigsetsize);
     int64_t (*rt_sigprocmask)(int64_t how, const uint64_t *kset, uint64_t *koldset, uint64_t sigsetsize);
+    /* rt_sigsuspend (W11 ax_proc_sys_rt_sigsuspend; NULL = -ENOSYS). The dispatcher checks sigsetsize == 8 (EINVAL first, PROBED) and copies
+     * the 8-byte mask in (EFAULT, also for a NULL pointer; PROBED bad pointer): the backend never sees a NULL or unreadable mask and
+     * is called with sigsetsize 8. It blocks and returns -EINTR, or -ERESTARTNOHAND (-514) when a handler must run, which the final
+     * guard turns into -EINTR until the delivery hook (T025 + W12 ax_user_regs) exists. The mask restore needs that hook:
+     * this slot is only the entry point and cannot be tested end to end before it. */
+    int64_t (*rt_sigsuspend)(const uint64_t *kmask, uint64_t sigsetsize);
     int64_t (*shutdown)(int how, int status);
     /* pipe/pipe2: backend (L07 VFS/pipe) creates the pipe in the calling process and writes the two fds
      * to kfds[0] (read end) and kfds[1] (write end); returns 0 or -errno (EMFILE, ENFILE, ENOMEM).
@@ -424,6 +430,7 @@ ax_sysret_t ax_do_getsid(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_kill(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_tkill(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_tgkill(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_rt_sigsuspend(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup2(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_openat(const ax_syscall_frame_t *f);

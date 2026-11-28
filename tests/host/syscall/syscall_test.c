@@ -171,6 +171,9 @@ static int64_t b_sigprocmask(int64_t how, const uint64_t *ks, uint64_t *ko, uint
     if (ks) sm_mask = how == 0 ? sm_mask | *ks : how == 1 ? sm_mask & ~*ks : *ks;
     return 0;
 }
+/* ---- c6: rt_sigsuspend fake ---- */
+static int ss_calls; static uint64_t ss_mask_seen, ss_size; static int64_t ss_ret = -AX_EINTR; static int ss_null;
+static int64_t b_sigsuspend(const uint64_t *km, uint64_t sz) { ss_calls++; ss_null = km == NULL; ss_size = sz; if (km) ss_mask_seen = *km; return ss_ret; }
 
 static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
 {
@@ -837,6 +840,26 @@ int main(void)
       check("sigaction_null_slot_uses_internal_zero_fill", ({ memset(um + 3200, 0xFF, 40); SAF(10, 0, UBASE + 3200, 8) == 0 && um[3200] == 0 && um[3231] == 0 && um[3232] == 0xFF; }));
       #undef SAF
       #undef SMF
+    }
+    /* ---- c6: rt_sigsuspend ---- */
+    {
+      #define SSF(p, sz) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigsuspend; g_.arg[0] = (p); g_.arg[1] = (sz); ax_syscall_dispatch(&g_); })
+      check("sigsuspend_null_slot_enosys", SSF(UBASE + 3500, 8) == -AX_ENOSYS);
+      ax_syscall_ops_t o6s = ops; o6s.rt_sigsuspend = b_sigsuspend; ax_syscall_init(&o6s);
+      uint64_t mk = 0x4000000000000002ULL; memcpy(um + 3500, &mk, 8);
+      ss_calls = 0; ss_ret = -AX_EINTR;
+      check("sigsuspend_mask_reaches_backend_exactly_size_8", SSF(UBASE + 3500, 8) == -AX_EINTR && ss_calls == 1 && ss_mask_seen == mk && ss_size == 8 && !ss_null);
+      check("sigsuspend_size_4_and_16_einval_backend_not_called", SSF(UBASE + 3500, 4) == -AX_EINVAL && SSF(UBASE + 3500, 16) == -AX_EINVAL && SSF(UBASE + 3500, 0) == -AX_EINVAL && ss_calls == 1);
+      check("sigsuspend_size_checked_before_pointer", SSF(8, 4) == -AX_EINVAL && ss_calls == 1);
+      check("sigsuspend_bad_pointer_efault_backend_not_called", SSF(8, 8) == -AX_EFAULT && ss_calls == 1);
+      check("sigsuspend_null_pointer_efault_backend_never_sees_null", SSF(0, 8) == -AX_EFAULT && ss_calls == 1);
+      ss_ret = -514; check("sigsuspend_erestartnohand_becomes_eintr_in_guard", SSF(UBASE + 3500, 8) == -AX_EINTR);
+      ss_ret = -512; check("sigsuspend_erestartsys_becomes_eintr_in_guard", SSF(UBASE + 3500, 8) == -AX_EINTR);
+      ss_ret = -AX_EINVAL; check("sigsuspend_backend_einval_passthrough", SSF(UBASE + 3500, 8) == -AX_EINVAL);
+      ss_ret = 4; check("sigsuspend_positive_result_backend_bug_einval", SSF(UBASE + 3500, 8) == -AX_EINVAL);
+      ss_ret = -4096; check("sigsuspend_result_below_4095_einval", SSF(UBASE + 3500, 8) == -AX_EINVAL);
+      ax_syscall_init(&ops);
+      #undef SSF
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
