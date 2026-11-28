@@ -32,7 +32,7 @@ check_obj() {
   # libc by name even if some object defined it
   if llvm-nm -u "$o" | awk '$1=="U"{print $2}' | grep -E '^(memcpy|memmove|memset|memcmp|strlen|strcpy|strcmp|malloc|free|printf|puts|__stack_chk_fail)$' | grep -vxFf "$defs" >/dev/null; then :; fi
   # relocations: only GOT/TLS/dynamic are errors; PLT32/PC32/32S to kernel symbols are normal
-  if llvm-objdump -r "$o" | grep -E 'R_X86_64_(GOT|TLS|DTP|TPOFF|GLOB_DAT|JUMP_SLOT|COPY|RELATIVE|IRELATIVE)'; then echo "  FAIL GOT/TLS/dynamic reloc"; bad=1; fi
+  if llvm-objdump -r "$o" | grep -E 'R_X86_64_((REX_|CODE_)?GOT|TLS|DTP|TPOFF|GLOB_DAT|JUMP_SLOT|COPY|RELATIVE|IRELATIVE)'; then echo "  FAIL GOT/TLS/dynamic reloc"; bad=1; fi
   return $bad
 }
 
