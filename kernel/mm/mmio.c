@@ -4,6 +4,8 @@
 #include <ax/mmio.h>
 #include <ax/early_alloc.h>
 #include <ax/paging.h>
+#include <ax/mm_cpu.h>
+#include <ax/mmio_limit.h>
 #include <ax/log.h>
 
 #define PTE_P    (1ull << 0)
@@ -14,7 +16,6 @@
 #define PTE_NX   (1ull << 63)
 #define PTE_ADDR 0x000FFFFFFFFFF000ull
 #define PAGE     4096ull
-#define PHYS_LIMIT (512ull << 30)   /* one PML4 slot worth of physical space */
 #define MAX_MAPS 64
 
 #define MSR_EFER 0xC0000080u
@@ -125,7 +126,7 @@ static void *do_map(uint64_t phys, size_t len, int ro)
 	if (len == 0)
 		return 0;
 	uint64_t end = phys + (uint64_t)len;
-	if (end < phys || end > PHYS_LIMIT || (uint64_t)len > PHYS_LIMIT) {
+	if (!ax_mmio_range_ok(phys, (uint64_t)len, ax_mm_cpu_caps()->phys_bits)) {
 		ax_log(AX_LOG_ERR, "mmio: bad range phys=0x%llx len=0x%llx", (unsigned long long)phys,
 		       (unsigned long long)len);
 		return 0;
@@ -215,11 +216,13 @@ const void *ax_phys_map_ro(uint64_t phys, size_t len)
 	if (!ready || len == 0)
 		return 0;
 	uint64_t end = phys + (uint64_t)len;
-	if (end < phys || end > PHYS_LIMIT)
+	if (!ax_mmio_range_ok(phys, (uint64_t)len, ax_mm_cpu_caps()->phys_bits))
 		return 0;
 	uint64_t first = phys & ~(PAGE - 1);
 	uint64_t npages = (end - first + PAGE - 1) / PAGE;
-	int all = 1;
+	/* Only consult the HHDM for a range whose HHDM address stays below the MMIO
+	 * region; a huge phys would wrap hhdm+phys into the low half. */
+	int all = end <= AX_MMIO_BASE - hhdm;
 	for (uint64_t i = 0; i < npages && all; i++)
 		all = hhdm_present(hhdm + first + i * PAGE);
 	if (all)

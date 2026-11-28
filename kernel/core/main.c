@@ -62,6 +62,9 @@ void kmain(void)
 	bootcheck_run();
 #ifdef AX_BOOT_TEST
 	(void)ax_pci_selftest();        /* prints AXV-TEST pci suite; failures show in its END line */
+#ifdef AXV_SELFTEST
+	{ extern unsigned axv_test_mmio_pci(void); (void)axv_test_mmio_pci(); }   /* L04-W06: high BAR via PCI */
+#endif
 #endif
 #ifdef CONFIG_KLOG_DEBUG
 	klog_dump_json();

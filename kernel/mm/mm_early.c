@@ -5,6 +5,7 @@
 #include <ax/memmap.h>
 #include <ax/early_alloc.h>
 #include <ax/mmio.h>
+#include <ax/mmio_limit.h>
 #include <ax/mm_cpu.h>
 #include <ax/paging.h>
 #include <ax/log.h>
@@ -153,7 +154,29 @@ int ax_mm_early_selftest(void)
 	/* Failure paths return NULL. */
 	CHECK(ax_mmio_map(0xFEE00000ull, 0) == 0, "len 0 rejected");
 	CHECK(ax_mmio_map(~0ull - 8, 64) == 0, "overflowing range rejected");
-	CHECK(ax_mmio_map(512ull << 30, 16) == 0, "phys at 512 GiB rejected");
+	{
+		unsigned eb = ax_mmio_eff_bits(ax_mm_cpu_caps()->phys_bits);
+		uint64_t lim = 1ull << eb;
+		ax_log(AX_LOG_INFO, "mm-early: phys limit 1<<%u = 0x%llx", eb, (unsigned long long)lim);
+		CHECK(ax_mmio_map(lim, 16) == 0, "phys at CPU width limit rejected");
+		CHECK(ax_mmio_map(lim - 8, 16) == 0, "range crossing CPU width limit rejected");
+		CHECK(ax_phys_map_ro(lim, 16) == 0, "ro map above CPU width rejected");
+		/* Modern 64-bit BAR placement (OVMF: virtio-net BAR4 at 0x380000000000). */
+		if (eb >= 46) {
+			void *hi = ax_mmio_map(0x380000000000ull, 0x4000);
+			CHECK(hi != 0, "high BAR 0x380000000000 maps");
+			CHECK(hi && ax_mmio_map(0x380000000000ull + 0x10, 4) == (void *)((char *)hi + 0x10), "high BAR idempotent+offset");
+			if (hi) {
+				ax_mmio_unmap((char *)hi + 0x10, 4);
+				ax_mmio_unmap(hi, 0x4000);
+			}
+		}
+		/* Last page below the limit maps (nothing needs to be there). */
+		void *top = ax_mmio_map(lim - 0x1000, 0x1000);
+		CHECK(top != 0, "last page below limit maps");
+		if (top)
+			ax_mmio_unmap(top, 0x1000);
+	}
 
 	ax_log(AX_LOG_INFO, "mm-early: selftest %s (%d failed)", fails ? "FAILED" : "OK", fails);
 	return fails;
