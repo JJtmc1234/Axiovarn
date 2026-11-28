@@ -39,7 +39,7 @@ if [ "${1:-}" = --check ]; then
     echo "sysroot   : $SYSROOT $([ -s "$SYSROOT/lib/libc.a" ] && echo 'libc.a present' || echo 'libc.a ABSENT')"
     echo "compiler  : $CC $(command -v "$CC" >/dev/null && echo found || echo NOT FOUND)"
     echo "applets   : $APPLETS"
-    echo "would build in $T/src, output $T/toybox"
+    echo "would build in a fresh $T/src.XXXXXX (removed on exit), output $T/toybox"
     exit 0
 fi
 
@@ -53,11 +53,13 @@ fi
 echo "$TOYBOX_SHA256  $TARBALL" | sha256sum -c - || die "checksum mismatch, refusing to build"
 
 mkdir -p "$T"
-src=$T/src
-[ -d "$src" ] && [ -f "$src/.axv-stamp" ] && rm -r -- "$src"
-mkdir -p "$src"
+# Fresh private extraction dir created by this script and removed only by this script.
+# A pre-existing $T/src (or anything else of the caller's) is never touched.
+src=$(mktemp -d "$T/src.XXXXXX") || die "cannot create scratch dir under $T"
+trap 'cd /; rm -r -- "$src"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 tar xzf "$TARBALL" -C "$src" --strip-components=1
-touch "$src/.axv-stamp"
 cd "$src"
 make allnoconfig >"$T/config.log" 2>&1 || die "allnoconfig failed, see $T/config.log"
 for a in $APPLETS; do
