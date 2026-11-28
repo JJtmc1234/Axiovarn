@@ -4,7 +4,7 @@
 QEMU boot test harness (T004, owner L08). Full documentation with per-section status
 (VERIFIED or PLANNED): docs/TESTING.md. Everything runs inside QEMU, headless, with read-only images.
 
-## Quick start (verified 2026-11-28 on agent/L08 92fcc193)
+## Quick start (verified 2026-11-28; the fixture and flake commands on main a8ba67e1)
     make defconfig                      # once
     make test                           # builds build/test ISO, runs axv-test on tests/boot/cases
     make -C tests/boot test             # lint, unit tests, selftest on fixtures (about 4 minutes)
@@ -27,4 +27,17 @@ known OVMF/KVM firmware hang (check the `note` field with `--json`); report it, 
 | fixtures/ | tiny boot-sector guests for selftest (`fixtures/build.sh`, needs GNU as/ld) |
 | selftest.sh | classifies every fixture, with a negative proof |
 | include/axv_test.h, examples/ | guest-side marker output. Guest code: never run it as a host process |
+| flake_matrix.py, flake_report.py | boot flake matrix runner and Markdown report (sequential, needs an ISO) |
+| cases/fixtures/ | fixture cases (devices, expect_exit, negative control); run by explicit path |
 | Makefile | check, selftest, test |
+
+## Fixture cases (run `tests/boot/fixtures/build.sh` first)
+    tests/boot/axv-test tests/boot/cases/fixtures/fixture-control.case     # negative control: passes only if the guest really fails
+    tests/boot/axv-test tests/boot/cases/fixtures/fixture-virtio-blk.case  # run.sh --device virtio-blk
+Case keys: `devices=virtio-blk`, `expect_exit=debug`, `expect_result=fail` + `fail_marker=<text>`.
+
+## Notes
+- run.sh defaults KVM to `kernel_irqchip=split` (a workaround for a UEFI boot hang, not a fix).
+- guard.py rejects semihosting, `/dev` paths (the real `/dev/null` only as a whole -serial style value)
+  and snapshot drives that are not regular files.
+- Not on main yet (PLANNED): `make lint-repo`, `run_unit.py`. Minimum Python version unverified (tested 3.14.8).
