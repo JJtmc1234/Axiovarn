@@ -1,8 +1,11 @@
 #!/bin/sh
 # Host comparison test + kernel-flags build of kernel/lib/string.c.
+# Scratch goes under ~/.cache/axiovarn/L06-W05/ (not /tmp) and is deleted on exit.
 set -e
 cd "$(dirname "$0")/../../.."
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+C=${AX_CACHE:-$HOME/.cache/axiovarn/L06-W05}
+mkdir -p "$C"
+T=$(mktemp -d "$C/string.XXXXXX"); trap 'rm -rf "$T"' EXIT
 ${CC:-clang} -O2 -Wall -Wextra -fno-builtin -include tests/host/string/rename.h -Ikernel/include \
   tests/host/string/test_string.c kernel/lib/string.c -o "$T/t"
 "$T/t"
