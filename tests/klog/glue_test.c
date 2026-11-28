@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <ax/klog.h>
 #include <ax/printk.h>
+#include "nodump.h"
 
 static ax_log_sink_t cur;
 static char serial[8192];

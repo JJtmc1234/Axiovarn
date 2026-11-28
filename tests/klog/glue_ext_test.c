@@ -10,6 +10,7 @@
 #include <limits.h>
 #include <ax/klog.h>
 #include "json_check.h"
+#include "nodump.h"
 
 static ax_log_sink_t cur;
 static char serial[65536];

@@ -9,6 +9,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <ax/klog_core.h>
+#include "nodump.h"
 
 #define K_SEQ "seq"
 #define K_TS  "ts"

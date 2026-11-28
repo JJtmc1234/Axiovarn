@@ -2,6 +2,7 @@
 /* Host test for userspace/dmesg/jfmt.c. NOT run in QEMU. */
 #include <stdio.h>
 #include <string.h>
+#include "../../klog/nodump.h"
 #include "../../../userspace/dmesg/jfmt.h"
 
 static int fails;
