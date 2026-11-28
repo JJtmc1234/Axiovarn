@@ -194,7 +194,12 @@ int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *comp
  * stays wedged and only a controller reset helps. XHCI_E_BADARG: NULL or no rings. The effect of the aborted
  * command is unknown (an aborted Enable Slot may have allocated a slot). Bounded: at most about 5 s of
  * xhci_delay_us steps for each of the two waits. The aborted command's late events never match a later command: its
- * TRB address no longer equals cmd_pending_phys. */
+ * TRB address no longer equals cmd_pending_phys.
+ * UNVERIFIED against the xHCI text (written without the spec at hand, checked only on the MOCK fake): (1) the event
+ * order cc 25 then cc 24 (this code only needs cc 24 and routes cc 25 as a late completion); (2) that software may
+ * re-write CRCR after the stop once CRR=0, and that its pointer must then be 64-byte aligned (hence the skip to the
+ * next 64-byte boundary with No-Op filler); a controller that keeps its own dequeue pointer would make the re-write
+ * unnecessary but harmless as long as it is aligned. Re-check both against the spec and on real hardware. */
 int xhci_cmd_abort(struct ax_xhci *x);
 
 struct xhci_cmd_result { u8 cc; u8 slot_id; u32 param_lo, param_hi; };
