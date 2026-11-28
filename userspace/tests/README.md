@@ -9,6 +9,11 @@ Status: HOST-TESTED on musl 1.2.6 (static, clang). NOT QEMU-TESTED.
 - `run-host.sh`: host proof (own marker validator). `runner-negtest.sh`: proves
   the runner FAILs bad children. `place.sh`: copies the binaries into
   `$BUILD/userspace/tests` so the rootfs glob packs them as `/tests/*`.
+- `sigstatus.c`: host wait-status oracle for deliberately crashing children
+  (abort 0x0006, raise(SIGABRT) 0x0006, SIGSEGV 0x000b, SIGQUIT 0x0003). Every
+  crashing child sets and verifies `PR_SET_DUMPABLE 0` first, so no core dump or
+  systemd-coredump entry is created; never add a crashing test without that.
+  Run by `run-host.sh`; not placed in `/tests` (the QEMU runner does not run it).
 - `syscall-inventory`: strace union, output in docs/SYSCALL-INVENTORY.md.
 
 ## How init / the kernel side runs it
