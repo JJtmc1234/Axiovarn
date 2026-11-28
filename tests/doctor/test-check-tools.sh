@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Regression tests for scripts/check-tools.sh. Owner: L02-W09.
 # Uses only fake programs and files under a temp dir. Writes nothing else.
 # Exit 0 only if every case passes.

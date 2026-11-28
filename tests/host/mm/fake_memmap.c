@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "fake_memmap.h"
 #include <stdlib.h>
 #include <string.h>

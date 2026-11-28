@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fake_phys.h - fake physical memory arena for host tests of kernel mm (L04-W09, T005).
  *
  * One big anonymous mmap region models physical addresses [0, span). Every page starts

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Unit tests for run.sh command-line building (all use --dry-run, no QEMU is started)."""
 import os
 import shutil

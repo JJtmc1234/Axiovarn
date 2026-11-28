@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Host unit tests. Plain gcc on Mother, no QEMU. Results are "host-tested, not QEMU-verified".
 CC ?= gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined

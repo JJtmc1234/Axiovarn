@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "axtest.h"
 #ifndef HAVE_GDT
 int run_gdt(void) { AXT_BEGIN("host_gdt"); AXT_SKIP("implementation_not_available"); AXT_END(); return 0; }

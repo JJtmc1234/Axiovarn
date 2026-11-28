@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "axtest.h"
 #ifndef HAVE_IDT
 int run_idt(void) { AXT_BEGIN("host_idt"); AXT_SKIP("implementation_not_available"); AXT_END(); return 0; }

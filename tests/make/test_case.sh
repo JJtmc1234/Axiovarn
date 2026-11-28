@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # `make test CASE=<name>[,<name>...]` runs only those axv-test cases; `make test-list` lists them. Owner: L02-W06.
 # Uses lib.sh from L02-W07. Run: AX_ROOT=<tree with Makefile+make/> bash tests/make/test_case.sh
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }

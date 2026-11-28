@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fake_ptalloc.h - fake page-table-page allocator for host tests (L04-W09, T005).
  * Hands out zeroed 4 KiB pages from a range of the fake physical arena (which must already be
  * backed with fake_phys_back). Detects double free, bad free (unaligned / outside the range /
