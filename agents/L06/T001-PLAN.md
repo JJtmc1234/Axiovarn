@@ -42,3 +42,6 @@ clang `--target=x86_64-unknown-none-elf`, ld.lld, freestanding, `-mno-red-zone -
 
 ## Rules reminder
 Work on branch agent/L06-Wxx in your worktree. Commit small. Keep agents/L06-Wxx/STATE.md and HANDOFF.md current. Report to L06 only. No secrets, no publishing, no hosting.
+
+## Archie rulings (docs/DECISIONS.md)
+Serial test marker format: `AXV-TEST BEGIN|PASS|FAIL|SKIP|END <suite>.<case>`. W07's smoke test emits and checks this format as well as the banner.

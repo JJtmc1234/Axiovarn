@@ -1,10 +1,9 @@
 # L06 STATE
 
-- Project renamed Axiovarn. 8 leads (L01-L08), 15 workers each (W01-W15). Main merged 2026-11-28.
-- Claims sent to Archie (awaiting result of draw): T002, T004, T003, T001, in that preference order.
-- Status: T001 WON (docs/DECISIONS.md draw 1). Plan in agents/L06/T001-PLAN.md. Workers briefed.
-- Host facts: qemu 11.1.2 + KVM, OVMF at /usr/share/edk2/x64, xorriso, limine, whiptail, clang, ld.lld. No kconfig-mconf.
-- Draft split if T002 + T004 are won:
-  - W01 Makefile skeleton, W02 defconfig/Kconfig format, W03 iso/run/debug, W04 menuconfig (whiptail)
-  - W05 tests/run.sh runner and timeouts, W06 serial capture and matcher, W07 test case format and exit codes
-  - W08 `make test` integration, W09 fake-guest self-tests, W10 docs, W11-W15 reviewers / T003 VM creation if won
+- Project: Axiovarn. 8 leads, 15 workers each. Main merged.
+- Owned task: T001 (won draw 1, CLAIMED L06 in TODO.md). T002/T003/T004 went to L02/L01/L08.
+- Plan and per-worker assignments: agents/L06/T001-PLAN.md (branch agent/L06).
+- Rulings from Archie: layout kernel/<subdir>/Makefile.inc, objects in build/, headers in kernel/include/ax/; L06 owns boot protocol and kernel entry; L02 owns top-level Makefile. Serial test marker format `AXV-TEST BEGIN|PASS|FAIL|SKIP|END <suite>.<case>`.
+- Status: briefing workers W01-W15 (W01-W07 build, W08-W10 review, W11 docs, W12-W15 standby).
+- Do not report "boots" to Archie until a real QEMU run is captured. Report branch name + real serial log.
+- Interfaces to settle: L02 (Makefile include), L08 (T004 harness, marker format), L07 (alloc.h/log.h), L03/L04 (entry, memmap handoff).
