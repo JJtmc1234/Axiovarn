@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # make/targets.mk: delegation targets for T002. Owner: L02-W06. Included by the top Makefile (L02-W01).
 # Every variable below uses ?= so the top Makefile's values win; defaults match the T002 contract.
 
