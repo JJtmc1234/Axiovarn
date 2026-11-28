@@ -6,7 +6,10 @@
 BUILD      ?= build
 KERNEL     ?= $(BUILD)/kernel.elf
 KERNEL_DIR ?= kernel
-KLINKER    ?= $(KERNEL_DIR)/arch/x86_64/linker.ld
+# Target architecture of the kernel being built. Only kernel/arch/$(KARCH) is compiled in;
+# every other kernel/arch/<name>/ is dropped from KSRC and KASM below.
+KARCH      ?= x86_64
+KLINKER    ?= $(KERNEL_DIR)/arch/$(KARCH)/linker.ld
 
 CC ?= clang
 LD ?= ld.lld
@@ -20,9 +23,15 @@ endif
 
 KTARGET ?= x86_64-unknown-none-elf
 
+# Per-architecture compiler flags. The default for x86_64 is exactly the flag group this file
+# always used, in the same position on the command line. Another arch sets KARCH_CFLAGS itself
+# (command line or its own fragment); it is empty if nobody does.
+KARCH_CFLAGS_x86_64 := -mno-red-zone -mno-sse -mno-mmx -mno-80387 -mcmodel=kernel
+KARCH_CFLAGS ?= $(KARCH_CFLAGS_$(KARCH))
+
 KCFLAGS_BASE := --target=$(KTARGET) -std=gnu11 -ffreestanding -fno-stack-protector \
-    -fno-pic -fno-pie -fno-builtin -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
-    -mcmodel=kernel -Wall -Wextra -O2 -g -MMD -MP -I$(KERNEL_DIR)/include
+    -fno-pic -fno-pie -fno-builtin $(KARCH_CFLAGS) \
+    -Wall -Wextra -O2 -g -MMD -MP -I$(KERNEL_DIR)/include
 CFLAGS  ?=
 # Config feed from the top-level Makefile (L02): -I$(BUILD)/generated -include ax/autoconf.h
 AX_CONFIG_CFLAGS ?=
@@ -45,6 +54,10 @@ KSRC := $(filter-out $(KSRC_EXCLUDE) $(call KSRC_TESTDIRS,$(KSRC)),$(KSRC))
 # foo.c and foo.S cannot collide. KSRC_EXCLUDE applies to them too.
 KASM := $(shell find $(KERNEL_DIR) -name '*.S' 2>/dev/null | sort)
 KASM := $(filter-out $(KSRC_EXCLUDE) $(call KSRC_TESTDIRS,$(KASM)),$(KASM))
+# Drop every other architecture's directory (kernel/arch/<name>/**, name != $(KARCH)).
+KARCH_OTHER := $(filter-out $(KERNEL_DIR)/arch/$(KARCH),$(wildcard $(KERNEL_DIR)/arch/*))
+KSRC := $(filter-out $(addsuffix /%,$(KARCH_OTHER)),$(KSRC))
+KASM := $(filter-out $(addsuffix /%,$(KARCH_OTHER)),$(KASM))
 KOBJ := $(patsubst $(KERNEL_DIR)/%.c,$(BUILD)/kobj/%.o,$(KSRC)) \
         $(patsubst $(KERNEL_DIR)/%.S,$(BUILD)/kobj/%.S.o,$(KASM))
 KASFLAGS_BASE := --target=$(KTARGET) -x assembler-with-cpp -D__ASSEMBLY__ -ffreestanding \
