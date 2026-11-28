@@ -42,6 +42,7 @@ for fw in BIOS UEFI; do
     fwargs=()
     if [ $fw = UEFI ]; then
       cp "$OVMF_VARS" "$TMP/vars.fd"
+      # shellcheck disable=SC2054  # commas are part of the QEMU -drive option string
       fwargs=(-drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" -drive if=pflash,format=raw,file="$TMP/vars.fd")
     fi
     timeout -k 3 "$TIMEOUT" "$QEMU" -machine q35 -m "$MEM" "${acc[@]}" "${fwargs[@]}" \
@@ -61,9 +62,9 @@ for fw in BIOS UEFI; do
       [ "$kfw" = "$exp" ] && kres="ok($kfw)" || kres="BAD($kfw)"
     fi
     res=PASS
-    { [ $lim = ok ] && [ $oth = absent ] && [ $ban = ok ] && [[ $kres != BAD* ]]; } || res=FAIL
-    [ $res = FAIL ] && fail=1
-    printf '%-5s %-4s %-3s %-9s %-9s %-9s %-8s %s (qemu rc=%s)\n' $fw $accel $i $lim $oth $ban "$kres" $res $qrc
+    { [ "$lim" = ok ] && [ "$oth" = absent ] && [ "$ban" = ok ] && [[ $kres != BAD* ]]; } || res=FAIL
+    [ "$res" = FAIL ] && fail=1
+    printf '%-5s %-4s %-3s %-9s %-9s %-9s %-8s %s (qemu rc=%s)\n' "$fw" "$accel" "$i" "$lim" "$oth" "$ban" "$kres" "$res" "$qrc"
   done
  done
 done
