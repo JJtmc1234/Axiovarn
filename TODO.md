@@ -11,7 +11,7 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T009 | P1 | IN_PROGRESS | L07 | VFS and first filesystems (tmpfs, FAT32, ISO 9660, ext4). Host-tested only, never run in a kernel. Staged merge after L05's ABI headers |
 | T010 | P1 | IN_PROGRESS | L05 | Port musl libc and a first userspace with a shell. musl builds on host. Q93 approved by JJ, pin musl 1.2.6 |
 | T011 | P2 | CLAIMED | L14 | Structured JSONL kernel log and dmesg interface |
-| T012 | P2 | CLAIMED | L12 | Package manager design and logging, stable and dev channels |
+| T012 | P2 | REVIEW | L12 | Package manager design and logging, stable and dev channels |
 | T013 | P2 | CLAIMED | L14 | Architecture isolation layer for x86-64, AArch64 and i686 |
 | T014 | P2 | CLAIMED | L10 | Linux syscall compatibility plan with executable tests |
 | T015 | P2 | CLAIMED | L09 | Installer design: partitioning, multiboot safety, never erase without authorization |

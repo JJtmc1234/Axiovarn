@@ -9,3 +9,6 @@ Archie keeps this list. Leads send entries with name, exact version, source URL,
 | musl libc | 1.2.6 (pinned, pending import) | MIT | userspace, not yet on main | sha256 to be recorded by L05 |
 | dash | pending | BSD and GPL parts, check mksignames | userspace, not yet on main | L05 avoids GPL generated files |
 | toybox | pending | 0BSD | userspace, not yet on main | L05 |
+
+## Host-only tools used by Axiovarn tooling (not bundled)
+- openssl CLI (Apache-2.0 for OpenSSL 3.x): used by tools/ax (`axtrust`) for Ed25519 signatures on the build host. Not shipped in any image.
