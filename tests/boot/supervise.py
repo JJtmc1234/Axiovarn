@@ -274,7 +274,18 @@ def main(argv=None):
             break
         time.sleep(0.02)
 
+    if status is None and side is not None:
+        # the command exited by itself: let the sidecar deliver a post-mortem
+        # verdict (e.g. triple fault read from qemu.log) before we stop it
+        try:
+            side.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            pass
+        if side.poll() == EXIT_CRASH:
+            status, diag_note = "crash", "diag watch reported guest crash"
     if status == "timeout":
+        if side is not None:  # QMP takes one client: free the socket for the dump
+            teardown(side, 1.0)
         diag_note = "dump: " + diag_dump(a.diag, a.run_dir)
         log("diag " + diag_note)
     clean = teardown(proc, a.grace)
@@ -283,12 +294,12 @@ def main(argv=None):
     rc = proc.returncode if rc is None else rc
     elapsed = round(time.monotonic() - t0, 3)
 
-    if status == "interrupted":
+    if status == "crash" and diag_note:
+        code = EXIT_CRASH
+    elif status == "interrupted":
         code = 128 + got["sig"]
     elif status == "timeout":
         code = EXIT_TIMEOUT
-    elif status == "crash" and diag_note:
-        code = EXIT_CRASH
     elif status == "done":
         code = EXIT_OK
     elif rc in a.ok:
