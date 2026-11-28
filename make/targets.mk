@@ -21,7 +21,9 @@ AX_MISSING_RC ?= 69
 AX_DELEGATE_ENV = ISO='$(ISO)' KERNEL='$(KERNEL)' BUILD='$(BUILD)' \
                   AXV_ISO='$(ISO)' AXV_BUILD='$(BUILD)' AXV_CONFIG='$(CONFIG)'
 
-# $(call ax_delegate,<target>,<script>,<owner>,<args>)
+# $(call ax_delegate,<target>,<script>,<owner>,<args>[,<guest-pass-code>])
+# Optional 5th arg: a status treated as success with the message "guest reported pass
+# (isa-debug-exit N)". Used for run/debug only (run-qemu.sh documents 33 = guest pass); never for test.
 # Fails with "not yet available (owner Lxx)" if the script is missing or not executable.
 # Otherwise runs it; a non-zero status is reported with the exact code (make itself can only
 # exit 2 after a failed recipe, so the code is named in the message).
@@ -32,22 +34,28 @@ define ax_delegate
 		echo "make $(1): not yet available: $(2) is not executable (owner $(3))" >&2; exit $(AX_MISSING_RC); \
 	fi; \
 	$(AX_DELEGATE_ENV) '$(2)' $(4); rc=$$?; \
+	if [ -n '$(5)' ] && [ $$rc -eq '$(5)' ]; then echo "guest reported pass (isa-debug-exit $(5))"; exit 0; fi; \
 	if [ $$rc -ne 0 ]; then echo "make $(1): $(2) exited with status $$rc" >&2; fi; \
 	exit $$rc
 endef
 
 .PHONY: iso run debug test modules clean distclean
 
-iso:
+# $(KERNEL) is built by L06's kernel/Makefile.inc (via the top Makefile). If no rule exists
+# yet, make stops with "No rule to make target": a clear failure, never a fake kernel.
+$(ISO): $(KERNEL)
 	$(call ax_delegate,iso,$(MKISO_SH),$(MKISO_OWNER),)
 
-run:
-	$(call ax_delegate,run,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso '$(ISO)')
+iso: $(ISO)
 
-debug:
-	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso '$(ISO)' --debug)
+# 33 = guest pass via isa-debug-exit (documented in scripts/run-qemu.sh header).
+run: iso
+	$(call ax_delegate,run,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso '$(ISO)',33)
 
-test:
+debug: iso
+	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso '$(ISO)' --debug,33)
+
+test: iso
 	$(call ax_delegate,test,$(AXV_TEST),$(AXV_OWNER),)
 
 # APPROVED STUB (L02): there are no loadable modules yet.

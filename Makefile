@@ -1,6 +1,14 @@
 # Axiovarn top-level Makefile (skeleton). Owner: L02-W01. See agents/L02/T002-PLAN.md for the contract.
 # Variables are overridable on the command line or in the environment.
 
+# Grouped targets (&:) need GNU make 4.3 or newer.
+ifneq ($(filter 3.% 4.0 4.0.% 4.1 4.1.% 4.2 4.2.%,$(MAKE_VERSION)),)
+$(error GNU make >= 4.3 required, found $(MAKE_VERSION))
+endif
+ifeq ($(MAKE_VERSION),)
+$(error cannot determine GNU make version; GNU make >= 4.3 required)
+endif
+
 ARCH    ?= x86_64
 BUILD   ?= build
 KERNEL  ?= $(BUILD)/kernel.elf
@@ -78,11 +86,7 @@ all: $(KERNEL)
 # version.h is generated before the kernel is built (order-only; the rule for $(KERNEL) lives in kernel/Makefile.inc).
 $(KERNEL): | version
 
-# Dependencies from the T002 contract amendment. Recipes live in make/targets.mk (W06).
-# iso is a phony alias; $(ISO) is produced by it. run/debug/test boot or test the ISO.
-iso: $(KERNEL)
-$(ISO): iso
-run debug test: iso
+# (iso/$(ISO)/run/debug/test dependencies live in make/targets.mk, W06.)
 
 # If nobody supplied a rule for the kernel yet, fail loudly instead of "nothing to be done".
 ifeq ($(wildcard kernel/Makefile.inc kernel/*/Makefile.inc),)
