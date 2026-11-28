@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Preemption, wait queues, sleep (L05-W09)
 
 **WARNING: on main today `preempt.c`, `waitq.c` and `preempt_selftest.c` are NOT compiled.**

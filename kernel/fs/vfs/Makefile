@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Host unit test for the VFS core. Host only (uses libc); the kernel build compiles *.c without test/.
 CC ?= gcc
 # ax/alloc.h, ax/log.h, ax/time_now.h are owned by L06 in kernel/include (not in this branch).
