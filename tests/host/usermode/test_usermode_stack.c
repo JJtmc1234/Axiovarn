@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* Host test: initial user stack builder and SYSRET constants (HOST, not QEMU). */
 #include <stdio.h>
+#include <sys/prctl.h>
 #include <string.h>
 #include <ax/usermode.h>
 #include <ax/gdt.h>
@@ -10,6 +11,7 @@ static int fails;
 
 int main(void)
 {
+	prctl(PR_SET_DUMPABLE, 0);   /* host tests never leave core dumps */
 	printf("AXV-TEST BEGIN host-usermode\n");
 	CHECK("star", AX_STAR_VALUE == 0x0010000800000000ULL);
 	CHECK("sysret_ss", (((AX_STAR_VALUE >> 48) + 8) | 3) == AX_SEL_UDATA);
