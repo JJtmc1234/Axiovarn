@@ -16,7 +16,10 @@
 set -u
 ISO=${ISO:-build/axiovarn.iso}
 AX_CACHE=${AX_CACHE:-$HOME/.cache/axiovarn}
-OUTDIR=${OUTDIR:-$AX_CACHE/L06-W14/matrix}   # never /tmp; keep under 5 GB, delete after each run
+if [ -z "${OUTDIR:-}" ]; then   # neutral private dir, never /tmp; keep under 5 GB, delete after each run
+  mkdir -p -- "$AX_CACHE"
+  OUTDIR=$(mktemp -d "$AX_CACHE/matrix.XXXXXX")
+fi
 TIMEOUT=${TIMEOUT:-25}          # seconds per run; the kernel halts after the banner, so we kill it
 MEM=${MEM:-256M}
 QEMU=${QEMU:-qemu-system-x86_64}

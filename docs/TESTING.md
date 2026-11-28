@@ -89,8 +89,8 @@ Kernel ISO smoke cases, verified on agent/L08 92fcc193 merged into my branch, 20
 test ISO (needs `make defconfig` first, otherwise the kernel build fails with
 `'ax/autoconf.h' file not found`):
 
-    BUILD=$HOME/.cache/axiovarn/L08-W14/build-test CFLAGS=-DAX_BOOT_TEST=1 scripts/build-kernel.sh
-    BUILD=$HOME/.cache/axiovarn/L08-W14/build-test BOOT_TIMEOUT=0 scripts/mkiso.sh
+    BUILD=$HOME/.cache/axiovarn/build-test CFLAGS=-DAX_BOOT_TEST=1 scripts/build-kernel.sh
+    BUILD=$HOME/.cache/axiovarn/build-test BOOT_TIMEOUT=0 scripts/mkiso.sh
     AXV_ISO=<abs path to axiovarn.iso> tests/boot/axv-test --run-dir <dir> tests/boot/cases/kernel-smoke-uefi.case
 
 Results: kernel-smoke-uefi 4 runs, all PASS rc 0; kernel-smoke-bios 4 runs, all PASS rc 0;
