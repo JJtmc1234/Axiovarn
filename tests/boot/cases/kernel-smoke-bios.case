@@ -1,0 +1,10 @@
+# Axiovarn kernel boots from the ISO under bios; the `boot` suite must pass.
+# No pass count is hardcoded: some cases may SKIP, the parser checks fail=0 and END counts.
+name=kernel-smoke-bios
+image=${AXV_ISO:-../../../build/axiovarn.iso}
+timeout=60
+expect_suites=boot
+firmware=bios
+accel=auto
+memory=256M
+smp=1

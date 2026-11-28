@@ -4,5 +4,6 @@ image=${AXV_ISO}
 timeout=60
 expect_banner=Axiovarn kernel booted
 accel=auto
+firmware=uefi
 memory=256M
 smp=1
