@@ -84,11 +84,12 @@ hits=$(for f in $files; do
 		for (i = 2; i <= length(tok); i++) { c = substr(tok, i, 1); if (c == "(") depth++; else if (c == ")") { depth--; if (depth == 0) return substr(tok, i + 1) } }
 		return tok
 	}
-	function badvars(cut,   n, tk, k, tok, vs, nv, va, first, last, ok, bad, tl, vref, rest2) {
+	function badvars(cut,   n, tk, k, tok, vs, nv, va, first, last, ok, bad, tl, vref, rest2, nm) {
 		n = split(cut, tk, /[ \t]+/); bad = ""
 		for (k = 1; k <= n; k++) {
 			tok = tk[k]; if (tok == "" || tok == "--" || tok ~ /^-/) continue
 			gsub(/["\x27]/, "", tok)
+			if (match(tok, /^\$\{[A-Za-z_][A-Za-z0-9_]*:\?[^}]*\}/)) { nm = substr(tok, 3, index(tok, ":") - 3); tok = "${" nm "}" substr(tok, RLENGTH + 1) }   # ${v:?msg} aborts when v is empty: same as ${v}
 			if (tok ~ /(^|\/)\.\.(\/|$)/) { bad = bad (bad == "" ? "" : ",") ".."; continue }
 			if (tok ~ /^(\.|\.\/|\.\/\*|\*|\.\*|\.\/\.\*|\.\/\.)$/) { if (!curown) bad = bad (bad == "" ? "" : ",") "cwd"; continue }   # rm of the current directory: only after cd into a directory we made
 			if (tok ~ /\$\{[A-Za-z_0-9]+(%|#|\/|:[0-9])/) { bad = bad (bad == "" ? "" : ",") "param-expansion"; continue }   # ${v%/*} ${v#x} ${v/a/b} ${v:1}: a different path than v
@@ -135,7 +136,7 @@ hits=$(for f in $files; do
 			}
 			# for-loop variables are never provable
 			if (match(s, /(^|[;& \t])for[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+in/)) {
-				n = substr(s, RSTART, RLENGTH); sub(/^.*for[ \t]+/, "", n); sub(/[ \t]+in$/, "", n); loopv[n] = 1
+				n = substr(s, RSTART, RLENGTH); sub(/^.*for[ \t]+/, "", n); sub(/[ \t]+in$/, "", n); loopv[n] = 1; li = substr(s, RSTART + RLENGTH); sub(/;.*$/, "", li); sub(/[ \t]do([ \t].*)?$/, "", li); loopitems[n] = loopitems[n] " " li
 			}
 		}
 		# fixpoint: a variable is provable if EVERY assignment is mktemp / has $$ / is rooted at a provable variable
@@ -160,6 +161,10 @@ hits=$(for f in $files; do
 				if (ok && cnt > 0) { prov[name] = 1; changed = 1 }
 			}
 		}
+		# a loop variable is provable (and possibly empty) when EVERY item of every `for V in ...` list is a provable variable
+		for (lv in loopv) { ni = split(loopitems[lv], li2, /[ \t]+/); allp = 1; cnt2 = 0
+			for (q2 = 1; q2 <= ni; q2++) { it = li2[q2]; if (it == "") continue; cnt2++; gsub(/["\x27]/, "", it); if (!match(it, /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/) || !prov[varsof(it)]) allp = 0 }
+			if (allp && cnt2 > 0) { loopv[lv] = 0; prov[lv] = 1; isempty[lv] = 1 } }
 		# provable unique NAMES (assigned from a value containing $$): safe as the last path component anywhere
 		for (name in ass) { u = 1; nn = split(ass[name], rs, "\n"); c2 = 0
 			for (k = 1; k <= nn; k++) { if (rs[k] == "" && k == 1) continue; c2++; if (rs[k] !~ /\$\$/ || rs[k] ~ /:-|:=/) u = 0 }

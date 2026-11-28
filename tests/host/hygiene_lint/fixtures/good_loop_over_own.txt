@@ -1,0 +1,3 @@
+#!/bin/sh
+g=$(mktemp -d "$X/g.XXXXXX"); tmp=$(mktemp -d "$X/t.XXXXXX")
+for d in "$g" "$tmp"; do [ -n "$d" ] && rm -rf -- "$d"; done
