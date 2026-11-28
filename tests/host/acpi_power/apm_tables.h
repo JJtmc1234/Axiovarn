@@ -210,7 +210,9 @@ enum apm_s5_form {
 	APM_S5_TRUNC_LAST,    /* ... one byte short of complete */
 	/* ambiguous: see enum apm_found */
 	APM_S5_BIG_PKGLEN,    /* PkgLength says 63 but the table ends sooner; elements themselves intact */
-	APM_S5_BIG_NUMEL      /* NumElements says 255 but only 4 are present; PkgLength correct */
+	APM_S5_BIG_NUMEL,     /* NumElements says 255 but only 4 are present; PkgLength correct */
+	/* invalid, appended last */
+	APM_S5_NO_NAMEOP      /* `_S5_ 12 <package>` preceded by 0x00 instead of NameOp 0x08: not a definition of _S5_ */
 };
 
 /* What a correct parser must answer. APM_FOUND_EITHER: the first two elements are intact, so a parser may
@@ -286,7 +288,9 @@ static inline size_t apm_build_dsdt(uint8_t *buf, size_t cap, const struct apm_d
 		goto done;
 	}
 
-	body[n++] = 0x08;                           /* NameOp */
+	body[n++] = c->form == APM_S5_NO_NAMEOP ? 0x00 : 0x08;   /* NameOp (or, for the decoy, ZeroOp) */
+	if (c->form == APM_S5_NO_NAMEOP)
+		ex = (struct apm_expect){ APM_FOUND_NO, 0, 0, "_S5_ package without a NameOp" };
 	if (c->form == APM_S5_ROOT)
 		body[n++] = 0x5C;                   /* '\' */
 	memcpy(body + n, "_S5_", 4); n += 4;

@@ -174,10 +174,13 @@ int main(void)
 	n = dsdt(APM_S5_BIG_NUMEL, APM_ENC_BYTE, 5, 5, 0, &x);
 	BODY_IS(n, 0x08, '_', 'S', '5', '_', 0x12, 0x08, 0xFF, 0x0A, 0x05, 0x0A, 0x05, 0x00, 0x00);
 	CHECK_EQ(x.found, APM_FOUND_EITHER);
+	n = dsdt(APM_S5_NO_NAMEOP, APM_ENC_BYTE, 5, 5, 0, &x);
+	BODY_IS(n, 0x00, '_', 'S', '5', '_', 0x12, 0x08, 0x04, 0x0A, 0x05, 0x0A, 0x05, 0x00, 0x00);
+	CHECK_EQ(x.found, APM_FOUND_NO);
 	CHECK_EQ(dsdt(APM_S5_OK, APM_ENC_BYTE, 5, 5, 41, &x), 0);              /* pad_before capped */
 
 	/* ---- bounds: exact-size buffers (ASan catches any write past cap), cap-1 is refused ---- */
-	for (int form = APM_S5_OK; form <= APM_S5_BIG_NUMEL; form++) {
+	for (int form = APM_S5_OK; form <= APM_S5_NO_NAMEOP; form++) {
 		struct apm_dsdt_cfg c = { (enum apm_s5_form)form, APM_ENC_BYTE, 5, 5, 3 };
 		size_t full = apm_build_dsdt(buf, sizeof buf, &c, &x);
 		uint8_t *exact;

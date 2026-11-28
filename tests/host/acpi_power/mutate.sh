@@ -13,6 +13,7 @@ mkdir -p "$base" || exit 2
 T=$(mktemp -d "$base/acpi_power_mut.XXXXXX") || exit 2
 case "$T" in "$base"/acpi_power_mut.*) ;; *) echo "bad scratch dir"; exit 2;; esac
 trap 'rm -rf "$T"' EXIT INT TERM HUP
+export TMPDIR="$T"   # keep compiler temporaries out of /tmp
 
 echo "=== MOCK mutation check of the ACPI power harness ==="
 mkdir "$T/base" && cp "$SRC"/apm_*.h "$SRC"/test_builders.c "$SRC"/test_ports.c "$T/base/" || exit 2

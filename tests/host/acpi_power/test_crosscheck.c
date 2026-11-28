@@ -157,7 +157,7 @@ static void cross_fadt(void)
 static const char *form_name(int f)
 {
 	static const char *nm[] = { "OK", "ROOT", "PKGLEN2", "NOT_PACKAGE", "ABSENT", "IN_STRING", "TRUNC_NAME", "TRUNC_PKGOP",
-				    "TRUNC_PKGLEN", "TRUNC_NUMEL", "TRUNC_ELEM", "TRUNC_LAST", "BIG_PKGLEN", "BIG_NUMEL" };
+				    "TRUNC_PKGLEN", "TRUNC_NUMEL", "TRUNC_ELEM", "TRUNC_LAST", "BIG_PKGLEN", "BIG_NUMEL", "NO_NAMEOP" };
 	return nm[f];
 }
 
@@ -168,7 +168,7 @@ static void cross_dsdt(void)
 	static const unsigned pads[] = { 0, 1, 5, 20 };
 	int cases = 0;
 
-	for (int f = APM_S5_OK; f <= APM_S5_BIG_NUMEL; f++)
+	for (int f = APM_S5_OK; f <= APM_S5_NO_NAMEOP; f++)
 	for (int e = APM_ENC_BYTE; e <= APM_ENC_ZEROONE; e++)
 	for (unsigned pi = 0; pi < sizeof pads / sizeof *pads; pi++)
 	for (unsigned k = 0; k < sizeof pairs / sizeof *pairs; k++) {

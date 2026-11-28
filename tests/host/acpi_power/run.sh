@@ -6,6 +6,7 @@
 # A test_*.c may carry, anywhere in its first 20 lines:
 #   /* AXSRC: kernel/acpi/foo.c kernel/power/bar.c */   kernel sources linked into the test
 #   /* AXFLAGS: -DSOMETHING */                           extra compiler flags
+# Every test also gets apm_nodump.h force-included (clears the dumpable flag: no core dumps, no desktop popups).
 # Build: clang -g -O1 -Wall -Wextra -Werror, ASan + UBSan, -Ikernel/include -Itests/host/acpi_power.
 # Usage: run.sh [test_name ...]     (no args = all test_*.c). Every test prints MOCK.
 # Scratch: mktemp -d under ${AX_TMP:-${AX_CACHE:-$HOME/.cache/axiovarn/host-tests}}; only that dir is removed.
@@ -22,6 +23,7 @@ T=$(mktemp -d "$base/acpi_power.XXXXXX") || exit 2
 case "$T" in "$base"/acpi_power.*) ;; *) echo "bad scratch dir"; exit 2;; esac
 trap 'rm -rf "$T"' EXIT INT TERM HUP
 ulimit -c 0
+export TMPDIR="$T"   # compiler temporaries (assembler/linker .o files) stay out of the RAM-backed /tmp
 
 if [ $# -gt 0 ]; then tests=$*; else tests=$(cd "$D" && ls test_*.c 2>/dev/null | sed 's/\.c$//'); fi
 [ -n "$tests" ] || { echo "no tests found in $D"; exit 2; }
@@ -35,7 +37,7 @@ for t in $tests; do
 	axflags=$(head -20 "$src" | sed -n 's/.*AXFLAGS:[[:space:]]*\(.*[^[:space:]*/]\)[[:space:]]*\*\/.*/\1/p' | head -1)
 	# shellcheck disable=SC2086
 	if ! $CC -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-		-Ikernel/include -I"$D" $axflags "$src" $axsrc -o "$T/$t" >"$T/$t.build" 2>&1; then
+		-include "$D/apm_nodump.h" -Ikernel/include -I"$D" $axflags "$src" $axsrc -o "$T/$t" >"$T/$t.build" 2>&1; then
 		echo "FAIL  $t (build)"; sed 's/^/    /' "$T/$t.build"; fail=$((fail+1)); continue
 	fi
 	if "$T/$t" >"$T/$t.out" 2>&1; then
