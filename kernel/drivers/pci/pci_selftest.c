@@ -4,8 +4,11 @@
  * Enumerates the REAL PCI bus of a QEMU q35 guest and prints AXV-TEST markers for
  * suite "pci". It uses the contract in kernel/include/ax/pci.h.
  * Nothing here is mocked: every result comes from config-space reads on the guest bus.
- * The test expects the guest to be run with a virtio-blk device attached (see
- * tests/boot/cases/pci-q35.case); without it, the virtio_blk cases FAIL on purpose.
+ * With a virtio-blk attached (tests/boot/pci-q35-run.sh, see tests/boot/pci/pci-q35.case.manual)
+ * all 17 cases are strict. On the shared test ISO WITHOUT one (5 functions) the 7 cases that
+ * need the device SKIP with a reason (pass=7 fail=0 skip=7); the dedicated runner rejects that
+ * log. A failing selftest only reports through AXV-TEST lines (never panics): the verdict
+ * belongs to the harness and parser.
  *
  * Returns the number of failed cases (0 = all passed).
  *
@@ -78,6 +81,7 @@ int ax_pci_selftest(void)
 	int n, i, j;
 	bool dup = false, badid = false;
 	const struct ax_pci_dev *d;
+	bool have_vblk;
 
 	axv_test_begin(&t, "pci");
 	n = ax_pci_enumerate(devs, AX_PCI_MAX_DEVS);
@@ -101,8 +105,17 @@ int ax_pci_selftest(void)
 			axv_test_fail(&t, "backend_ecam", "backend is neither ecam nor legacy (ax_pci_init not run?)");
 	}
 	/* The pci-q35 case boots plain `-machine q35` + std VGA + one virtio-blk: exactly 6 functions
-	 * (host bridge, VGA, virtio-blk, ICH9 LPC, SATA, SMBus). Observed on real QEMU, see evidence. */
-	AXV_CHECK(&t, "enumerate_count_6", n == 6);
+	 * (host bridge, VGA, virtio-blk, ICH9 LPC, SATA, SMBus). Observed on real QEMU, see evidence.
+	 * Other boot cases use the same test ISO WITHOUT a virtio-blk (5 functions), so the checks that
+	 * need the virtio-blk are decided by a bus scan, never assumed: absent -> SKIP with a reason
+	 * (a skip is not a pass and not a fail). The dedicated case (tests/boot/pci-q35-run.sh) still
+	 * requires "pci: virtio-blk present" and skip=0, so it cannot go green on skips. */
+	have_vblk = (find_virtio_blk() != NULL);
+	printk("pci: virtio-blk %s\n", have_vblk ? "present" : "absent, dependent checks skipped");
+	if (have_vblk)
+		AXV_CHECK(&t, "enumerate_count_6", n == 6);
+	else
+		axv_test_skip(&t, "enumerate_count_6", "no virtio-blk on the bus (6 functions need it)");
 
 	for (i = 0; i < n && i < AX_PCI_MAX_DEVS; i++) {
 		if (devs[i].vendor == 0xffff || devs[i].vendor == 0)
@@ -121,7 +134,18 @@ int ax_pci_selftest(void)
 			    devs[i].vendor != q35_expected[i].vendor || devs[i].device != q35_expected[i].device ||
 			    devs[i].class_code != q35_expected[i].class_code)
 				exact = false;
-		AXV_CHECK(&t, "q35_device_table_exact", exact);
+		if (have_vblk)
+			AXV_CHECK(&t, "q35_device_table_exact", exact);
+		else
+			axv_test_skip(&t, "q35_device_table_exact", "no virtio-blk on the bus (table lists it)");
+		/* A skip must not hide a real failure: without virtio-blk the other five q35 functions
+		 * must still all be there. Reported only when one is missing (a FAIL), so the no-device
+		 * boot keeps its exact pass/skip counts. */
+		if (!have_vblk) {
+			for (i = 0; i < 6; i++)
+				if (i != 2 && ax_pci_find(q35_expected[i].vendor, q35_expected[i].device, 0) == NULL)
+					axv_test_fail(&t, "q35_base_devices_present", "a non-virtio q35 function is missing");
+		}
 	}
 	AXV_CHECK(&t, "no_absent_ids", !badid);
 	AXV_CHECK(&t, "no_duplicate_addrs", !dup);
@@ -140,7 +164,10 @@ int ax_pci_selftest(void)
 	AXV_CHECK(&t, "ich9_lpc_at_00_1f_0", d != NULL && addr_eq(d->addr, 0, 0, 0x1f, 0));
 
 	d = find_virtio_blk();
-	AXV_CHECK(&t, "virtio_blk_found", d != NULL);
+	if (have_vblk)
+		AXV_CHECK(&t, "virtio_blk_found", d != NULL);
+	else
+		axv_test_skip(&t, "virtio_blk_found", "no virtio-blk on the bus");
 	if (d != NULL) {
 		struct ax_pci_dev v = *d; /* probe on a copy; the table stays const */
 		int bar, with_size = 0;

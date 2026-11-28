@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# T022 PCI on QEMU q35: the `pci` suite must pass (kernel/drivers/pci/pci_selftest.c).
+# The guest needs a file-backed virtio-blk device (snapshot, so the image is never written):
+#   tests/boot/pci-q35-run.sh builds it under a private dir in the host-tests cache and passes
+#   `-- -drive if=none,id=vd0,file=IMG,format=raw,snapshot=on -device virtio-blk-pci,drive=vd0`
+# axv-test cases cannot carry extra QEMU args yet (no such key in axv_case.py), so this file is NOT a
+# .case in tests/boot/cases/ (the harness and `make test` only glob cases/*.case): a plain run would
+# boot WITHOUT the virtio-blk and the device checks would skip. Run it with
+#   tests/boot/pci-q35-run.sh ISO        (the script reads memory/smp/firmware/timeout from this file)
+# When L08 adds an extra-args key, move this back to tests/boot/cases/pci-q35.case.
+name=pci-q35
+image=${AXV_ISO:-../../../build/axiovarn.iso}
+timeout=90
+expect_suites=pci
+accel=auto
+firmware=uefi
+memory=512M
+smp=1
