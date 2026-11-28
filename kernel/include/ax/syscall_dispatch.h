@@ -180,7 +180,13 @@ typedef struct ax_syscall_ops {
     int (*set_fs_base)(uint64_t base);                         /* arch: write FS base MSR / save for context switch */
     uint64_t (*get_fs_base)(void);
     int64_t (*set_tid_address)(uint64_t uptr);                 /* returns tid; uptr range-checked, may be 0 */
-    int (*random_fill)(void *buf, size_t n);                   /* 0 or -errno; blocks until seeded */
+    /* getrandom backend: the SAME contract as L16's `long ax_rng_getrandom(void *buf, size_t n, unsigned flags)`
+     * (T020, kernel/include/ax/random.h), so boot code assigns `.random_fill = ax_rng_getrandom` once that header is in
+     * main. The dispatcher passes its VALIDATED flags (a subset of NONBLOCK 1 | RANDOM 2 | INSECURE 4, never
+     * RANDOM|INSECURE) unchanged, and calls with 1 <= n <= 256 only. Must return exactly n (bytes written) or -errno
+     * (-AX_EAGAIN when not seeded and not INSECURE); any other return is treated as a backend bug (-AX_EINVAL).
+     * Unseeded + INSECURE bytes are NOT cryptographically secure. */
+    long (*random_fill)(void *buf, size_t n, unsigned flags);
     int64_t (*unlink)(const char *kpath);
     /* ---- rev 8: the dash `sh -c` set (signatures approved by L05) ----
      * fcntl: cmd is one of AX_F_DUPFD/GETFD/SETFD/GETFL/SETFL/DUPFD_CLOEXEC (others rejected -EINVAL by the
