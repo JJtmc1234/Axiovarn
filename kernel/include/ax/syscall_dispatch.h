@@ -238,6 +238,14 @@ typedef struct ax_syscall_ops {
     int64_t (*getpgrp)(void);
     int64_t (*setsid)(void);
     int64_t (*getsid)(int64_t pid);
+    /* Signals to processes/threads (W11 adapters ax_proc_sys_kill/tkill/tgkill; NULL = -ENOSYS). Ids and sig are C ints (low 32 bits,
+     * sign-extended). Already rejected by the dispatcher (PROBED): sig outside 0..64 -> EINVAL (sig 0 is the existence probe and
+     * reaches the backend); kill pid INT_MIN -> ESRCH (so the backend never negates it); tkill tid <= 0 and tgkill tgid <= 0 or
+     * tid <= 0 -> EINVAL. kill pid 0 / -1 / < -1 (groups, everybody) is the backend's. Returns 0 or -errno (a positive result or
+     * one below -4095 is a backend bug -> -EINVAL). */
+    int64_t (*kill)(int64_t pid, int64_t sig);
+    int64_t (*tkill)(int64_t tid, int64_t sig);
+    int64_t (*tgkill)(int64_t tgid, int64_t tid, int64_t sig);
     int64_t (*shutdown)(int how, int status);
     /* pipe/pipe2: backend (L07 VFS/pipe) creates the pipe in the calling process and writes the two fds
      * to kfds[0] (read end) and kfds[1] (write end); returns 0 or -errno (EMFILE, ENFILE, ENOMEM).
@@ -401,6 +409,9 @@ ax_sysret_t ax_do_getpgid(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_getpgrp(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_setsid(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_getsid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_kill(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_tkill(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_tgkill(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup2(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_openat(const ax_syscall_frame_t *f);

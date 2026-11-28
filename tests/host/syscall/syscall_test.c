@@ -135,6 +135,11 @@ static int64_t f_getpgid(int64_t pid) { pg_calls++; pg_a = pid; return pg_ret; }
 static int64_t f_getpgrp(void) { pg_calls++; return pg_ret; }
 static int64_t f_setsid(void) { pg_calls++; return pg_ret; }
 static int64_t f_getsid(int64_t pid) { pg_calls++; pg_a = pid; return pg_ret; }
+/* ---- c4: kill/tkill/tgkill fakes ---- */
+static int k_calls; static int64_t k_a, k_b, k_c, k_ret;
+static int64_t f_kill(int64_t pid, int64_t sig) { k_calls++; k_a = pid; k_b = sig; return k_ret; }
+static int64_t f_tkill(int64_t tid, int64_t sig) { k_calls++; k_a = tid; k_b = sig; return k_ret; }
+static int64_t f_tgkill(int64_t tgid, int64_t tid, int64_t sig) { k_calls++; k_a = tgid; k_b = tid; k_c = sig; return k_ret; }
 
 static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
 {
@@ -710,6 +715,43 @@ int main(void)
       check("getsid_returns_the_id_pid_decoded", call(AX_SYS_getsid, (3ULL << 32) | 8, 0, 0) == 77 && pg_a == 8);
       check("getsid_negative_pid_esrch_backend_not_called", call(AX_SYS_getsid, (uint64_t)-1, 0, 0) == -AX_ESRCH && pg_calls == 1);
       pg_ret = -514; check("getsid_restart_code_reaches_guard_eintr", call(AX_SYS_getsid, 1, 0, 0) == -AX_EINTR);
+      ax_syscall_init(&ops);
+    }
+    /* ---- c4: kill / tkill / tgkill ---- */
+    {
+      check("kill_family_null_slots_enosys", call(AX_SYS_kill, 1, 0, 0) == -AX_ENOSYS && call(AX_SYS_tkill, 1, 0, 0) == -AX_ENOSYS && call(AX_SYS_tgkill, 1, 1, 0) == -AX_ENOSYS);
+      ax_syscall_ops_t ok_ = ops; ok_.kill = f_kill; ok_.tkill = f_tkill; ok_.tgkill = f_tgkill; ax_syscall_init(&ok_);
+      k_ret = 0; k_calls = 0;
+      check("kill_ids_and_sig_reach_backend_exactly", call(AX_SYS_kill, 123, 15, 0) == 0 && k_a == 123 && k_b == 15 && k_calls == 1);
+      check("kill_sig0_existence_probe_reaches_backend", call(AX_SYS_kill, 123, 0, 0) == 0 && k_b == 0 && k_calls == 2);
+      check("kill_sig64_ok", call(AX_SYS_kill, 1, 64, 0) == 0 && k_b == 64);
+      k_calls = 0;
+      check("kill_sig65_einval_backend_not_called", call(AX_SYS_kill, 1, 65, 0) == -AX_EINVAL && k_calls == 0);
+      check("kill_sig_minus1_einval", call(AX_SYS_kill, 1, (uint64_t)-1, 0) == -AX_EINVAL && call(AX_SYS_kill, 1, 0xFFFFFFFFULL, 0) == -AX_EINVAL && k_calls == 0);
+      check("kill_sig_high_bits_ignored_2p32_is_sig0", call(AX_SYS_kill, 1, 1ULL << 32, 0) == 0 && k_b == 0);
+      check("kill_pid_high_bits_ignored_sign_extended", call(AX_SYS_kill, (1ULL << 32) | 77, 9, 0) == 0 && k_a == 77);
+      k_calls = 0;
+      check("kill_group_pids_pass_through_0_minus1_minus5", call(AX_SYS_kill, 0, 0, 0) == 0 && k_a == 0 && call(AX_SYS_kill, (uint64_t)-1, 0, 0) == 0 && k_a == -1 && call(AX_SYS_kill, (uint64_t)-5, 0, 0) == 0 && k_a == -5 && k_calls == 3);
+      k_calls = 0;
+      check("kill_int_min_pid_esrch_backend_not_called", call(AX_SYS_kill, 0x80000000ULL, 0, 0) == -AX_ESRCH && call(AX_SYS_kill, (uint64_t)INT32_MIN, 0, 0) == -AX_ESRCH && k_calls == 0);
+      k_ret = -AX_EPERM; check("kill_backend_eperm_passthrough", call(AX_SYS_kill, 1, 9, 0) == -AX_EPERM);
+      k_ret = -AX_ESRCH; check("kill_backend_esrch_passthrough", call(AX_SYS_kill, 999999999, 0, 0) == -AX_ESRCH);
+      k_ret = 1; check("kill_positive_result_backend_bug_einval", call(AX_SYS_kill, 1, 0, 0) == -AX_EINVAL);
+      k_ret = -4096; check("kill_result_below_4095_einval", call(AX_SYS_kill, 1, 0, 0) == -AX_EINVAL);
+      k_ret = 0; k_calls = 0;
+      check("tkill_reaches_backend", call(AX_SYS_tkill, 55, 10, 0) == 0 && k_a == 55 && k_b == 10 && k_calls == 1);
+      check("tkill_tid_0_and_minus1_einval_backend_not_called", call(AX_SYS_tkill, 0, 0, 0) == -AX_EINVAL && call(AX_SYS_tkill, (uint64_t)-1, 0, 0) == -AX_EINVAL && k_calls == 1);
+      check("tkill_sig65_einval", call(AX_SYS_tkill, 55, 65, 0) == -AX_EINVAL && k_calls == 1);
+      check("tkill_tid_sign_extended_from_32_bits", call(AX_SYS_tkill, (1ULL << 32) | 6, 0, 0) == 0 && k_a == 6);
+      k_calls = 0;
+      check("tgkill_reaches_backend", ({ ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_tgkill; g.arg[0] = 10; g.arg[1] = 11; g.arg[2] = 12; ax_syscall_dispatch(&g) == 0; }) && k_a == 10 && k_b == 11 && k_c == 12 && k_calls == 1);
+      #define TGK(a, b, c) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_tgkill; g_.arg[0] = (a); g_.arg[1] = (b); g_.arg[2] = (c); ax_syscall_dispatch(&g_); })
+      check("tgkill_tgid_0_or_minus1_einval", TGK(0, 5, 0) == -AX_EINVAL && TGK((uint64_t)-1, 5, 0) == -AX_EINVAL && k_calls == 1);
+      check("tgkill_tid_0_or_minus1_einval", TGK(5, 0, 0) == -AX_EINVAL && TGK(5, (uint64_t)-1, 0) == -AX_EINVAL && k_calls == 1);
+      check("tgkill_sig65_and_minus1_einval", TGK(5, 5, 65) == -AX_EINVAL && TGK(5, 5, (uint64_t)-1) == -AX_EINVAL && k_calls == 1);
+      k_ret = -AX_ESRCH; check("tgkill_wrong_tgid_tid_pair_backend_esrch", TGK(5, 6, 0) == -AX_ESRCH && k_calls == 2);
+      k_ret = -514; check("tgkill_restart_code_reaches_guard_eintr", TGK(5, 6, 0) == -AX_EINTR);
+      #undef TGK
       ax_syscall_init(&ops);
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);

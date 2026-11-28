@@ -683,6 +683,31 @@ ax_sysret_t ax_do_getsid(const ax_syscall_frame_t *f)
     return ret_id(OPS->getsid(pid));
 }
 
+/* ---- kill / tkill / tgkill (c4) ---- */
+#define SIG_OK(sig) ((sig) >= 0 && (sig) <= 64)   /* PROBED: -1 and 65 are EINVAL, 0 is the existence probe */
+ax_sysret_t ax_do_kill(const ax_syscall_frame_t *f)
+{
+    int64_t pid = id_arg(f->arg[0]), sig = id_arg(f->arg[1]);
+    if (!OPS || !OPS->kill) return ENOSYS_R;
+    if (!SIG_OK(sig)) return AX_ERR(AX_EINVAL);
+    if (pid == (int64_t)INT32_MIN) return AX_ERR(AX_ESRCH);   /* PROBED; keeps the backend from negating INT_MIN */
+    return ret_zero(OPS->kill(pid, sig));
+}
+ax_sysret_t ax_do_tkill(const ax_syscall_frame_t *f)
+{
+    int64_t tid = id_arg(f->arg[0]), sig = id_arg(f->arg[1]);
+    if (!OPS || !OPS->tkill) return ENOSYS_R;
+    if (tid <= 0 || !SIG_OK(sig)) return AX_ERR(AX_EINVAL);
+    return ret_zero(OPS->tkill(tid, sig));
+}
+ax_sysret_t ax_do_tgkill(const ax_syscall_frame_t *f)
+{
+    int64_t tgid = id_arg(f->arg[0]), tid = id_arg(f->arg[1]), sig = id_arg(f->arg[2]);
+    if (!OPS || !OPS->tgkill) return ENOSYS_R;
+    if (tgid <= 0 || tid <= 0 || !SIG_OK(sig)) return AX_ERR(AX_EINVAL);
+    return ret_zero(OPS->tgkill(tgid, tid, sig));
+}
+
 #define REG(nr, fn, nm, na, fl) do { \
     ax_syscall_entry_t e_ = { fn, nm, na, fl }; (void)ax_syscall_register(nr, &e_); } while (0)
 
@@ -736,6 +761,9 @@ void ax_syscall_init(const ax_syscall_ops_t *ops)
     REG(AX_SYS_getpgrp, ax_do_getpgrp, "getpgrp", 0, 0);
     REG(AX_SYS_setsid, ax_do_setsid, "setsid", 0, 0);
     REG(AX_SYS_getsid, ax_do_getsid, "getsid", 1, 0);
+    REG(AX_SYS_kill, ax_do_kill, "kill", 2, 0);
+    REG(AX_SYS_tkill, ax_do_tkill, "tkill", 2, 0);
+    REG(AX_SYS_tgkill, ax_do_tgkill, "tgkill", 3, 0);
     REG(AX_SYS_dup, ax_do_dup, "dup", 1, 0);
     REG(AX_SYS_dup2, ax_do_dup2, "dup2", 2, 0);
     REG(AX_SYS_openat, ax_do_openat, "openat", 4, 0);
