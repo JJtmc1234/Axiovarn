@@ -61,9 +61,12 @@ endif
 # Delegation targets: iso run debug test modules clean distclean (written by L02-W06).
 -include make/targets.mk
 
-.PHONY: all help defconfig menuconfig oldconfig config-check
+.PHONY: all help doctor version defconfig menuconfig oldconfig config-check
 
 all: $(KERNEL)
+
+# version.h is generated before the kernel is built (order-only; the rule for $(KERNEL) lives in kernel/Makefile.inc).
+$(KERNEL): | version
 
 # If nobody supplied a rule for the kernel yet, fail loudly instead of "nothing to be done".
 ifeq ($(wildcard kernel/Makefile.inc kernel/*/Makefile.inc),)
@@ -94,6 +97,15 @@ $(AX_CONFIG_MK) $(AX_AUTOCONF_H): $(CONFIG)
 	$(Q)mkdir -p $(dir $(AX_CONFIG_MK)) $(dir $(AX_AUTOCONF_H))
 	$(Q)python3 scripts/genconfig.py --config $(CONFIG) --mk $(AX_CONFIG_MK) --header $(AX_AUTOCONF_H)
 
+# ---- tools check and version stamp -----------------------------------------
+doctor:
+	@CC='$(CC)' LD='$(LD)' MAKE='$(MAKE)' scripts/check-tools.sh
+
+# Runs on every build via the kernel's order-only dependency; version.sh is a no-op when unchanged.
+version:
+	@$(call ax_need,scripts/version.sh,L02-W10)
+	$(Q)CONFIG='$(CONFIG)' BUILD='$(BUILD)' scripts/version.sh
+
 # ---- help ----------------------------------------------------------------
 help:
 	@echo 'Axiovarn build system'
@@ -109,6 +121,8 @@ help:
 	@echo '  debug        boot the ISO in QEMU waiting for a debugger'
 	@echo '  test         run the boot tests; exit code is the harness exit code'
 	@echo '  modules      build loadable modules'
+	@echo '  doctor       check that required host tools are installed'
+	@echo '  version      regenerate $(BUILD)/generated/ax/version.h'
 	@echo 'Cleaning:'
 	@echo '  clean        remove $(BUILD)/ only'
 	@echo '  distclean    clean, and remove $(CONFIG)'

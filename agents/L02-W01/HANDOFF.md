@@ -16,3 +16,11 @@ Facts as of the last commit of Makefile (agents/L02-W01 branch):
    menuconfig/oldconfig, genconfig (scripts absent), make/targets.mk integration (file absent).
 Known wart: with .config present and scripts/genconfig.py absent, config.mk remake prints a "not yet available" error (ignored by -include, make still exits 0).
 Config targets (defconfig/oldconfig/menuconfig) and generated-file rules were not assigned to anyone in the plan; I put minimal ones in Makefile; flag to L02.
+
+## Update (after L02's wiring request)
+- Merged scripts/check-tools.sh (W09 7033c15) and scripts/version.sh (W10 7fdc72a) by `git checkout <sha> -- <file>` (their files unchanged).
+- New targets: `doctor` (runs check-tools.sh with CC LD MAKE), `version` (runs version.sh with CONFIG BUILD). `$(KERNEL): | version` order-only, so
+  version.h is generated before the kernel on every build (rule for KERNEL itself is L06's).
+- CC/LD default fix: `ifeq ($(origin CC),default)` -> clang / ld.lld. Proven: `make doctor` reports clang 23.1.3 + ld.lld; `make -p -n` shows CC = clang, LD = ld.lld;
+  `CC=gcc make -p -n` shows CC = gcc. `make version` rc 0 and wrote build/generated/ax/version.h.
+- Still not run: real kernel build, iso/run/test, parallel build of real objects (no kernel/Makefile.inc yet).
