@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Build each syscall-compat group (gcc -static -nostdlib -ffreestanding) and run it on the HOST
 # Linux. Evidence label: HOST-ORACLE (host Linux behaviour, NOT Axiovarn, NOT QEMU).
-# Usage: run-host.sh [group.c ...]   default: every ../*/*.c except framework/
+# Usage: run-host.sh [group.c ...]   default: every <syscall-compat>/*/*.c except in framework/ (AXT_GROUPS_DIR overrides the parent)
 # Logs:  ~/.cache/axiovarn/L10-W10/logs/<timestamp>/<group>.log  (+ summary.txt)
 # Every group run is bounded: AXT_TIMEOUT seconds (default 120). On expiry timeout(1) sends SIGKILL to the
 #        whole process group (timeout puts the group in its own pgrp), "TIMEOUT <group>" is printed and the
@@ -11,7 +11,10 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 if [ $# -gt 0 ]; then srcs=("$@"); else
-  srcs=(); for f in "$FW_DIR"/../*/*.c; do case $f in "$FW_DIR"/*) ;; *) [ -f "$f" ] && srcs+=("$f");; esac; done
+  # groups live in sibling dirs of framework/ (override the parent with AXT_GROUPS_DIR); the framework dir
+  # itself (self-tests) is excluded by directory name.
+  GD=${AXT_GROUPS_DIR:-$FW_DIR/..}
+  srcs=(); for f in "$GD"/*/*.c; do [ -f "$f" ] || continue; [ "$(basename "$(dirname "$f")")" = framework ] && continue; srcs+=("$f"); done
 fi
 [ ${#srcs[@]} -gt 0 ] || { echo "run-host: no group sources found" >&2; exit 66; }
 ts=$(date +%Y%m%d-%H%M%S)

@@ -18,6 +18,10 @@ done
 chk "pass: exit 0" '[ "$(cat $W/pass.rc)" = 0 ]'
 chk "pass: SUMMARY pass=8 fail=0 skip=1" 'grep -qx "SUMMARY pass=8 fail=0 skip=1" $W/pass.out'
 chk "pass: scratch removed" '[ -z "$(ls -A $W/s-pass)" ]'
+# default group discovery: finds sibling dirs, skips framework/
+mkdir -p "$W/groups/good" "$W/groups/framework"; cp "$FW_DIR/selftest/pass.c" "$W/groups/good/g.c"; cp "$FW_DIR/selftest/neg.c" "$W/groups/framework/n.c"
+AXT_CACHE=$W AXT_GROUPS_DIR=$W/groups bash "$FW_DIR/run-host.sh" >"$W/disc.out" 2>&1; echo $? >"$W/disc.rc"
+chk "discovery: finds good/g.c, skips framework/, rc 0" '[ "$(cat $W/disc.rc)" = 0 ] && grep -q "^ok   good-g:" $W/disc.out && ! grep -q "framework-n" $W/disc.out'
 # -Werror include-both proof: axt.h + <ax/abi_types.h> + axt_linux.h, no redefinition.
 $AXT_CC $AXT_CFLAGS -Werror "$FW_DIR/selftest/includeboth.c" -o "$W/incboth" 2>"$W/incboth.err"; ibrc=$?
 chk "include-both: compiles under -Werror" '[ $ibrc = 0 ]'
