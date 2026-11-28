@@ -1,6 +1,6 @@
 # Axiovarn root Kconfig.
 # Syntax subset (see agents/L02-W02/HANDOFF.md): mainmenu, config, bool, int, string,
-# prompt, default [if], depends on, select, range, help, menu/endmenu, source.
+# prompt, default [if], depends on, select, range, help, menu/endmenu, source (glob).
 # Conditions are limited to: SYM, !SYM, A && B, A || B (no comparisons).
 
 mainmenu "Axiovarn kernel configuration"
@@ -98,3 +98,7 @@ config MODULE_UNLOAD
 	default y
 
 endmenu
+
+# Kernel units own their options. Every kernel/<unit>/Kconfig is picked up here by glob.
+# A glob with no match is not an error, so adding a unit needs no edit to this file.
+source "kernel/*/Kconfig"
