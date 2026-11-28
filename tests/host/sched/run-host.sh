@@ -10,6 +10,6 @@ cc -std=gnu11 -Wall -Wextra -Werror -O1 -g -DAX_HOST_TEST $SCHED_DEFS $INC -mgen
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -g -DAX_HOST_TEST $INC -mgeneral-regs-only -fno-pie -c \
    kernel/sched/switch.c -o "$out/switch.o"
 cc -std=gnu11 -Wall -Wextra -Werror -O1 -g -DAX_HOST_TEST $INC -fno-pie -no-pie \
-   "$out/sched.o" "$out/switch.o" kernel/arch/x86_64/sched_arch.c tests/host/sched/alloc_stub.c tests/host/sched/test_sched.c -o "$out/test_sched"
+   "$out/sched.o" "$out/switch.o" tests/host/sched/arch_fpu_host.c tests/host/sched/alloc_stub.c tests/host/sched/test_sched.c -o "$out/test_sched"
 echo "AXV-TEST BEGIN sched"
 "$out/test_sched"
