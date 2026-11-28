@@ -9,6 +9,23 @@ Status: DRAFT skeleton. Nothing below is claimed as working until its evidence l
 - **run in QEMU with a log**: the AX_BOOT_TEST kernel booted in QEMU and the serial log is kept. Names the log.
 - **not run**: written, never executed. Treat as unverified.
 
+## Decision for JJ: trust the hypervisor's RDRAND/RDSEED?
+**Who decided what:** L16 chose the current default (TRUST_HV). Archie accepted it. JJ has not decided. This section asks JJ to confirm or change it.
+
+**The default today.** `AX_ENTHW_POLICY_DEFAULT` is a compile-time option, default `TRUST_HV` (like Linux's trust-CPU default). `STRICT` is available (`-DAX_ENTHW_POLICY_DEFAULT=AX_ENTHW_POLICY_STRICT`). Credits per input byte: RDSEED 8 bits, RDRAND 4 bits (a haircut, it is DRBG output), TSC jitter 1 bit and 0 under any hypervisor. The seeded threshold is 256 credited bits.
+
+**What this means.** Under KVM the `seeded` state rests on trusting the host's RDSEED, which crediting at 8 bits per byte assumes delivers full entropy. The guest cannot verify that, not the host CPU, not the hypervisor. Under TCG `-cpu max` the emulated RDRAND/RDSEED draw from the host, so `seeded` there means we trust the host's entropy. It is a policy choice, not a measurement. Nothing in the tests shows the output is random (see "Evidence so far").
+
+**Consequence of each choice** (from entropy_hw.h and random.h; the STRICT build has not been run by me):
+- **TRUST_HV (current):** QEMU tests under KVM and TCG `-cpu max` reach `seeded`, so `rng_get_bytes` and `ax_rng_getrandom` return bytes and the in-kernel suite runs its seeded cases. The price is the trust assumption above. Only `-cpu qemu64` stays `unseeded`.
+- **STRICT:** every source is credited 0 under a hypervisor, so every QEMU test stays below `seeded`. Then `rng_get_bytes` returns -1 and `ax_rng_getrandom` returns `-AX_EAGAIN` unless the caller passes `AX_RNG_INSECURE`, whose bytes are not cryptographically secure. The in-kernel seeded cases print SKIP. `tests/boot/random.sh` as written requires `seeded` when the mask shows RDRAND/RDSEED worked, so it would FAIL under STRICT. **If STRICT becomes the default, `random.sh` needs an expected-state change** (under a hypervisor it would have to expect not-seeded whatever the mask says) and its host test cases need the same change. Anything else needing random bytes in a QEMU test (for example AT_RANDOM, per the header) would not get secure bytes. On real hardware without a hypervisor, STRICT would still credit RDSEED and RDRAND. That is untested.
+
+**What JJ has to decide:**
+1. Keep TRUST_HV as the default, or make STRICT the default.
+2. If STRICT, whether test builds may still use TRUST_HV so QEMU tests can reach `seeded`. This is possible because the option is compile-time. A release kernel and a test kernel would then behave differently.
+3. Whether the 8 / 4 / 1 bit credits are acceptable, or should be lowered. This affects how many bytes are needed to reach 256 bits, not whether trust is needed.
+No hardware outside QEMU has been tested, so nothing here covers a real machine.
+
 ## Interface (frozen by L16)
 `rng_init`, `rng_add_entropy`, `rng_get_bytes` (negative return until seeded), `rng_seed_state`, `rng_hw_source_mask`. Header: kernel/include/ax/random.h.
 
@@ -53,9 +70,9 @@ From `~/.cache/axiovarn/L16-W01/logs/serial-tcg.log` and `serial-kvm.log` (W01's
 - Note: scripts/run-qemu.sh uses `-cpu max` under TCG, not `qemu64`. `max` may expose RDRAND, so my TCG result can differ from W01's. I will report what I measure.
 
 ## Policy (L16 decision, now implemented)
-RDRAND/RDSEED are credited under a hypervisor, as with Linux's trust-CPU default. Expected: KVM reaches `seeded`, TCG stays `weak`. `weak` under TCG is expected and is not a failure. `tests/boot/random.sh` fails any other state for the accel used. Plainly:
+RDRAND/RDSEED are credited under a hypervisor, as with Linux's trust-CPU default. Measured results (see "Evidence so far"): KVM `-cpu host` is `seeded`, TCG `-cpu max` is `seeded` (it exposes RDRAND/RDSEED), and TCG `-cpu qemu64` is `unseeded` (the kernel prints `unseeded`, not `weak`; jitter is credited 0 under a hypervisor). `unseeded` under `qemu64` is expected and is not a failure. `tests/boot/random.sh` keys the expected state to the `sources=` mask the kernel prints, not to the accel: bit 8 or 9 set requires `seeded`, neither requires not seeded. Plainly:
 - Under KVM the guest cannot verify the host CPU's RDRAND. `seeded` means "we chose to trust it", not "it was shown to be random".
-- Under TCG, jitter comes from the host clock through the emulator. It is not independent entropy and gets no credit.
+- Under TCG, RDRAND/RDSEED emulation draws from the host, so `seeded` there means we trust the host's entropy. TCG jitter comes from the host clock through the emulator, is not independent entropy, and gets no credit.
 
 ## In-kernel check (W03)
 Under `AX_BOOT_TEST` only, suite `random` (BEGIN, PASS/FAIL/SKIP `random.<case>`, END). Cases: seed line consistent with `rng_seed_state()`; if state 2, two 32-byte `rng_get_bytes` calls return 0, differ, and are not all zero; if state below 2, `rng_get_bytes` returns -1 and writes no bytes. Below state 2 the state-2 cases are SKIP, never PASS.
