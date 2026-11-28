@@ -9,7 +9,8 @@ set -u
 W=$(mktemp -d -p "$AXT_CACHE" chklinux.XXXXXX 2>/dev/null || { mkdir -p "$AXT_CACHE"; mktemp -d -p "$AXT_CACHE" chklinux.XXXXXX; }) || exit 70
 trap 'rm -rf "$W"' EXIT
 run() { # $1 dir with axt_linux.h ; prints failures, returns count
-  local H=$1/axt_linux.h c=$W/chk.c
+  local H=$1/axt_linux.h c=$W/chk.c ABI=$ROOT/kernel/include/ax/abi_types.h
+  [ -f "$1/ax/abi_types.h" ] && ABI=$1/ax/abi_types.h
   {
     echo '#define _GNU_SOURCE'
     for h in poll.h sys/select.h sys/resource.h sys/time.h time.h sys/random.h signal.h sys/wait.h sys/mman.h \
@@ -17,8 +18,9 @@ run() { # $1 dir with axt_linux.h ; prints failures, returns count
     echo "#include \"$H\""
     echo '#define AXC(a,b) _Static_assert((long long)(a)==(long long)(b), #a " != " #b);'
     # glibc names that differ or are unsigned long casts: SA_RESETHAND etc. compare as unsigned.
-    sed -n 's/^#define AX_\([A-Z0-9_]*\) .*/\1/p' "$H" | grep -v '^\(WIFEXITED\|WEXITSTATUS\|WIFSIGNALED\|WTERMSIG\|WIFSTOPPED\|WSTOPSIG\|WCOREDUMP\|SA_RESTORER\)$' |
-      while read -r n; do echo "AXC((unsigned)AX_$n, (unsigned)$n)"; done
+    # names from the stopgap header AND from the real <ax/abi_types.h> (if the host defines NAME too)
+    { sed -n 's/^#define AX_\([A-Z0-9_]*\) .*/\1/p' "$H"; sed -n 's/^#define AX_\([A-Z0-9_]*\)[[:space:]]\{1,\}[-(0-9].*/\1/p' "$ABI"; } | sort -u | grep -v '^\(WIFEXITED\|WEXITSTATUS\|WIFSIGNALED\|WTERMSIG\|WIFSTOPPED\|WSTOPSIG\|WCOREDUMP\|SA_RESTORER\|NSIG\|SIG_DFL\|SIG_IGN\|SIG_ERR\|SIGRTMIN\|SIGRTMAX\)$' |
+      while read -r n; do printf '#if defined(%s) && defined(AX_%s)\nAXC((unsigned)AX_%s, (unsigned)%s)\n#endif\n' "$n" "$n" "$n" "$n"; done
     cat <<'EOT'
 _Static_assert(sizeof(struct ax_pollfd)==sizeof(struct pollfd), "pollfd size");
 _Static_assert(__builtin_offsetof(struct ax_pollfd,events)==__builtin_offsetof(struct pollfd,events), "pollfd events");
@@ -38,17 +40,21 @@ EOT
   } >"$c"
   # SA_RESTORER is kernel-uapi only (not in glibc <signal.h>): check against asm/signal.h text.
   local sr ar; sr=$(sed -n 's/^#define SA_RESTORER[[:space:]]*\(0x[0-9a-fA-F]*\).*/\1/p' /usr/include/asm/signal.h | head -1)
-  ar=$(sed -n 's/^#define AX_SA_RESTORER \(0x[0-9a-fA-F]*\).*/\1/p' "$H")
+  ar=$(sed -n 's/^#define AX_SA_RESTORER[[:space:]]\{1,\}\(0x[0-9a-fA-F]*\).*/\1/p' "$H" "$ABI" | head -1)
   if [ -z "$sr" ] || [ "$((sr))" != "$((ar))" ]; then echo "SA_RESTORER mismatch or missing in /usr/include/asm/signal.h"; return 1; fi
-  local out; out=$($AXT_CC -std=gnu11 -Wall -Wextra -Werror -fsyntax-only -I "$ROOT/kernel/include" -I "$1" "$c" 2>&1)
+  local out; out=$($AXT_CC -std=gnu11 -Wall -Wextra -Werror -fsyntax-only -I "$1" -I "$ROOT/kernel/include" "$c" 2>&1)
   local rc=$?
   [ $rc -eq 0 ] || echo "$out" | grep -m5 'static assertion failed\|error:'
   return $rc
 }
 if [ "${1:-}" = --negative ]; then
-  mkdir "$W/neg"; cp "$FW_DIR/axt_linux.h" "$W/neg/"
-  sed -i 's/AX_CLOCK_BOOTTIME 7/AX_CLOCK_BOOTTIME 8/; s/AX_POLLHUP 0x10/AX_POLLHUP 0x11/; s/int16_t events; int16_t revents/int16_t revents; int16_t events/' "$W/neg/axt_linux.h"
+  mkdir -p "$W/neg/ax"; cp "$FW_DIR/axt_linux.h" "$W/neg/"; cp "$ROOT"/kernel/include/ax/*.h "$W/neg/ax/"
+  # mutate stopgap items (constant + struct size) and real abi_types.h items (constant + struct layout)
+  sed -i 's/AX_FUTEX_WAKE 1/AX_FUTEX_WAKE 2/; s/AX_LOCK_NB 4/AX_LOCK_NB 5/; s/rlim_cur, rlim_max;/rlim_cur;/' "$W/neg/axt_linux.h"
+  sed -i 's/define AX_POLLHUP\([[:space:]]*\)0x10/define AX_POLLHUP\10x11/; s/define AX_CLOCK_BOOTTIME\([[:space:]]*\)7/define AX_CLOCK_BOOTTIME\18/; s/int16_t events;/int32_t events;/' "$W/neg/ax/abi_types.h"
+  cmp -s "$FW_DIR/axt_linux.h" "$W/neg/axt_linux.h" && { echo "FAIL --negative: stopgap mutation did not apply"; exit 1; }
+  cmp -s "$ROOT/kernel/include/ax/abi_types.h" "$W/neg/ax/abi_types.h" && { echo "FAIL --negative: abi_types mutation did not apply"; exit 1; }
   if run "$W/neg"; then echo "FAIL check-linux --negative: mutation NOT detected"; exit 1; fi
-  echo "PASS check-linux --negative: mutated header rejected [HOST-TOOL]"; exit 0
+  echo "PASS check-linux --negative: mutated stopgap and abi_types.h rejected [HOST-TOOL]"; exit 0
 fi
 if run "$FW_DIR"; then echo "PASS check-linux: axt_linux.h matches host headers [HOST-TOOL]"; else echo "FAIL check-linux"; exit 1; fi
