@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Host check: musl's x86_64 arch layer agrees with the Axiovarn syscall ABI header.
 # Usage: check-abi.sh <ax/syscall.h> [musl-src-dir]
 # 1. Every X(name, nr) in AX_LINUX_SYSCALLS must equal musl's __NR_name in arch/x86_64/bits/syscall.h.in.

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Fetch, verify, extract and patch the pinned musl release (owner L05-W02).
 # Usage: fetch.sh        Env: BUILD (default build), VER (default: contents of VERSION; needs musl-$VER.sums), MUSL_SRC
 # Source lands in $MUSL_SRC, default $BUILD/userspace/musl/src (what build.sh expects), patches/*.patch applied.
