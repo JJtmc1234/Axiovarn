@@ -17,6 +17,7 @@
  * Freestanding: no libc, no allocation, no logging (host-testable as is).
  */
 #include <ax/random.h>
+#include <ax/syscall.h> /* AX_EINVAL, AX_EAGAIN */
 
 #define RNG_REKEY_BLOCKS 0x10000u /* 4 MiB of output per key at most */
 
@@ -282,20 +283,12 @@ static void rekey_from_stream(uint8_t blk[64])
 		rng.key[i] = blk[i];
 }
 
-int rng_get_bytes(void *buf, size_t n)
+/* Caller holds the lock and has checked the state is RNG_SEEDED. */
+static void get_bytes_seeded(void *buf, size_t n)
 {
 	uint8_t *dst = buf;
 	uint8_t nonce[12], blk[64];
 	uint32_t ctr = 0;
-	unsigned long fl;
-
-	if (!buf && n)
-		return -2;
-	RNG_LOCK(fl);
-	if (rng.state != RNG_SEEDED) {
-		RNG_UNLOCK(fl);
-		return RNG_ERR_NOTSEEDED;
-	}
 
 	if (rng.pending >= RNG_RESEED_BITS)
 		reseed();
@@ -322,6 +315,84 @@ int rng_get_bytes(void *buf, size_t n)
 	rng_chacha20_block(rng.key, ctr, nonce, blk);
 	rekey_from_stream(blk);
 	wipe(blk, sizeof blk);
+}
+
+int rng_get_bytes(void *buf, size_t n)
+{
+	unsigned long fl;
+
+	if (!buf && n)
+		return -2;
+	RNG_LOCK(fl);
+	if (rng.state != RNG_SEEDED) {
+		RNG_UNLOCK(fl);
+		return RNG_ERR_NOTSEEDED;
+	}
+	get_bytes_seeded(buf, n);
 	RNG_UNLOCK(fl);
 	return 0;
+}
+
+/* Best effort bytes before seeding. NOT cryptographically secure. Never reads
+ * uninitialised memory: rng is zero-initialised static storage. Does not touch
+ * the credit or seed state; only advances the call counter so calls differ. */
+static void get_bytes_insecure(uint8_t *dst, size_t n)
+{
+	struct b2s c;
+	static const uint8_t tag[] = "rng-insecure";
+	uint8_t k[32], nonce[12], blk[64], cc[8];
+	uint32_t ctr = 0;
+
+	for (int i = 0; i < 8; i++)
+		cc[i] = (uint8_t)(rng.calls >> (8 * i));
+	rng.calls++;
+	for (int i = 0; i < 12; i++)
+		nonce[i] = 0;
+	b2s_init(&c);
+	b2s_update(&c, rng.key, 32);
+	b2s_update(&c, rng.pool, 32);
+	b2s_update(&c, cc, 8);
+	b2s_update(&c, tag, sizeof tag - 1);
+	b2s_final(&c, k);
+	while (n) {
+		size_t take = n < 64 ? n : 64;
+
+		rng_chacha20_block(k, ctr++, nonce, blk);
+		for (size_t i = 0; i < take; i++)
+			dst[i] = blk[i];
+		dst += take;
+		n -= take;
+	}
+	wipe(k, sizeof k);
+	wipe(blk, sizeof blk);
+}
+
+long ax_rng_getrandom(void *buf, size_t n, unsigned flags)
+{
+	unsigned long fl;
+	long ret = (long)n;
+
+	if (n > AX_RNG_GETRANDOM_MAX)
+		return -AX_EINVAL;
+	if (!buf && n)
+		return -AX_EINVAL;
+	if (n == 0)
+		return 0;
+	RNG_LOCK(fl);
+	if (rng.state == RNG_SEEDED) {
+		get_bytes_seeded(buf, n);
+	} else if (flags & AX_RNG_INSECURE) {
+		get_bytes_insecure(buf, n);
+	} else {
+		/*
+		 * TODO(blocking getrandom): without AX_RNG_NONBLOCK Linux would
+		 * sleep here until seeded. There is no waitqueue yet (needs an
+		 * interruptible ax_waitq wait from block_intr, W08/W09), so
+		 * both blocking and NONBLOCK return -EAGAIN for now. The
+		 * wait goes here: drop the lock, wait for RNG_SEEDED, retry.
+		 */
+		ret = -AX_EAGAIN;
+	}
+	RNG_UNLOCK(fl);
+	return ret;
 }

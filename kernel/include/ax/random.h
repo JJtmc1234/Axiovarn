@@ -59,4 +59,27 @@ void rng_chacha20_block(const uint8_t key[32], uint32_t counter,
 /* BLAKE2s-256 (RFC 7693, unkeyed) one-shot, exported for known-answer tests. */
 void rng_blake2s(const void *data, size_t n, uint8_t out[32]);
 
+/*
+ * ADDITIVE (L16, for L05's getrandom handler): flags have the same values as
+ * Linux GRND_*. The caller validates flags and chunks copy-out (n <= 256).
+ * Errors are -AX_EINVAL / -AX_EAGAIN from <ax/syscall.h>.
+ *   n > AX_RNG_GETRANDOM_MAX         -> -AX_EINVAL (also NULL buf with n > 0)
+ *   seeded (state 2)                 -> fills buf, returns n
+ *   unseeded + AX_RNG_INSECURE       -> fills buf, returns n. These bytes are
+ *                                       NOT cryptographically secure: they are
+ *                                       a hash of whatever the pool holds plus
+ *                                       a counter, and are predictable if little
+ *                                       or no entropy was added. Never use them
+ *                                       for keys, nonces or tokens.
+ *   unseeded, no INSECURE            -> -AX_EAGAIN, with or without NONBLOCK.
+ *                                       Blocking is not implemented (no
+ *                                       waitqueue yet); see the TODO in random.c.
+ * AX_RNG_RANDOM is accepted and ignored (one pool). RNG_LOCK/RNG_UNLOCK apply.
+ */
+#define AX_RNG_NONBLOCK      1u
+#define AX_RNG_RANDOM        2u
+#define AX_RNG_INSECURE      4u
+#define AX_RNG_GETRANDOM_MAX 256u
+long ax_rng_getrandom(void *buf, size_t n, unsigned flags);
+
 #endif
