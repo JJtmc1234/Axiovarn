@@ -86,6 +86,11 @@ void   ax_console_flush(void);
  * ax_console_init() (then it writes nothing).  Sinks used this way should
  * themselves be polling-safe (no IRQ, no locks) - AX_CSINK_EARLY marks those. */
 void   ax_console_emergency_write(const char *s, size_t n);
+/* Same guarantees as ax_console_emergency_write (lock-free, no allocation,
+ * panic-safe, tolerates NULL/0, safe before ax_console_init) but SKIPS sinks
+ * flagged AX_CSINK_SERIAL.  For callers that already wrote the serial port
+ * themselves, so bytes are not sent twice on COM1. */
+void   ax_console_emergency_write_nonserial(const char *s, size_t n);
 
 /* Input: thin wrappers over ax/inring.h. */
 #define AX_CREAD_NONBLOCK 0x01u

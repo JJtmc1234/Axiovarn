@@ -125,6 +125,15 @@ void ax_console_emergency_write(const char *s, size_t n)
     }
 }
 
+void ax_console_emergency_write_nonserial(const char *s, size_t n)
+{
+    if (!s || !n) return;
+    for (size_t i = 0; i < AX_CONSOLE_MAX_SINKS; i++) {
+        struct ax_console_sink *k = *(struct ax_console_sink * volatile *)&sinks[i];
+        if (k && k->write && !(k->flags & AX_CSINK_SERIAL)) k->write(k, s, n);
+    }
+}
+
 size_t ax_console_input_push(enum ax_conin_src src, const uint8_t *buf, size_t len)
 {
     size_t n = 0;
