@@ -70,12 +70,14 @@ for o in 'set_fs_base get_fs_base arch_copy_from_user arch_copy_to_user'.split()
 for o in 'console_write console_read console_winsize'.split(): owner[o] = 'console (L06/L07)'
 NONOPS = {'fds_bound', 'unknown_syscall'}
 owner['ioctl'] = 'tty/devfs ioctl (L07 T021, unassigned in main)'
-owner['random_fill'] = 'L16 T020: backend op, NULL in main, header kernel/include/ax/random.h not in main'
+owner['random_fill'] = 'L16 T020 ax_rng_getrandom in kernel/core/random.c; assigned only in the QEMU ring-3 test kmain, in no boot ops table'
 owner['shutdown'] = 'test only (ops_test_shutdown.c, -DAX_TEST_BUILD)'
 def backend(o):
     w = owner.get(o, 'unknown owner')
     if o in wired: return f'{o}: in main ({w})'
     if o == 'shutdown' and os.path.exists('kernel/syscall/ops_test_shutdown.c'): return f'{o}: test build only ({w})'
+    if o == 'random_fill' and os.path.exists('kernel/core/random.c') and os.path.exists('kernel/include/ax/random.h'):
+        return f'{o}: implemented in main, not installed ({w})'
     return f'{o}: not in main ({w})'
 ht = R('tests/host/syscall/syscall_test.c').split('\n')
 sf = R('tests/qemu/syscall-ring3/selftest.c')
@@ -115,11 +117,13 @@ cell = lambda l, i: l.split('|')[i].strip()
 registered = [l for l in rows if 'no -> -ENOSYS' not in l and 'only (not in main)' not in l]
 noh = [cell(l, 2) for l in lin if 'no -> -ENOSYS' in l]
 nobackend = [l for l in registered if 'not in main' in cell(l, 5) or 'test build only' in cell(l, 5)]
+notinst = [l for l in registered if 'implemented in main, not installed' in cell(l, 5)]
+nobackend = [l for l in nobackend if l not in notinst]
 internal = [l for l in registered if cell(l, 5).startswith('none needed')]
 commit = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
 section = f"""{HEAD}
 Generated from tree state `{commit}` by `tests/host/syscall/status_table.py{' --abi-ref ' + sys.argv[sys.argv.index('--abi-ref') + 1] if '--abi-ref' in sys.argv else ''}`; `status_table.py --check` fails if this section differs from a fresh generation (that line is ignored), `--write` regenerates it. Every cell is read from files, so each is checkable by grep.
-**The subset:** `AX_LINUX_SYSCALLS` in `kernel/include/ax/syscall.h` has {len(lin)} entries{' (' + str(len(extra)) + ' of them only from --abi-ref, marked "only (not in main)")' if extra else ''}, plus the native `ax_procinfo` (4096) as the last row. **Counts:** {len(registered)} rows have a handler ({len(lin) - len(noh)} Linux entries + the native one); {len(noh)} Linux entries have none and return -ENOSYS; of the {len(registered)} registered handlers {len(internal)} need no backend op (answered inside the dispatcher), {len(nobackend)} depend on a backend op that is **not in main** (none has a backend in main: `kernel/syscall/ops_wire.c` compiles to nothing because `kernel/include/ax/proc.h` is not in main; the only op wiring is the test-only `shutdown`), and 0 have a backend in main.
+**The subset:** `AX_LINUX_SYSCALLS` in `kernel/include/ax/syscall.h` has {len(lin)} entries{' (' + str(len(extra)) + ' of them only from --abi-ref, marked "only (not in main)")' if extra else ''}, plus the native `ax_procinfo` (4096) as the last row. **Counts:** {len(registered)} rows have a handler ({len(lin) - len(noh)} Linux entries + the native one); {len(noh)} Linux entries have none and return -ENOSYS; of the {len(registered)} registered handlers {len(internal)} need no backend op (answered inside the dispatcher), {len(nobackend)} depend on a backend op that is **not in main**, {len(notinst)} depend on an op whose implementation IS in main but that no boot code installs (`getrandom` -> `ax_rng_getrandom`, L16 T020; its only assignment is the QEMU ring-3 test kmain), and **0 have an installed backend**: no code in main calls `ax_syscall_init` (`kernel/core/main.c` does not) and `kernel/syscall/ops_wire.c` compiles to nothing because `kernel/include/ax/proc.h` is not in main; the only other op wiring is the test-only `shutdown`.
 Columns: **handler** = `REG(AX_SYS_<name>, ax_do_...)` in `kernel/syscall/handlers.c` with its line (`rg 'REG\\(AX_SYS_<name>,' kernel/syscall/handlers.c`). **ops used and backend status** = every `OPS->field` reachable from the handler through helpers in handlers.c, each with its owner; `random_fill` is the L16 (T020) `ax_rng_getrandom` contract, an op that is NULL in main because the header is not in main. **host test** = number of `check("...")` cases in `tests/host/syscall/syscall_test.c` whose statement or setup lines mention `AX_SYS_<name>` (a lower bound), one example name; all use stub backends. **QEMU** = the number is loaded into eax in `tests/qemu/syscall-ring3/selftest.c` (test `syscall.ring3_dispatch`, stub backends, `tests/qemu/syscall-ring3/run.sh`): proves the entry/dispatch path for that number, not a real backend.
 
 """ + '\n'.join(out) + """
