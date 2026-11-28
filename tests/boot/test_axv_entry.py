@@ -63,6 +63,14 @@ class T(unittest.TestCase):
         self.assertEqual((r["outcome"], r["reason"]), ("pass", "banner-only smoke: banner seen"))
         self.assertEqual(judge("Axiovarn kernel booted\n", 126, child_exit=35, **kw)["outcome"], "fail")
 
+    def test_banner_only_ignores_truncated_suite(self):  # L02-W15 race
+        log = ("Axiovarn kernel booted\nAXV-TEST BEGIN boot\nAXV-TEST PASS boot.a\nAXV-TEST PA")
+        kw = dict(expect_suites=[], expect_banner="Axiovarn kernel booted")
+        for rc in (0, 124):
+            r = judge(log, rc, **kw)
+            self.assertEqual(r["outcome"], "pass", r)
+        self.assertEqual(r["suites"], {})
+
     def test_no_expectations_is_harness_error(self):
         case = types.SimpleNamespace(name="c", timeout=5, expect_suites=[], expect_banner=None,
                                      image="x", accel="auto", memory="256M", smp=1)

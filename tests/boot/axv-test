@@ -88,6 +88,12 @@ def banner_only(case):
 def judge_log(case, text, parse):
     """Return (ok, reason, suites, problems) from serial text + expectations."""
     clean = strip_ansi(text)
+    if banner_only(case):
+        # Smoke case: AXV-TEST lines are irrelevant (the run is stopped at the
+        # banner, so a suite may be cut off mid-line). Judge the banner only.
+        if case.expect_banner in clean:
+            return True, "ok", {}, []
+        return False, "expected banner %r not found" % case.expect_banner, {}, []
     res = parse(text)
     suites = {}
     for name, s in res.suites.items():
