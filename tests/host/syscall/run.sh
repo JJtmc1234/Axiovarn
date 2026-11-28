@@ -23,8 +23,9 @@ T=$(mktemp -d "$C/syscall.XXXXXX"); trap 'rm -rf "$T"' EXIT
   kernel/core/random.c -o "$T/tb"
 "$T/tb"
 # boot_ops.c must need neither heap nor pmm: its undefined symbols are exactly the arch/rng/serial/dispatcher ones.
+# -fno-pic -fno-pie: gcc defaults to PIE and then lists _GLOBAL_OFFSET_TABLE_ in nm -u; the kernel is not built PIC, so the list stays exact.
 if command -v nm >/dev/null 2>&1; then
-  "$CC" -std=c11 -ffreestanding -fno-stack-protector -Ikernel/include -c kernel/syscall/boot_ops.c -o "$T/bo.o"
+  "$CC" -std=c11 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -Ikernel/include -c kernel/syscall/boot_ops.c -o "$T/bo.o"
   U=$(nm -u "$T/bo.o" | awk '{print $NF}' | sort | tr '\n' ' ')
   W="ax_arch_copy_from_user ax_arch_copy_to_user ax_arch_get_fs_base ax_arch_set_fs_base ax_rng_getrandom ax_syscall_init serial_putc "
   if [ "$U" = "$W" ]; then echo "AXV-TEST PASS syscall_boot.no_heap_no_pmm_undefined_symbols_exact ($U)"
