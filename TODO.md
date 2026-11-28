@@ -11,7 +11,7 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T005 | P1 | AVAILABLE | | Physical memory manager and page tables (0.0.2) |
 | T006 | P1 | IN_PROGRESS | L04 | IDT, exceptions, APIC and timer (0.0.2) |
 | T007 | P1 | CLAIMED | L03 | Interactive serial and framebuffer console (0.0.2) |
-| T008 | P1 | AVAILABLE | | Scheduler, threads and ELF loading (0.0.3) |
+| T008 | P1 | CLAIMED | L05 | Scheduler, threads and ELF loading (0.0.3) |
 | T009 | P1 | IN_PROGRESS | L07 | VFS and first filesystems (tmpfs, FAT32, ISO 9660, ext4) |
 | T010 | P1 | CLAIMED | L05 | Port musl libc and a first userspace with a shell |
 | T011 | P2 | AVAILABLE | | Structured JSONL kernel log and dmesg interface |
