@@ -9,10 +9,13 @@ mkdir -p "$base" || exit 2
 T=$(mktemp -d "$base/xhci-mut.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT INT TERM
 SRC=kernel/drivers/usb/xhci_ring.c
-survived=0; killed=0; broken=0
+survived=0; killed=0; crashed=0; broken=0
+ONLY=$1            # optional: run only the mutant with this name
 # name@old text@new text@(optional) which occurrence; "\n" and "\t" in the text are newline/tab; first occurrence is replaced
 while IFS='@' read -r name old new nth; do
   [ -n "$name" ] || continue
+  [ -z "$ONLY" ] || [ "$ONLY" = "$name" ] || continue
+  case $name in inject-*) [ "$ONLY" = "$name" ] || continue ;; esac   # crash probe: only when asked by name
   python3 -I - "$SRC" "$T/m.c" "$old" "$new" "${nth:-1}" <<'PY' || { echo "MUTANT-SETUP-FAIL $name (pattern not found)"; broken=$((broken+1)); continue; }
 import sys
 src, dst, old, new, nth = sys.argv[1:6]
@@ -29,7 +32,7 @@ PY
   case $rc in
     0) echo "SURVIVED  $name"; survived=$((survived+1)) ;;
     3) echo "NOBUILD   $name"; broken=$((broken+1)) ;;
-    99) echo "CRASHED   $name (fatal signal, exit 99, no core)"; killed=$((killed+1)) ;;
+    99) echo "CRASHED   $name (fatal signal, exit 99, no core): a FINDING, not a clean kill"; crashed=$((crashed+1)) ;;
     *) echo "killed    $name"; killed=$((killed+1)) ;;
   esac
 done <<'LIST'
@@ -55,6 +58,7 @@ busy-check-removed@if (r->cmd_pending_phys) {                     /* an earlier@
 bad-slot-transfer-stashed@if (slot == 0 || slot > x->max_slots) {\n\t\t\tif (++r->n_bad_slot@if (0) {\n\t\t\tif (++r->n_bad_slot
 stash-overflow-unchecked@if (r->xfer_count >= XHCI_STASH_XFER) {@if (0) {
 doorbell-not-rung@xhci_ring_doorbell(x, 0, 0);@
+inject-crash-NULL-store@r->n_events++;@*(volatile int *)0 = 0;   /* deliberate, only to prove exit 99 and no core */
 LIST
-echo "mutants: $killed killed, $survived survived, $broken did not apply/build"
-[ "$survived" = 0 ] && [ "$broken" = 0 ]
+echo "mutants: $killed caught by failing checks, $crashed caught by crash (exit 99), $survived missed, $broken did not apply/build"
+[ "$survived" = 0 ] && [ "$broken" = 0 ] && [ "$crashed" = 0 ]
