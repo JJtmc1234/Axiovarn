@@ -1,2 +1,2 @@
 # L06-W05 HANDOFF
-Nothing in progress. Merged main; awaiting assignment from L06.
+serial.c/serial.h done and compile-checked. Runtime untested until a bootable ISO exists. Next: test in QEMU, report to L06.
