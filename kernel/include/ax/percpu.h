@@ -1,24 +1,41 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* ax/percpu.h - per-CPU block and GS convention (T034, L04-W02). x86-64.
+/* ax/percpu.h - per-CPU block and GS contract (T034, L04-W02). x86-64.
  *
- * GS CONVENTION (who owns what)
- *   Kernel mode (ring 0 outside the entry/exit stubs):  GS_BASE        = &ax_percpu_array[cpu]
- *                                                        KERNEL_GS_BASE = the user's GS value (0 today)
- *   User mode (ring 3):                                  GS_BASE        = the user's GS value (0 today)
- *                                                        KERNEL_GS_BASE = &ax_percpu_array[cpu]
- *   The two are exchanged by SWAPGS and only there:
- *     - isr.S entry/exit: swapgs iff the interrupted/returned-to CS has RPL 3 (test on the frame's CS,
- *       exit looks at the TARGET frame's CS). Ring 0 -> ring 0 interrupts never touch GS.
- *     - SYSCALL stub (usermode.c syscall_entry): swapgs first thing, swapgs right before SYSRET. It
- *       uses gs:0 (kstack_top) and gs:8 (user_rsp scratch) before any C runs.
- *     - Explicit ring-3 drops that do not come from an interrupt (ax_enter_user*, which write both MSRs
- *       and do NOT swapgs) leave GS_BASE = user, KERNEL_GS_BASE = &percpu, which the next entry's
- *       swapgs turns back into the kernel-mode state above.
- *   Consequence: ax_percpu()/ax_cpu_index() are valid in any kernel context EXCEPT between such an
- *   explicit write of GS_BASE and the next ring 3 entry. Never call them from the entry stubs before
- *   their swapgs or after the exit swapgs.
- *   An AP must run ax_percpu_install() (both MSRs) before its first interrupt can be taken and before
- *   its first return to ring 3 (SYSRET/IRETQ with swapgs would otherwise load a garbage GS).
+ * GS CONTRACT (the invariant; everything else follows from it)
+ *   In ring 0, ALWAYS:  GS_BASE        = &ax_percpu_array[this cpu]
+ *                       KERNEL_GS_BASE = the user GS value of the thread that will next return to ring 3
+ *   In ring 3:          GS_BASE        = that thread's user GS value (0 until arch_prctl/ELF TLS use it)
+ *                       KERNEL_GS_BASE = &ax_percpu_array[this cpu]
+ *   SWAPGS is executed ONLY at a ring 3 <-> ring 0 transition, never otherwise:
+ *     - isr.S entry: swapgs iff the interrupted frame's CS has RPL 3. Exit: swapgs iff the TARGET frame's
+ *       CS has RPL 3 (the frame being returned to, which after a context switch is another thread's).
+ *       Ring 0 -> ring 0 interrupts (kernel threads, boot code, idle, nested IRQs) never touch GS, so
+ *       "unswapped" kernel contexts need nothing special: they simply keep GS_BASE = percpu.
+ *       isr.S already implements exactly this (it decides on CS only, never on MSR contents).
+ *     - SYSCALL stub (usermode.c syscall_entry): swapgs first thing, swapgs right before SYSRET.
+ *   Per-thread user GS: when the scheduler switches to a thread that will return to ring 3, it must
+ *   have that thread's user GS value in KERNEL_GS_BASE (and save the outgoing thread's: its user GS
+ *   is in KERNEL_GS_BASE while in ring 0). That is L05's schedule(); it already saves fs_base.
+ *
+ *   STATUS ON MAIN (read from the code, NOT run): usermode.c does NOT yet follow this contract.
+ *   ax_usermode_init and ax_enter_user* write GS_BASE=0 and KERNEL_GS_BASE=&percpu while still in ring 0
+ *   (the inverse state, "as if swapped") and then return to ring 3 WITHOUT swapgs. That works for the
+ *   explicit drop, but (a) ax_percpu()/gs: accesses are invalid in ring 0 after such a write, and (b) an
+ *   isr.S exit from a ring 0 context to a ring 3 frame would swapgs from that state and reach ring 3
+ *   with GS_BASE=&percpu and KERNEL_GS_BASE=0, so the next SYSCALL/interrupt entry would run with GS 0.
+ *   Converting usermode.c to the contract is L05-W12's change (ax_percpu_install() sets the ring 0
+ *   state; explicit drops would swapgs after loading the user GS into KERNEL_GS_BASE).
+ *
+ *   NMI / #DF / #MC: they can arrive between SYSCALL and its swapgs, or between the exit swapgs and
+ *   SYSRET, i.e. in ring 0 with the WRONG GS. isr.S cannot tell (CS is 0x08 in both cases). Handlers
+ *   for those vectors must not use gs: until they have checked, e.g. by reading GS_BASE against
+ *   ax_percpu_array. Not solved here.
+ *
+ *   AP bring-up: an AP calls ax_percpu_install() (GS_BASE = its block, KERNEL_GS_BASE = 0) before its
+ *   first interrupt can be taken and before its first return to ring 3. Also per AP: EFER.SCE, STAR,
+ *   LSTAR, SFMASK (usermode.c's MSRs are per CPU) and its own TSS/GDT.
+ *   ax_percpu()/ax_cpu_index() are valid in any ring 0 context that satisfies the invariant, and not
+ *   inside the entry stubs before their swapgs / after their exit swapgs.
  *
  * HOW CPUs GET THEIR BLOCK: all blocks come from the static array ax_percpu_array[AX_MAX_CPUS]
  * (BSS, no heap needed). The BSP calls ax_percpu_claim() for itself during early boot and once per AP
