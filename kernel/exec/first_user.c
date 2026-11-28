@@ -17,6 +17,9 @@
 
 static uint64_t fu_entry, fu_sp;   /* one first-user boot per kernel run */
 
+/* First ring-3 entry is ax_enter_user() from a real thread: it writes GS_BASE/KERNEL_GS_BASE itself (usermode.c, W12). Do NOT start init by
+ * returning through an isr frame from an unswapped boot context: the swapgs on that path would hand ring 3 the kernel GS (W12's QEMU probe).
+ * ax_usermode_init is NOT called here (ax_sched_boot_init did; a second call would overwrite percpu.kstack_top and TSS.RSP0). */
 static void init_thread(void *arg)
 {
 	(void)arg;
