@@ -69,3 +69,10 @@ Caveat: usable MiB is unrounded sum of USABLE entries; one run each, not repeate
 - Scratch/logs/images under ~/.cache/axiovarn/L06-W13/ (<5 GB), delete after each run, never /tmp.
 - Every QEMU run: explicit `-display none` (or run-qemu.sh --headless), serial to a file. No GUI programs. My earlier runs already used headless/-display none.
 - Pending: L04 timer + LAPIC AXV-TEST suites on agent/L06-W06-arch, waiting on W06 for commit/config/markers.
+
+## L04 arch suites run (agent/L06-W06-arch @ 0d3ea06, detached worktree in ~/.cache/axiovarn/L06-W13/arch)
+Local, uncommitted edit only: extern ax_arch_selftest + call after arch_init() in kernel/core/main.c. Headless, serial to file, one run each.
+KVM (-accel kvm -cpu host, UEFI): exceptions 3/0/0, lapic 8/0/0, spurious 2/0/0, timer 3/0/0 (ticks_advance, time_ns_monotonic, tick_rate_plausible PASS), ioapic pass=2 fail=2: FAIL route, FAIL irq_delivered_via_ioapic. lapic_ticks=103 hz=100, mode_x2apic PASS.
+TCG (-cpu max, UEFI): identical counts/results; ticks 99.
+ioapic failures: expected, not an arch result: trial stub ax_mmio_map returns NULL (kernel/core/trial_mmio_stub.c), so ioapic base is NULL. I did not debug further.
+Not run: BIOS boot of this config; repeat runs; x2APIC-off (xAPIC) path.
