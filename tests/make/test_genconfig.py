@@ -188,6 +188,21 @@ class Hardening(unittest.TestCase):
         subprocess.run(['cc', '-I', self.d, p, '-o', os.path.join(self.d, 'l')], check=True)
         self.assertEqual(subprocess.run([os.path.join(self.d, 'l')]).returncode, 0)
 
+    def test_n5_sorted_and_order_independent(self):
+        self.assertEqual(self.gen('CONFIG_B=y\nCONFIG_A2=3\nCONFIG_A=n\nCONFIG_A_1=y\nCONFIG_C="x"\n').returncode, 0)
+        mk1, h1 = open(self.mk).read(), open(self.h).read()
+        names = [l.split('=')[0] for l in mk1.splitlines() if l.startswith('CONFIG_')]
+        self.assertEqual(names, sorted(names))  # byte order: A, A2, A_1, B, C
+        self.assertEqual(names, ['CONFIG_A', 'CONFIG_A2', 'CONFIG_A_1', 'CONFIG_B', 'CONFIG_C'])
+        old = time.time() - 100
+        for p in (self.mk, self.h):
+            os.utime(p, (old, old))
+        self.assertEqual(self.gen('CONFIG_C="x"\nCONFIG_A_1=y\nCONFIG_A=n\nCONFIG_A2=3\nCONFIG_B=y\n').returncode, 0)
+        self.assertEqual((open(self.mk).read(), open(self.h).read()), (mk1, h1))
+        for p in (self.mk, self.h):
+            self.assertEqual(int(os.stat(p).st_mtime), int(old))
+        self.assertEqual(self.gen('CONFIG_C="x"\nCONFIG_A_1=y\nCONFIG_A=n\nCONFIG_A2=3\nCONFIG_B=y\n', '--check').returncode, 0)
+
 
 if __name__ == '__main__':
     unittest.main()
