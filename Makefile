@@ -257,6 +257,12 @@ help:
 	@echo '  test-list    print the available axv-test case names'
 	@echo '  test-iso     build the boot-test kernel+ISO in build/test (CFLAGS + TEST_CFLAGS=-DAX_BOOT_TEST=1);'
 	@echo '               BOOT_TIMEOUT defaults to 0 for this build only; runs nothing'
+	@echo '  release      clean normal ISO in $(BUILD)/release-work, the full test flow, then packaging into'
+	@echo '               RELEASE_DIR/<version>/: ISO, SHA256SUMS, manifest.json, RELEASE-NOTES.md. Refuses a dirty'
+	@echo '               tree unless ALLOW_DIRTY=1, and a HEAD that is not on origin/main unless ALLOW_UNPUSHED=1.'
+	@echo '               Moves RELEASE_DIR/latest-good only when everything is green; RELEASE_DIR survives clean and'
+	@echo '               distclean. Needs tests/boot/axv-test; CASE= is refused. Never overwrites a release'
+	@echo '  release-check  two clean builds with the same SOURCE_DATE_EPOCH; compares kernel and ISO sha256'
 	@echo '  modules      (stub: no modules yet, builds nothing)'
 ifneq ($(wildcard userspace/Makefile.inc),)
 	@echo '  userspace    build userspace programs'
@@ -271,6 +277,8 @@ endif
 	@echo
 	@echo 'Variables (override as VAR=value): ARCH=$(ARCH) BUILD=$(BUILD) KERNEL=$(KERNEL)'
 	@echo '  ISO=$(ISO) CONFIG=$(CONFIG) CC=$(CC) LD=$(LD) CFLAGS=$(CFLAGS) J=$(J) V=$(V)'
+	@echo '  release only: RELEASE_DIR (output directory, default releases), SOURCE_DATE_EPOCH (default: HEAD commit time),'
+	@echo '    ALLOW_DIRTY=1, ALLOW_UNPUSHED=1 (see release above)'
 	@echo '  test only: TEST_BUILD (default BUILD/test), TEST_CFLAGS (default -DAX_BOOT_TEST=1), SMOKE_TIMEOUT (60)'
 	@echo '  BOOT_TIMEOUT (seconds), if set in the environment, reaches mkiso.sh untouched; unset keeps the config value'
 	@echo '  SMOKE_TIMEOUT and BOOT_TIMEOUT must be non-negative integers of at most 4 digits; unset or empty BOOT_TIMEOUT keeps the config value'
