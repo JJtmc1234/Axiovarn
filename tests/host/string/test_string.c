@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Compare kernel/lib/string.c against libc on random buffers and overlaps.
  * Our functions are renamed ax_* via rename.h; libc ones are called through
  * volatile pointers so the compiler cannot fold them. */

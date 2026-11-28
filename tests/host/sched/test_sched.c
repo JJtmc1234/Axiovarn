@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test for kernel/sched: runs the REAL context-switch asm and scheduler on the
  * host (user-mode, on heap stacks). HOST-TESTED only; says nothing about QEMU. */
 #include <stdio.h>

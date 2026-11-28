@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Host test for preemption/wait queues. Needs ax/sched.h; fetched from agent/L05-W08 if absent.
 # Usage: sh tests/host/sched/run-preempt.sh (from repo root)
 set -e

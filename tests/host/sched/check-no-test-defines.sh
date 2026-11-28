@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Guard: AX_SCHED_TEST_* negative-control defines must never be active in a normal build.
 # 1) They may only be passed by tests/qemu/sched.sh. 2) A default preprocess of sched.c must keep
 # the production code paths (wake_pending recording, no queueing in the suspended create).

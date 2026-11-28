@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Test-only ax_alloc stub (host). Never part of the kernel build: kernel/Makefile.inc
  * globs every .c under kernel/, so this directory must be excluded from that glob. */
 #include <stdlib.h>

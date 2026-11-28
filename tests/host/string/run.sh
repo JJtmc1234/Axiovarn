@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Host comparison test + kernel-flags build of kernel/lib/string.c.
 # Scratch goes under ~/.cache/axiovarn/L06-W05/ (not /tmp) and is deleted on exit.
 set -e

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test: initial user stack builder and SYSRET constants (HOST, not QEMU). */
 #include <stdio.h>
 #include <string.h>

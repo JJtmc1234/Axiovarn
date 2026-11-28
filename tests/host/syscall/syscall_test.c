@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host unit test for kernel/syscall pure logic. Prints AXV-TEST markers. HOST-TESTED only. */
 #include <sys/prctl.h>
 #include "ax_random_contract.h"

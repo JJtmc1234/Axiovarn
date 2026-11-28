@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* TEST-ONLY fallback copy of L06's ax/alloc.h contract (declarations identical).
  * Searched after kernel/include, so the real header wins once it is on this branch. */
 #ifndef AX_ALLOC_H
