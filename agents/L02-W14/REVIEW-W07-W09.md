@@ -1,6 +1,6 @@
 # Review of W07 (tests/make) and W09 (scripts/check-tools.sh), T002
 
-Reviewer: L02-W14. Date: 2026-11-28. Status: BLOCKED, nothing to review yet.
+Reviewer: L02-W14. Date: 2026-11-28. Status: W09 REVIEWED (below). W07 still PENDING, no tests/ committed yet.
 
 ## Evidence
 - Branches agent/L02-W07 and agent/L02-W09 are each 3 commits ahead of main; all 3 are STATE/HANDOFF/merge commits.
@@ -9,17 +9,39 @@ Reviewer: L02-W14. Date: 2026-11-28. Status: BLOCKED, nothing to review yet.
 - No top-level Makefile exists on any L02 branch either (W01 is also idle, 3 commits ahead), so even a W07 test suite would have nothing to run against.
 - I mutated nothing and verified nothing. No claim about correctness of either deliverable is made here.
 
-## Plan for the real review (once code lands)
-W07 (tests/make, `make check-make`): for each test, apply a mutation to a COPY of the Makefile (never their files) and require the suite to go red:
-1. `test` target swallows the delegate's exit code (append `|| true`) -> must fail.
-2. Missing delegate script produces silent success instead of "not yet available (owner Lxx)" -> must fail.
-3. `clean` removes more than build/ (e.g. also .config) -> must fail; `distclean` must not remove source files.
-4. `iso`/`run` skip env passthrough (AXV_ISO, AXV_BUILD, AXV_CONFIG) -> must fail.
-5. Parallel `make -j8` race: break an ordering dependency -> must fail (run repeatedly, not once).
-6. Variable overrides (BUILD=, CC=, CFLAGS appended not replaced) ignored -> must fail.
-Also check: tests use stubs only (no real QEMU, no disk writes), exit non-zero when any case fails, and a stub that exits 1/2 propagates unchanged.
+## W09: scripts/check-tools.sh (agent/L02-W09 @ 7033c15), reviewed 2026-11-28
 
-W09 (check-tools.sh, `make doctor`): run with PATH restricted to hide each of clang, ld.lld, make, xorriso, qemu-system-x86_64, OVMF, limine in turn; each must be named in output and exit non-zero; with all present exit 0. Verify it is read-only (strace or inspect for writes), does not hardcode "OK", and finds OVMF via real path probing.
+Method: ran the script for real on Mother (read only, no mutation of W09's files). Scratch dir: session scratchpad. Host has every tool, so "missing" cases were produced by env overrides and by a PATH made only of symlinks.
 
-## Verdict
-Cannot approve or reject. Re-request review when W07 and W09 commit real files.
+### Verified working
+- Baseline, all tools present: every line ok, `doctor: all required tools present`, rc=0. Versions real (clang 23.1.3, QEMU 11.1.2, Limine 12.9.4).
+- Each of CC, LD, MAKE, XORRISO, QEMU, PYTHON3, LIMINE pointed at a nonexistent program: names exactly that tool, hint printed, rc=1 (7/7).
+- Same 7 hidden by removing from a restricted PATH (the real mechanism): 7/7 rc=1, correct tool named.
+- Two missing at once: both listed, count 2, rc=1.
+- Optional git and qemu-img missing: "optional" lines, rc=0.
+- Non-executable file named clang on PATH: reported MISSING (correct).
+- OVMF_CODE=/nope: MISSING rc=1. LIMINE_DIR nonexistent / empty / partial: MISSING, lists exactly the absent files, rc=1.
+- Flags: -h rc=0, -x rc=2 with usage on stderr, -q prints only problems plus summary.
+- Read only: strace of the script shows no write-mode open, unlink, rename or mkdir by the script itself (the only O_RDWR attempt and eventfd writes come from `qemu-system-x86_64 --version`). Runs fine from an unwritable cwd and with `env -i`, stdin from /dev/null.
+- Portability: bash-as-sh and busybox ash both pass. `sh -n` clean, shellcheck clean.
+- Integration: W01's Makefile `doctor` target passes CC/LD/MAKE and already maps make's default CC=cc / LD=ld to clang / ld.lld, so the default `make doctor` checks the right programs.
+
+### Findings (none blocks T002; ordered by importance)
+1. FALSE PASS, OVMF_CODE accepts a directory: `OVMF_CODE=/tmp` -> "all required tools present", rc=0. `[ -r ]` is true for directories. Same for an empty (0-byte) file. Fix: `[ -f "$OVMF_CODE" ] && [ -s "$OVMF_CODE" ]`. Same `-f`/`-s` test for the autodetected paths and for the four Limine files (0-byte limine files were accepted, rc=0).
+2. FALSE MISSING, CC/LD with arguments: `CC="clang --target=x86_64-elf"` or `CC="ccache clang"` -> MISSING (looks up the whole string), rc=1. Users do set CC this way. Fix: check only the first word (`set -- $CC; prog=$1`), or document that CC must be a bare program name. Low risk today because the contract defaults are bare names.
+3. NO TIMEOUT on `--version`: a tool whose --version hangs makes the script hang forever (verified, killed by timeout 8 with rc 124). Fix: wrap with `timeout 5` when available.
+4. ONLY PRESENCE IS CHECKED: a tool that exits 1 with no output (`XORRISO=./bad`) is shown `ok`. Acceptable for "is it installed", but then the line should not imply a working tool. Optional: warn when --version exits non-zero.
+5. Minor: `OVMF_CODE=` (empty string) silently falls back to autodetect, which is reasonable but undocumented. Extra positional arguments are ignored (rc=0). OVMF VARS file is not checked; QEMU run scripts may need it (ask L06). No check that limine's version matches the BOOTX64.EFI files.
+
+### W09 verdict
+Mostly honest and works: it fails loudly and correctly for missing tools in every case I could produce, and does not hardcode success. Findings 1 to 3 are cheap fixes; please have W09 fix 1 (a real false-pass) before T002 is called done.
+
+## W07: tests/make
+PENDING. Not committed when this was written. Plan for the review once it lands (mutate a COPY of the Makefile, never their files):
+1. `test` target swallows the delegate's exit code (append `|| true`) -> suite must go red.
+2. Missing delegate script gives silent success instead of "not yet available (owner Lxx)" -> must go red.
+3. `clean` removes more than build/ (e.g. .config) -> red; `distclean` must not remove source files.
+4. `iso`/`run` skip env passthrough (AXV_ISO, AXV_BUILD, AXV_CONFIG) -> red.
+5. Break an ordering dependency and run `make -j8` repeatedly (not once) -> red.
+6. Ignore overrides (BUILD=, CC=) or replace instead of append CFLAGS -> red.
+Also: stubs only (no real QEMU, no disk writes), non-zero exit when any case fails, stub exits 1/2 propagate unchanged, `make check-make` exists.
