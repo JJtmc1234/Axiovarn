@@ -62,4 +62,10 @@ int ax_gdt_ap_prepare(struct ax_percpu *p);
 void ax_gdt_ap_load(struct ax_percpu *p);
 #endif /* AX_ARCH_ENABLE_SMP */
 
+#if defined(AX_ARCH_ENABLE_SMP) && AX_ARCH_ENABLE_SMP
+/* The BSP's static TSS, for ax_percpu_claim(lapic_id, ax_gdt_bsp_tss()) on index 0 (T034). Exists only
+ * with AX_ARCH_ENABLE_SMP=1, so the default image does not change. */
+struct ax_tss *ax_gdt_bsp_tss(void);
+#endif
+
 #endif

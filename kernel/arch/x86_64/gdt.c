@@ -34,6 +34,13 @@ uint64_t ax_gdt_ist_top(int ist)
 	return tss.ist[ist - 1];
 }
 
+#if defined(AX_ARCH_ENABLE_SMP) && AX_ARCH_ENABLE_SMP
+struct ax_tss *ax_gdt_bsp_tss(void)
+{
+	return &tss;
+}
+#endif
+
 void ax_gdt_set_rsp0(uint64_t rsp0)
 {
 	tss.rsp[0] = rsp0;
