@@ -22,7 +22,6 @@ tests/host/random/check_lock_default.sh:B:6fa81270bd:KNOWN:L16:2026-12-31:fix pe
 tests/host/random/run.sh:B:6fa81270bd:KNOWN:L16:2026-12-31:fix pending ~16
 tests/host/run-all.sh:A:5dd0c4310a:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~80
 tests/host/string/run.sh:B:bdac5bdcce:KNOWN:L06:2026-12-31:fix pending ~9
-tests/host/syscall/run.sh:B:ce9a1e04be:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d ~8
 tests/installer/run-all.sh:B:261823ceb6:KNOWN:L09:2026-12-31:fix pending ~43
 tests/installer/run-qemu-tests.sh:A:1cefe5a910:KNOWN:L09:2026-12-31:fix pending ~63
 tests/installer/run-qemu-tests.sh:B:1c7bc24d11:KNOWN:L09:2026-12-31:fix pending ~40
@@ -36,22 +35,15 @@ tests/make/test_cflags.sh:A:9ce5b3bb55:SAFE:L02:-:SB/SB_BASE come from tests/mak
 tests/make/test_cflags.sh:A:ec3113ec8d:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~30
 tests/make/test_cflags.sh:A:ee18d2cadf:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~19
 tests/make/test_cleanup_hygiene.sh:A:a6ad339fa0:SAFE:L02:-:rm only of sentinel paths matching "$HOME/.cache/axiovarn"/.axhyg-sentinel-* (case guard), which the test planted itself; reviewed ~26
-tests/make/test_cleanup_hygiene.sh:T:9798498d39:SAFE:L02:-:message text in a check() label, not a path; reviewed ~120
 tests/make/test_delegates.sh:A:2c8fa93c92:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~38
 tests/make/test_exit_codes.sh:A:9fa6b87ae1:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~38
 tests/make/test_rm_safety.sh:A:486705c774:SAFE:L02:-:the test builds FAKE Makefiles inside its own mktemp sandbox to prove rm safety ~20
 tests/make/test_rm_safety.sh:A:e96b2981f0:SAFE:L02:-:the test builds FAKE Makefiles inside its own mktemp sandbox to prove rm safety ~24
 tests/make/test_robustness.sh:A:8c58ac18e3:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~28
 tests/make/test_smoke_fallback.sh:A:5307fd1aae:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~21
-tests/qemu/syscall-ring3/run.sh:A:a5a1c50169:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d ~41
-tests/qemu/syscall-ring3/run.sh:A:d47f49ad97:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d ~26
-tests/qemu/syscall-ring3/run.sh:B:97c5ed561a:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d ~25
 tests/serial/run.sh:B:bdac5bdcce:KNOWN:L06:2026-12-31:fix pending ~6
 tests/translation/aarch64/run.sh:B:e18768bfe3:KNOWN:L15:2026-12-31:fix pending ~6
 tools/installer/check-guard-bypass.sh:B:b8438e9798:KNOWN:L09:2026-12-31:fix pending ~29
 tools/installer/check-private-data.sh:B:033181948a:KNOWN:L09:2026-12-31:fix pending ~24
 tools/installer/check-private-data.sh:B:62f5db5eca:KNOWN:L09:2026-12-31:fix pending ~13
 tools/installer/run-overlay.sh:B:625898abee:KNOWN:L09:2026-12-31:fix pending ~11
-userspace/musl/build.sh:A:d4a25b6ed9:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~30
-userspace/musl/build.sh:A:e0d8b6961d:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~53
-userspace/musl/fetch.sh:A:1079fb5666:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~48
