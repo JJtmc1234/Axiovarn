@@ -13,7 +13,9 @@ Python API:  check(argv, rw_dirs=(), cwd=None) -> list[str]   (empty = safe)
              assert_safe(argv, ...)  raises GuardError
 
 Policy (deny by default, conservative on anything it cannot prove safe):
-  1. No argument may name or resolve to a path under /dev or /proc, or to
+  1. (Only exception: the real /dev/null, char 1:3, as the entire value of
+     -serial/-monitor/-debugcon/-parallel, e.g. -serial file:/dev/null.)
+     No argument may name or resolve to a path under /dev or /proc, or to
      any block/char device node anywhere (symlinks and relative paths are
      resolved, dangling links into /dev included). Option values are split on
      , = : so file=, fat:, nbd:unix: and friends are all inspected.
@@ -26,7 +28,8 @@ Policy (deny by default, conservative on anything it cannot prove safe):
      lives inside one of rw_dirs (the per-run directory, $AXV_RUN_DIR).
   3. Host passthrough and escape hatches are rejected: host_device,
      host_cdrom, driver=nvme (userspace NVMe/VFIO), usb-host, vfio-*,
-     scsi-generic, json: pseudo-protocol, fat:rw:, -readconfig, -set,
+     scsi-generic, any semihosting spelling (guest access to host files),
+     json: pseudo-protocol, fat:rw:, -readconfig, -set,
      -add-fd, -usbdevice, memory-backend-file, writable -virtfs/-fsdev.
   4. Headless only (JJ/Archie rule: agents never open GUI windows): argv must
      contain "-display none" or -nographic; any other -display value and
@@ -137,6 +140,21 @@ def _under(path, base):
     return path == base or path.startswith(base.rstrip('/') + '/')
 
 
+SINK_OPTS = {'serial', 'monitor', 'debugcon', 'parallel'}
+
+
+def _is_dev_null(r):
+    """True only for the real null device (char 1:3)."""
+    if r != '/dev/null':
+        return False
+    try:
+        st = _stat(r)
+    except (OSError, ValueError):
+        return False
+    return stat.S_ISCHR(st.st_mode) and (
+        os.major(st.st_rdev), os.minor(st.st_rdev)) == (1, 3)
+
+
 def _path_problem(c, cwd):
     """Return a reason string if candidate c is/leads to a device, else None."""
     if not c or len(c) > 4096:
@@ -167,12 +185,16 @@ def _path_problem(c, cwd):
     return None
 
 
-def _scan_token(tok, cwd, out):
+def _scan_token(tok, cwd, out, sink=False):
     low = tok.lower()
+    if sink and tok in ('/dev/null', 'file:/dev/null') and _is_dev_null('/dev/null'):
+        return  # discarding output to the null device is harmless
     if DEV_RE.search(tok):
         out.append('argument mentions /dev: %r' % tok)
     if 'json:' in low:
         out.append('json: pseudo-protocol not allowed: %r' % tok)
+    if 'semihosting' in low:
+        out.append('semihosting lets the guest read/write host files: %r' % tok)
     if 'fat:rw:' in low:
         out.append('writable host directory (fat:rw:): %r' % tok)
     if 'nvme://' in low:
@@ -297,7 +319,8 @@ def check(argv, rw_dirs=(), cwd=None):
         rw = []
     snap_global = any(_opt_name(t) == 'snapshot' for t in argv)
     for i, tok in enumerate(argv):
-        _scan_token(tok, cwd, out)
+        prev = _opt_name(argv[i - 1]) if i else None
+        _scan_token(tok, cwd, out, sink=prev in SINK_OPTS)
         name = _opt_name(tok)
         if name is None:
             continue
