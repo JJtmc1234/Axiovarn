@@ -1,7 +1,6 @@
 # L02-W07 STATE
-
 - Task: T002 tests/make/ + `make check-make` (assigned by L02)
-- Status: tests written; self-checked against a throwaway reference Makefile (NOT the real one, which does not exist yet). Against the real tree they fail with "Makefile missing" until L02-W01 lands.
+- Status: suite complete; run against W01 c74de8c Makefile + W06 ab63b1e targets.mk (scratch copy, not merged).
+- Last real result (W01 bbf3b56 + W06 ab63b1e): 197 checks, 8 fail, all in clean guard: BUILD=/usr and distclean CONFIG=/,"",. not refused (W06). Suite hermetic: env scrubbed, stub kernel rule/genconfig/version/delegates.
 - Files I own: tests/make/{lib.sh,run.sh,check-make.mk,test_*.sh}
-- Open: exact-exit-code passthrough impossible in GNU make (always 2); tests check non-zero + delegate code visible in output. Needs L02 decision. Also contract says "clean removes build/": tests assume $(BUILD).
-- Comms: lead L02 and siblings only.
+- Untested: real mkiso/run-qemu/axv-test, QEMU, defconfig/menuconfig targets (sandbox uses stubs for genconfig.py, version.sh, kernel rule).

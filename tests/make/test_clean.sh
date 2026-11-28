@@ -17,4 +17,19 @@ mkdir -p "$SB/out"; echo x > "$SB/out/kernel.elf"; populate; mk BUILD=out clean
 [ ! -e "$SB/out" ] && pass "clean with BUILD=out removes out/" || fail "clean ignored BUILD=out (out/ still exists)"
 [ -d "$SB/build" ] && pass "clean with BUILD=out leaves default build/ alone" || fail "clean BUILD=out removed build/ instead of out/"
 mk clean >/dev/null; : > "$LOG"; mk clean; assert_eq "clean runs no delegate" 0 "$(wc -l < "$LOG")"
+# ---- safety: clean must refuse dangerous BUILD values and must not even call rm for them ----
+# A shim rm first on PATH records its arguments and deletes nothing, so a missing guard can never hurt the host.
+mkdir -p "$SB/shim"; printf '#!/bin/sh\necho "$@" >> "%s/rm.log"\nexit 0\n' "$SB" > "$SB/shim/rm"; chmod +x "$SB/shim/rm"
+for bad in "/" "" "." ".." "/usr" "$HOME"; do
+  : > "$SB/rm.log"
+  OUT=$(cd "$SB" && PATH="$SB/shim:$PATH" STUB_LOG=$LOG make clean BUILD="$bad" 2>&1); RC=$?
+  assert_rc_nonzero "make clean BUILD='$bad' refuses (non-zero)" $RC
+  assert_eq "make clean BUILD='$bad' did not call rm" 0 "$(wc -l < "$SB/rm.log")"
+done
+for bad in "/" "" "."; do
+  : > "$SB/rm.log"
+  OUT=$(cd "$SB" && PATH="$SB/shim:$PATH" STUB_LOG=$LOG make distclean CONFIG="$bad" 2>&1); RC=$?
+  assert_rc_nonzero "make distclean CONFIG='$bad' refuses (non-zero)" $RC
+  assert_eq "make distclean CONFIG='$bad' did not call rm" 0 "$(wc -l < "$SB/rm.log")"
+done
 finish

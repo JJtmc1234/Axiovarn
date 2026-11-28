@@ -2,6 +2,10 @@
 # Every test builds a throwaway sandbox: a copy of the real top-level Makefile and make/*.mk
 # plus STUB delegate scripts that log what they were called with. Nothing here touches the real tree.
 AX_ROOT=${AX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+# Hermetic: when run via `make check-make`, the outer make exports ARCH/BUILD/KERNEL/ISO/AXV_*/MAKEFLAGS
+# into our environment. Those would override the sandbox Makefile's ?= defaults, so drop them.
+unset ARCH BUILD KERNEL ISO CONFIG CC LD CFLAGS J V AXV_ISO AXV_BUILD AXV_CONFIG \
+      MAKEFLAGS MAKELEVEL MFLAGS MAKEOVERRIDES MAKE_TERMOUT MAKE_TERMERR GNUMAKEFLAGS
 T_PASS=0; T_FAIL=0
 
 pass() { T_PASS=$((T_PASS+1)); echo "  ok   - $1"; }
@@ -29,21 +33,35 @@ new_sandbox() {
   cp "$AX_ROOT/Makefile" "$SB/"
   [ -d "$AX_ROOT/make" ] && cp -r "$AX_ROOT/make" "$SB/make"
   mkdir -p "$SB/scripts" "$SB/tests/boot"
-  make_stub "$SB/scripts/mkiso.sh" mkiso
-  make_stub "$SB/scripts/run-qemu.sh" run-qemu
-  make_stub "$SB/tests/boot/axv-test" axv-test
+  make_stub "$SB/scripts/mkiso.sh" mkiso mkiso
+  make_stub "$SB/scripts/run-qemu.sh" run-qemu run_qemu
+  make_stub "$SB/tests/boot/axv-test" axv-test axv_test
+  # The real Makefile makes iso/run/debug/test depend on $(KERNEL) and `version`: stub those (L06/L10 own the real ones).
+  mkdir -p "$SB/kernel"
+  printf '%s\n' '$(KERNEL):' '	@mkdir -p $(dir $@) && echo stub-kernel > $@' > "$SB/kernel/Makefile.inc"
+  printf '#!/bin/sh\nexit 0\n' > "$SB/scripts/version.sh"; chmod +x "$SB/scripts/version.sh"
+  cat > "$SB/scripts/genconfig.py" <<'GEN'
+import sys
+a = sys.argv
+mk = a[a.index('--mk') + 1]; hdr = a[a.index('--header') + 1]
+import os
+for p, t in ((mk, 'CONFIG_STUB=y\n'), (hdr, '#define CONFIG_STUB 1\n')):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, 'w').write(t)
+GEN
   echo 'CONFIG_STUB=y' > "$SB/.config"
   echo 'int main(void){return 0;}' > "$SB/keep_source.c"
   trap 'rm -rf "$SB"' EXIT
 }
-# make_stub PATH NAME: logs "NAME args | env" (one atomic line), sleeps $STUB_SLEEP, exits $STUB_RC (default 0).
+# make_stub PATH NAME VARNAME: exit code from STUB_RC_<VARNAME> if set, else STUB_RC.
+# (old doc:) logs "NAME args | env" (one atomic line), sleeps $STUB_SLEEP, exits $STUB_RC (default 0).
 make_stub() {
   cat > "$1" <<STUB
 #!/bin/sh
 printf '%s args=[%s] AXV_ISO=%s AXV_BUILD=%s AXV_CONFIG=%s ISO=%s KERNEL=%s BUILD=%s\n' \
   "$2" "\$*" "\$AXV_ISO" "\$AXV_BUILD" "\$AXV_CONFIG" "\$ISO" "\$KERNEL" "\$BUILD" >> "\$STUB_LOG"
 [ -n "\$STUB_SLEEP" ] && sleep "\$STUB_SLEEP"
-exit \${STUB_RC:-0}
+exit \${STUB_RC_$3:-\${STUB_RC:-0}}
 STUB
   chmod +x "$1"
 }
