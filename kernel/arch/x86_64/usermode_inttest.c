@@ -25,6 +25,7 @@
 #include <ax/serial.h>
 #include <ax/limine.h>
 #include <ax/exception.h>
+#include <ax/lapic_timer.h>
 
 void ax_idt_init(void);
 void ax_exceptions_init(void);
@@ -36,6 +37,9 @@ __attribute__((weak)) void *ax_mmio_map(uint64_t phys, size_t len) { (void)phys;
 extern volatile struct limine_hhdm_request limine_hhdm_request;
 
 #define ROUNDS 12
+#define NSYS 300000u           /* phase 2 syscalls (handler enables interrupts) */
+#define NSYS_S "300000"
+#define FAST_HZ 10000u        /* AX_TIMER_MAX_HZ of lapic_timer.c (higher is rejected); LAPIC timer rate during phase 2 so ticks land inside the syscall exit window */
 #define SPIN   60000000u
 #define MIN_RING3_TICKS 20
 #define PG_P 1ULL
@@ -67,6 +71,12 @@ __asm__(
 	"	decl %esi\n	jnz 2b\n"
 	"	movl $39, %eax\n	movq (%rsp), %rdi\n	syscall\n"          /* round done: report */
 	"	subq $1, (%rsp)\n	jnz 1b\n"
+	"	movq $" NSYS_S ", (%rsp)\n"                                   /* phase 2: syscalls whose handler leaves IF=1 */
+	"3:	movl $42, %eax\n	syscall\n"
+	"	cmpq $0x1111, %rbx\n	jne 9f\n	cmpq $0x2222, %rbp\n	jne 9f\n	cmpq $0x3333, %r12\n	jne 9f\n"
+	"	cmpq $0x4444, %r13\n	jne 9f\n	cmpq $0x5555, %r14\n	jne 9f\n	cmpq $0x6666, %r15\n	jne 9f\n"
+	"	cmpq $0x7777, %r8\n	jne 9f\n	cmpq $0x8888, %r9\n	jne 9f\n	cmpq $0x9999, %r10\n	jne 9f\n"
+	"	subq $1, (%rsp)\n	jnz 3b\n"
 	"	movl $60, %eax\n	xorl %edi, %edi\n	syscall\n	ud2\n"
 	"9:	movl $60, %eax\n	movl $2, %edi\n	syscall\n	ud2\n"
 	"axui_end:\n.popsection\n");
@@ -91,7 +101,7 @@ static uint64_t v2p(uint64_t va)
 
 static volatile uint64_t expected_gs;            /* the per-CPU block, read from KERNEL_GS_BASE before entering ring 3 */
 static volatile uint32_t ticks_total, ticks_r3, ticks_k, bad_cs, bad_ss, bad_if, bad_gs;
-static volatile uint32_t rounds_seen, sys_gs_bad, ss_reads, ss_bad;
+static volatile uint32_t rounds_seen, sys_gs_bad, ss_reads, ss_bad, ph2_calls, bad_gs_k, bad_krsp, db_steps, db_bad, db_bad_if;
 
 /* Tick hook: runs in the IRQ path with IF=0, must not printk (serial is not reentrant). */
 static struct ax_regs *tick_hook(struct ax_regs *f)
@@ -107,7 +117,9 @@ static struct ax_regs *tick_hook(struct ax_regs *f)
 		if (ticks_r3 == 1) f->r12 ^= 1;           /* corrupt the saved user r12: user must notice */
 #endif
 	} else {
-		ticks_k++;
+		ticks_k++;   /* taken inside a syscall handler that enabled interrupts: kernel GS, kernel stack */
+		if (rdmsr_(0xC0000101u) != expected_gs) bad_gs_k++;
+		if (f->rsp < 0xffff800000000000ULL) bad_krsp++;   /* a kernel-mode interrupt running on a user stack */
 	}
 	return f;
 }
@@ -123,6 +135,24 @@ static int gp_hook(struct ax_regs *r)
 	return 0;   /* not handled: default panic follows */
 }
 
+/* #DB (single-step) hook: deterministic scan of the syscall exit path. The test handler sets TF just before it returns,
+ * so every instruction of the C epilogue and of the stub's exit traps here (kernel CS). A boundary is "dangerous" when an
+ * interrupt taken there would misbehave: the user rsp is already loaded (rsp in the user half) or SWAPGS already ran
+ * (GS_BASE != per-CPU block). An interrupt can only arrive at a boundary where IF=1, so with the stub's cli every dangerous
+ * boundary must have IF=0 (db_bad_if == 0), and without it db_bad_if > 0. db_bad > 0 proves the scan really sees those
+ * boundaries. */
+static int db_hook(struct ax_regs *r)
+{
+	if ((r->cs & 3) == 0) {
+		db_steps++;
+		if (r->rsp < 0xffff800000000000ULL || rdmsr_(0xC0000101u) != expected_gs) {
+			db_bad++;
+			if (r->rflags & 0x200) db_bad_if++;
+		}
+	}
+	return 1;
+}
+
 static ax_sysret_t sys_hook(ax_syscall_frame_t *f)
 {
 	if (rdmsr_(0xC0000101u) != expected_gs) sys_gs_bad++;
@@ -130,16 +160,23 @@ static ax_sysret_t sys_hook(ax_syscall_frame_t *f)
 		ss_reads++; if (f->arg[0] != AX_SEL_UDATA) ss_bad++;
 		printk("AXV-TEST user ss selector=0x%lx\n", f->arg[0]); return 0;
 	}
+	if (f->nr == 42) {   /* TEST ONLY: leave interrupts enabled on return, as a blocking syscall's wait binder would */
+		if (ph2_calls++ == 0) ax_lapic_timer_set_hz(FAST_HZ);
+		__asm__ volatile("sti" : : : "memory");
+		if ((ph2_calls & 1023) == 1)   /* every 1024th call: single-step the rest of the return path (see db_hook) */
+			__asm__ volatile("pushfq\n\torq $0x100, (%%rsp)\n\tpopfq" : : : "memory", "cc");
+		return 0;
+	}
 	if (f->nr == 39) {
 		rounds_seen++;
 		printk("AXV-TEST round left=%lu ticks=%u ring3_ticks=%u\n", f->arg[0], ticks_total, ticks_r3);
 		return 0;
 	}
 	if (f->nr == 60) {
-		int ok = f->arg[0] == 0 && rounds_seen == ROUNDS && ticks_r3 >= MIN_RING3_TICKS &&
+		int ok = f->arg[0] == 0 && rounds_seen == ROUNDS && ticks_r3 >= MIN_RING3_TICKS && ph2_calls == NSYS && ticks_k > 0 && !bad_gs_k && !bad_krsp && db_steps > 0 && db_bad > 0 && !db_bad_if &&
 		         !bad_cs && !bad_ss && !bad_if && !bad_gs && !sys_gs_bad && ss_reads == 2 && !ss_bad;
-		printk("AXV-TEST usermode_int exit=%lu rounds=%u ticks=%u ring3=%u kernel=%u bad_cs=%u bad_ss=%u bad_if=%u bad_gs=%u sys_gs_bad=%u ss_reads=%u ss_bad=%u\n",
-		       f->arg[0], rounds_seen, ticks_total, ticks_r3, ticks_k, bad_cs, bad_ss, bad_if, bad_gs, sys_gs_bad, ss_reads, ss_bad);
+		printk("AXV-TEST usermode_int exit=%lu rounds=%u ticks=%u ring3=%u kernel=%u bad_cs=%u bad_ss=%u bad_if=%u bad_gs=%u sys_gs_bad=%u ss_reads=%u ss_bad=%u ph2=%u bad_gs_k=%u bad_krsp=%u db_steps=%u db_bad=%u db_bad_if=%u\n",
+		       f->arg[0], rounds_seen, ticks_total, ticks_r3, ticks_k, bad_cs, bad_ss, bad_if, bad_gs, sys_gs_bad, ss_reads, ss_bad, ph2_calls, bad_gs_k, bad_krsp, db_steps, db_bad, db_bad_if);
 		printk("AXV-TEST %s usermode_int.ring3_timer_interrupts\n", ok ? "PASS" : "FAIL");
 		printk("AXV-TEST END usermode_int\n");
 		outb_(0xf4, ok ? 0x10 : 0x11);
@@ -160,6 +197,7 @@ void __wrap_kmain(void)
 	ax_timer_init();
 	ax_timer_set_tick_hook(tick_hook);
 	ax_exception_set_hook(13, gp_hook);
+	ax_exception_set_hook(1, db_hook);
 
 	hhdm = limine_hhdm_request.response->offset;
 	uint64_t *cur = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));

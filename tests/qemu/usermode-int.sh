@@ -11,7 +11,8 @@ cd "$(dirname "$0")/../.."
 mode=run; DEFS=-DAX_USERMODE_INTTEST
 [ "${1:-}" = --negative ] && { mode=neg; DEFS="$DEFS -DAX_USERMODE_INT_NEG"; }
 [ "${1:-}" = --negative-oldstar ] && { mode=oldstar; DEFS="$DEFS -DAX_USERMODE_INT_OLDSTAR"; QEMU_TIMEOUT=${QEMU_TIMEOUT:-25}; }
-[ -n "${1:-}" ] && [ "$1" != --negative ] && [ "$1" != --negative-oldstar ] && { echo "usage: $0 [--negative|--negative-oldstar]" >&2; exit 64; }
+[ "${1:-}" = --negative-nocli ] && { mode=nocli; DEFS="$DEFS -DAX_USERMODE_TEST_NO_CLI"; }
+[ -n "${1:-}" ] && [ "$1" != --negative ] && [ "$1" != --negative-oldstar ] && [ "$1" != --negative-nocli ] && { echo "usage: $0 [--negative|--negative-oldstar|--negative-nocli]" >&2; exit 64; }
 B=${BUILD_DIR:-$HOME/.cache/axiovarn/${AGENT_ID:-L05-W12}/int-$mode}
 rm -rf "$B"; mkdir -p "$B"
 make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf"
@@ -20,7 +21,10 @@ rc=0
 TMPDIR="$B" ISO="$B/axiovarn.iso" BUILD="$B" timeout ${QEMU_TIMEOUT:-60} scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?
 sed 's/\x1b\[[0-9;?=]*[a-zA-Z]//g' "$B/serial.log" | grep -a -E 'AXV-TEST|EXCEPTION|PANIC|RIP=|booted' || true
 echo "qemu exit code: $rc (33 = pass, 35 = fail, 124 = timeout)"
-if [ "$mode" = oldstar ]; then
+if [ "$mode" = nocli ]; then
+  # without the exit-path cli, single-stepped boundaries after the user rsp load / SWAPGS have IF=1 (db_bad_if > 0): deterministic FAIL
+  if grep -aq "AXV-TEST FAIL usermode_int" "$B/serial.log" || [ "$rc" != 33 ]; then echo "NEGATIVE CONTROL OK (no-cli build failed: rc=$rc)"; else echo "NEGATIVE CONTROL DID NOT TRIGGER (no-cli build passed; window not hit this run)"; exit 1; fi
+elif [ "$mode" = oldstar ]; then
   grep -aq "AXV-TEST gp: err=0x18" "$B/serial.log" && ! grep -aq "AXV-TEST PASS" "$B/serial.log" && [ "$rc" != 33 ] && echo "NEGATIVE CONTROL OK (old STAR reproduces #GP 0x18)"
 elif [ "$mode" = neg ]; then
   [ "$rc" = 35 ] && grep -aq 'AXV-TEST FAIL usermode_int' "$B/serial.log" && echo "NEGATIVE CONTROL OK"

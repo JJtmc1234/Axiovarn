@@ -19,6 +19,16 @@ _Static_assert(offsetof(ax_syscall_frame_t, arg) == 8 && offsetof(ax_syscall_fra
                offsetof(ax_syscall_frame_t, rbx) == 80 && offsetof(ax_syscall_frame_t, r15) == 120,
                "stub frame offsets");
 
+/* Interrupts must be off for the whole exit path (user rsp is loaded and GS swapped before SYSRET/IRETQ): an interrupt
+ * taken there would run with the user stack or the user GS. SFMASK clears IF on entry, but a handler may have
+ * enabled it (a blocking syscall), so the stub cli's right after the dispatch call. AX_USERMODE_TEST_NO_CLI removes it,
+ * for the negative control in tests/qemu/usermode-int.sh only. */
+#ifdef AX_USERMODE_TEST_NO_CLI
+#define AXU_CLI ""
+#else
+#define AXU_CLI "cli\n\t"
+#endif
+
 static struct ax_usermode_percpu percpu;
 static ax_sysret_t (*dispatch_hook)(ax_syscall_frame_t *);
 
@@ -73,6 +83,7 @@ __attribute__((naked, used)) static void syscall_entry(void)
 		"movq %%rsp, %%rdi\n\t"
 		"cld\n\t"
 		"call ax_syscall_entry_c\n\t"
+		AXU_CLI
 		"movq 80(%%rsp), %%rbx\n\t"  /* callee-saved come back from the frame (fork child, execve) */
 		"movq 88(%%rsp), %%rbp\n\t"
 		"movq 96(%%rsp), %%r12\n\t"
@@ -131,6 +142,7 @@ void ax_usermode_init(uint64_t kstack_top)
 
 void ax_enter_user(uint64_t entry, uint64_t user_sp)
 {
+	__asm__ volatile("cli" : : : "memory");   /* GS bases are rewritten below; no interrupt in between */
 	wrmsr(MSR_GS_BASE, 0);
 	wrmsr(MSR_KERNEL_GS_BASE, (uint64_t)(uintptr_t)&percpu);
 	__asm__ volatile(
@@ -159,6 +171,7 @@ void ax_enter_user(uint64_t entry, uint64_t user_sp)
  * base = percpu, no swapgs afterwards), exactly as ax_enter_user() does. */
 void ax_enter_user_frame(const ax_syscall_frame_t *f, uint64_t sp)
 {
+	__asm__ volatile("cli" : : : "memory");   /* the SYSRET path loads the user rsp: never with the caller's IF */
 	wrmsr(MSR_GS_BASE, 0);
 	wrmsr(MSR_KERNEL_GS_BASE, (uint64_t)(uintptr_t)&percpu);
 	uint64_t flags = (f->user_flags & 0xDD5ULL) | AX_USER_RFLAGS;   /* CF PF AF ZF SF TF DF OF only, IF forced */
