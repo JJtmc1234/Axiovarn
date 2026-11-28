@@ -15,6 +15,7 @@ FIXDIR=${FIXDIR:-./fixtures/out}
 FIXEXT=${FIXEXT:-.img}
 TMO=${SELFTEST_TIMEOUT:-20}
 OUT=${SELFTEST_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/axv-selftest.XXXXXX")}
+mkdir -p "$OUT"
 
 # fixture : expected outcome : expected axv-test exit code
 TABLE=(
