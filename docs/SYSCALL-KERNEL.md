@@ -246,65 +246,65 @@ Status: HOST-TESTED only (stub op; no tty/vfs backend in main). The ring-3 selft
 `ax_do_getrandom`: flags are taken as a 32-bit `unsigned int` (upper register bits ignored, as Linux); bits outside {GRND_NONBLOCK, GRND_RANDOM, GRND_INSECURE} -> -EINVAL; GRND_RANDOM|GRND_INSECURE together -> -EINVAL (mutually exclusive); flags are checked before the pointer; count 0 returns 0 (a kernel-half pointer is still -EFAULT, user-top pointer is accepted, as the host does); one call is capped at 33554431 bytes. Oracle: a probe program run with `syscall(SYS_getrandom, ...)` on the dev machine (Linux 7.2.15), results mirrored in 16 host tests (`getrandom_*`). **Backend contract (T020 is in main: `kernel/include/ax/random.h`, `kernel/core/random.c`; no boot code installs the ops table yet):** `ops->random_fill` has exactly the signature of L16's `long ax_rng_getrandom(void *buf, size_t n, unsigned flags)` (T020, L16-W02, `kernel/include/ax/random.h`): the handler passes its VALIDATED flags unchanged, in chunks of at most 256 bytes (`AX_GETRANDOM_CHUNK` == `AX_RNG_GETRANDOM_MAX`), and expects exactly `n` or -errno; unseeded without INSECURE is the backend's -EAGAIN (with or without NONBLOCK); unseeded + INSECURE bytes are best effort and NOT cryptographically secure. Chunk rules: error after progress -> bytes done so far; copy-out fault mid-way -> bytes copied so far (first chunk: -EFAULT); -EAGAIN on the first chunk -> -EAGAIN and the user buffer is untouched; a backend that returns anything but the chunk size -> -EINVAL (backend bug). The handler does not include `<ax/random.h>` (it only uses the op); the ops table is not installed by any boot code on main (kernel/core/main.c never calls `ax_syscall_init`; `ops_wire.c` compiles to nothing), so `.random_fill = ax_rng_getrandom` is assigned only in the QEMU ring-3 selftest, and `random_boot_init()` (which seeds the RNG) is not called by the default kmain either: the RNG is UNSEEDED at runtime. Host test: the fake of the contract plus the REAL `kernel/core/random.c` linked in (unseeded: -EAGAIN for flags without INSECURE, 16 non-zero best-effort bytes with INSECURE, NOT secure; seeded with a fixed test seed: 16/600 bytes, calls differ), and a compile-time negative control that a no-flags op does not match. QEMU ring 3: getrandom(INSECURE)=16 non-zero, RANDOM|INSECURE=-EINVAL, NONBLOCK=-EAGAIN (unseeded) or 16 (seeded, `-DAX_RNG_BOOT_INIT`), the guest reports which. W10 implements no RNG. With the op NULL (today's main) getrandom returns -ENOSYS for every call, including the flag checks. Not verified: blocking until seeded (the backend returns -EAGAIN instead; no waitqueue).
 
 ## 26. Status table of the syscall subset (T014)
-Generated from tree state `6500f34a9e026b512cf626b2de639d4c06d8c16f` by `tests/host/syscall/status_table.py`; `status_table.py --check` fails if this section differs from a fresh generation (that line is ignored), `--write` regenerates it. Every cell is read from files, so each is checkable by grep.
-**The subset:** `AX_LINUX_SYSCALLS` in `kernel/include/ax/syscall.h` has 109 entries, plus the native `ax_procinfo` (4096) as the last row. **Counts:** 52 rows have a handler (51 Linux entries + the native one); 58 Linux entries have none and return -ENOSYS; of the 52 registered handlers 3 need no backend op (answered inside the dispatcher), 48 depend on a backend op that is **not in main**, 1 depend on an op whose implementation IS in main but that no boot code installs (`getrandom` -> `ax_rng_getrandom`, L16 T020; its only assignment is the QEMU ring-3 test kmain), and **0 have an installed backend**: no code in main calls `ax_syscall_init` (`kernel/core/main.c` does not) and `kernel/syscall/ops_wire.c` compiles to nothing because `kernel/include/ax/proc.h` is not in main; the only other op wiring is the test-only `shutdown`.
+Generated from tree state `0fdb2b66cbc6ee1a3c7d82ff89e6dec062d8be52` by `tests/host/syscall/status_table.py`; `status_table.py --check` fails if this section differs from a fresh generation (that line is ignored), `--write` regenerates it. Every cell is read from files, so each is checkable by grep.
+**The subset:** `AX_LINUX_SYSCALLS` in `kernel/include/ax/syscall.h` has 109 entries, plus the native `ax_procinfo` (4096) as the last row. **Counts:** 61 rows have a handler (60 Linux entries + the native one); 49 Linux entries have none and return -ENOSYS; of the 61 registered handlers 1 need no backend op (answered inside the dispatcher), 59 depend on a backend op that is **not in main**, 1 depend on an op whose implementation IS in main but that no boot code installs (`getrandom` -> `ax_rng_getrandom`, L16 T020; its only assignment is the QEMU ring-3 test kmain), and **0 have an installed backend**: no code in main calls `ax_syscall_init` (`kernel/core/main.c` does not) and `kernel/syscall/ops_wire.c` compiles to nothing because `kernel/include/ax/proc.h` is not in main; the only other op wiring is the test-only `shutdown`.
 Columns: **handler** = `REG(AX_SYS_<name>, ax_do_...)` in `kernel/syscall/handlers.c` with its line (`rg 'REG\(AX_SYS_<name>,' kernel/syscall/handlers.c`). **ops used and backend status** = every `OPS->field` reachable from the handler through helpers in handlers.c, each with its owner; `random_fill` is the L16 (T020) `ax_rng_getrandom` contract, an op that is NULL in main because the header is not in main. **host test** = number of `check("...")` cases in `tests/host/syscall/syscall_test.c` whose statement or setup lines mention `AX_SYS_<name>` (a lower bound), one example name; all use stub backends. **QEMU** = the number is loaded into eax in `tests/qemu/syscall-ring3/selftest.c` (test `syscall.ring3_dispatch`, stub backends, `tests/qemu/syscall-ring3/run.sh`): proves the entry/dispatch path for that number, not a real backend.
 
 | nr | syscall | numbered | handler (handlers.c line) | ops used and backend status | host test | QEMU |
 |---|---|---|---|---|---|---|
-| 0 | read | yes | ax_do_read (line 647) | console_read: not in main (console (L06/L07)); fd_read: not in main (L07 vfs) | 8 cases, e.g. read_ok | none |
-| 1 | write | yes | ax_do_write (line 648) | console_write: not in main (console (L06/L07)); fd_write: not in main (L07 vfs) | 17 cases, e.g. write_ok | syscall.ring3_dispatch (stub backends) |
-| 2 | open | yes | ax_do_open (line 649) | open: not in main (L07 vfs) | 4 cases, e.g. open_without_backend_enosys | none |
-| 3 | close | yes | ax_do_close (line 650) | fd_close: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. close_without_backend_ebadf | none |
-| 4 | stat | yes | ax_do_stat (line 679) | fstatat: not in main (L07 vfs) | 6 cases, e.g. stat_copies_144_bytes | none |
-| 5 | fstat | yes | ax_do_fstat (line 691) | fstat: not in main (L07 vfs) | 3 cases, e.g. fstat_ok | none |
-| 6 | lstat | yes | ax_do_lstat (line 680) | fstatat: not in main (L07 vfs) | 1 cases, e.g. lstat_sets_nofollow | none |
+| 0 | read | yes | ax_do_read (line 747) | console_read: not in main (console (L06/L07)); fd_read: not in main (L07 vfs) | 13 cases, e.g. read_ok | none |
+| 1 | write | yes | ax_do_write (line 748) | console_write: not in main (console (L06/L07)); fd_write: not in main (L07 vfs) | 17 cases, e.g. write_ok | syscall.ring3_dispatch (stub backends) |
+| 2 | open | yes | ax_do_open (line 749) | open: not in main (L07 vfs) | 4 cases, e.g. open_without_backend_enosys | none |
+| 3 | close | yes | ax_do_close (line 750) | fd_close: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. close_without_backend_ebadf | none |
+| 4 | stat | yes | ax_do_stat (line 779) | fstatat: not in main (L07 vfs) | 6 cases, e.g. stat_copies_144_bytes | none |
+| 5 | fstat | yes | ax_do_fstat (line 800) | fstat: not in main (L07 vfs) | 3 cases, e.g. fstat_ok | none |
+| 6 | lstat | yes | ax_do_lstat (line 780) | fstatat: not in main (L07 vfs) | 1 cases, e.g. lstat_sets_nofollow | none |
 | 7 | poll | yes | no -> -ENOSYS | - | none | none |
-| 8 | lseek | yes | ax_do_lseek (line 668) | lseek: not in main (L07 vfs) | 4 cases, e.g. lseek_passthrough | none |
-| 9 | mmap | yes | ax_do_mmap (line 651) | mmap: not in main (mm (L04)) | 1 cases, e.g. mmap_passthrough_with_fd_minus1 | none |
-| 10 | mprotect | yes | ax_do_mprotect (line 693) | mprotect: not in main (mm (L04)) | 2 cases, e.g. mprotect_unaligned_einval | none |
-| 11 | munmap | yes | ax_do_munmap (line 694) | munmap: not in main (mm (L04)) | 1 cases, e.g. munmap_noop_backend_enosys | none |
-| 12 | brk | yes | ax_do_brk (line 652) | brk: not in main (mm (L04)) | 2 cases, e.g. brk_passthrough | none |
-| 13 | rt_sigaction | yes | ax_do_rt_sigaction (line 700) | none needed (handled inside the dispatcher) | 1 cases, e.g. sigaction_stub_accepts_and_zeroes_old | none |
-| 14 | rt_sigprocmask | yes | ax_do_rt_sigprocmask (line 701) | none needed (handled inside the dispatcher) | 1 cases, e.g. sigprocmask_bad_how | none |
+| 8 | lseek | yes | ax_do_lseek (line 768) | lseek: not in main (L07 vfs) | 4 cases, e.g. lseek_passthrough | none |
+| 9 | mmap | yes | ax_do_mmap (line 751) | mmap: not in main (mm (L04)) | 1 cases, e.g. mmap_passthrough_with_fd_minus1 | none |
+| 10 | mprotect | yes | ax_do_mprotect (line 802) | mprotect: not in main (mm (L04)) | 2 cases, e.g. mprotect_unaligned_einval | none |
+| 11 | munmap | yes | ax_do_munmap (line 803) | munmap: not in main (mm (L04)) | 1 cases, e.g. munmap_noop_backend_enosys | none |
+| 12 | brk | yes | ax_do_brk (line 752) | brk: not in main (mm (L04)) | 2 cases, e.g. brk_passthrough | none |
+| 13 | rt_sigaction | yes | ax_do_rt_sigaction (line 809) | rt_sigaction: not in main (W11 adapter ax_proc_sys_*) | 5 cases, e.g. sigaction_stub_accepts_and_zeroes_old | none |
+| 14 | rt_sigprocmask | yes | ax_do_rt_sigprocmask (line 810) | rt_sigprocmask: not in main (W11 adapter ax_proc_sys_*) | 3 cases, e.g. sigprocmask_bad_how | none |
 | 15 | rt_sigreturn | yes | no -> -ENOSYS | - | 1 cases, e.g. rt_sigreturn_intentionally_enosys (ENOSYS only) | none |
-| 16 | ioctl | yes | ax_do_ioctl (line 692) | console_winsize: not in main (console (L06/L07)); console_write: not in main (console (L06/L07)); ioctl: not in main (tty/devfs ioctl (L07 T021, unassigned in main)) | 12 cases, e.g. ioctl_tcgets_console | syscall.ring3_dispatch (stub backends) |
+| 16 | ioctl | yes | ax_do_ioctl (line 801) | console_winsize: not in main (console (L06/L07)); console_write: not in main (console (L06/L07)); ioctl: not in main (tty/devfs ioctl (L07 T021, unassigned in main)) | 17 cases, e.g. ioctl_tcgets_console | syscall.ring3_dispatch (stub backends) |
 | 17 | pread64 | yes | no -> -ENOSYS | - | none | none |
 | 18 | pwrite64 | yes | no -> -ENOSYS | - | none | none |
 | 19 | readv | yes | no -> -ENOSYS | - | none | none |
-| 20 | writev | yes | ax_do_writev (line 685) | console_write: not in main (console (L06/L07)); fd_write: not in main (L07 vfs) | 16 cases, e.g. writev_ok | syscall.ring3_dispatch (stub backends) |
+| 20 | writev | yes | ax_do_writev (line 785) | console_write: not in main (console (L06/L07)); fd_write: not in main (L07 vfs) | 16 cases, e.g. writev_ok | syscall.ring3_dispatch (stub backends) |
 | 21 | access | yes | no -> -ENOSYS | - | none | none |
-| 22 | pipe | yes | ax_do_pipe (line 664) | fd_close: not in main (W11 adapter ax_proc_sys_*); pipe2: not in main (L07 vfs) | 4 cases, e.g. pipe_ok_writes_two_fds | none |
+| 22 | pipe | yes | ax_do_pipe (line 764) | fd_close: not in main (W11 adapter ax_proc_sys_*); pipe2: not in main (L07 vfs) | 4 cases, e.g. pipe_ok_writes_two_fds | none |
 | 23 | select | yes | no -> -ENOSYS | - | none | none |
 | 24 | sched_yield | yes | no -> -ENOSYS | - | none | none |
 | 25 | mremap | yes | no -> -ENOSYS | - | none | none |
 | 28 | madvise | yes | no -> -ENOSYS | - | none | none |
-| 32 | dup | yes | ax_do_dup (line 688) | dup: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. dup_without_backend_ebadf | none |
-| 33 | dup2 | yes | ax_do_dup2 (line 689) | dup2: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. dup2_without_backend_ebadf | none |
+| 32 | dup | yes | ax_do_dup (line 797) | dup: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. dup_without_backend_ebadf | none |
+| 33 | dup2 | yes | ax_do_dup2 (line 798) | dup2: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. dup2_without_backend_ebadf | none |
 | 35 | nanosleep | yes | no -> -ENOSYS | - | none | none |
-| 39 | getpid | yes | ax_do_getpid (line 653) | getpid: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. getpid | syscall.ring3_dispatch (stub backends) |
-| 56 | clone | yes | ax_do_clone (line 654) | clone: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. clone_forwards_frame | none |
-| 57 | fork | yes | ax_do_fork (line 655) | fork: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. fork_without_backend_enosys | syscall.ring3_dispatch (stub backends) |
-| 58 | vfork | yes | ax_do_vfork (line 684) | fork: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. vfork_calls_fork_op_with_frame | none |
-| 59 | execve | yes | ax_do_execve (line 656) | execve: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. execve_copies_path_and_forwards_argv_envp_frame | none |
-| 60 | exit | yes | ax_do_exit (line 657) | exit: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. exit_masks_status | syscall.ring3_dispatch (stub backends) |
-| 61 | wait4 | yes | ax_do_wait4 (line 658) | wait4: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. wait4_copies_status | syscall.ring3_dispatch (stub backends) |
-| 62 | kill | yes | no -> -ENOSYS | - | none | none |
-| 63 | uname | yes | ax_do_uname (line 699) | none needed (handled inside the dispatcher) | 1 cases, e.g. uname | none |
-| 72 | fcntl | yes | ax_do_fcntl (line 671) | fcntl: not in main (W11 adapter ax_proc_sys_*) | 7 cases, e.g. fcntl_dupfd_passes_min_fd | none |
+| 39 | getpid | yes | ax_do_getpid (line 753) | getpid: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. getpid | syscall.ring3_dispatch (stub backends) |
+| 56 | clone | yes | ax_do_clone (line 754) | clone: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. clone_forwards_frame | none |
+| 57 | fork | yes | ax_do_fork (line 755) | fork: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. fork_without_backend_enosys | syscall.ring3_dispatch (stub backends) |
+| 58 | vfork | yes | ax_do_vfork (line 784) | fork: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. vfork_calls_fork_op_with_frame | none |
+| 59 | execve | yes | ax_do_execve (line 756) | execve: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. execve_copies_path_and_forwards_argv_envp_frame | none |
+| 60 | exit | yes | ax_do_exit (line 757) | exit: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. exit_masks_status | syscall.ring3_dispatch (stub backends) |
+| 61 | wait4 | yes | ax_do_wait4 (line 758) | wait4: not in main (W11 adapter ax_proc_sys_*) | 7 cases, e.g. wait4_copies_status | syscall.ring3_dispatch (stub backends) |
+| 62 | kill | yes | ax_do_kill (line 793) | kill: not in main (W11 adapter ax_proc_sys_*) | 14 cases, e.g. kill_family_null_slots_enosys | syscall.ring3_dispatch (stub backends) |
+| 63 | uname | yes | ax_do_uname (line 808) | none needed (handled inside the dispatcher) | 1 cases, e.g. uname | none |
+| 72 | fcntl | yes | ax_do_fcntl (line 771) | fcntl: not in main (W11 adapter ax_proc_sys_*) | 7 cases, e.g. fcntl_dupfd_passes_min_fd | none |
 | 73 | flock | yes | no -> -ENOSYS | - | none | none |
 | 74 | fsync | yes | no -> -ENOSYS | - | none | none |
 | 77 | ftruncate | yes | no -> -ENOSYS | - | none | none |
 | 78 | getdents | yes | no -> -ENOSYS | - | none | none |
-| 79 | getcwd | yes | ax_do_getcwd (line 682) | getcwd: not in main (L07 vfs) | 6 cases, e.g. getcwd_returns_len_incl_nul_and_copies | none |
-| 80 | chdir | yes | ax_do_chdir (line 683) | chdir: not in main (L07 vfs) | 4 cases, e.g. chdir_copies_path | none |
+| 79 | getcwd | yes | ax_do_getcwd (line 782) | getcwd: not in main (L07 vfs) | 6 cases, e.g. getcwd_returns_len_incl_nul_and_copies | none |
+| 80 | chdir | yes | ax_do_chdir (line 783) | chdir: not in main (L07 vfs) | 4 cases, e.g. chdir_copies_path | none |
 | 81 | fchdir | yes | no -> -ENOSYS | - | none | none |
 | 82 | rename | yes | no -> -ENOSYS | - | 1 cases, e.g. unimplemented_linux_nr_enosys (ENOSYS only) | none |
-| 83 | mkdir | yes | ax_do_mkdir (line 670) | mkdir: not in main (L07 vfs) | 3 cases, e.g. mkdir_copies_path_and_mode | none |
+| 83 | mkdir | yes | ax_do_mkdir (line 770) | mkdir: not in main (L07 vfs) | 3 cases, e.g. mkdir_copies_path_and_mode | none |
 | 84 | rmdir | yes | no -> -ENOSYS | - | none | none |
 | 85 | creat | yes | no -> -ENOSYS | - | none | none |
 | 86 | link | yes | no -> -ENOSYS | - | none | none |
-| 87 | unlink | yes | ax_do_unlink (line 686) | unlink: not in main (L07 vfs) | 1 cases, e.g. unlink_without_backend_enosys | none |
+| 87 | unlink | yes | ax_do_unlink (line 786) | unlink: not in main (L07 vfs) | 1 cases, e.g. unlink_without_backend_enosys | none |
 | 88 | symlink | yes | no -> -ENOSYS | - | none | none |
 | 89 | readlink | yes | no -> -ENOSYS | - | none | none |
 | 90 | chmod | yes | no -> -ENOSYS | - | none | none |
@@ -312,55 +312,87 @@ Columns: **handler** = `REG(AX_SYS_<name>, ax_do_...)` in `kernel/syscall/handle
 | 92 | chown | yes | no -> -ENOSYS | - | none | none |
 | 93 | fchown | yes | no -> -ENOSYS | - | none | none |
 | 94 | lchown | yes | no -> -ENOSYS | - | none | none |
-| 95 | umask | yes | ax_do_umask (line 676) | umask: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. umask_masks_to_0777 | none |
+| 95 | umask | yes | ax_do_umask (line 776) | umask: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. umask_masks_to_0777 | none |
 | 96 | gettimeofday | yes | no -> -ENOSYS | - | none | none |
 | 97 | getrlimit | yes | no -> -ENOSYS | - | none | none |
 | 98 | getrusage | yes | no -> -ENOSYS | - | none | none |
 | 100 | times | yes | no -> -ENOSYS | - | none | none |
-| 102 | getuid | yes | ax_do_getuid (line 672) | getid: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. getuid_family_maps_which | none |
-| 104 | getgid | yes | ax_do_getgid (line 674) | getid: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. getuid_family_maps_which | none |
-| 105 | setuid | yes | ax_do_setuid (line 677) | setuid: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. setuid_minus1_einval | none |
-| 106 | setgid | yes | ax_do_setgid (line 678) | setgid: not in main (W11 adapter ax_proc_sys_*) | none | none |
-| 107 | geteuid | yes | ax_do_geteuid (line 673) | getid: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. getuid_family_maps_which | none |
-| 108 | getegid | yes | ax_do_getegid (line 675) | getid: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. getuid_family_maps_which | none |
-| 109 | setpgid | yes | no -> -ENOSYS | - | none | none |
-| 110 | getppid | yes | ax_do_getppid (line 687) | getppid: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. getppid_without_backend_enosys | none |
-| 111 | getpgrp | yes | no -> -ENOSYS | - | none | none |
-| 112 | setsid | yes | no -> -ENOSYS | - | none | none |
+| 102 | getuid | yes | ax_do_getuid (line 772) | getid: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. getuid_family_maps_which | none |
+| 104 | getgid | yes | ax_do_getgid (line 774) | getid: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. getuid_family_maps_which | none |
+| 105 | setuid | yes | ax_do_setuid (line 777) | setuid: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. setuid_minus1_einval | none |
+| 106 | setgid | yes | ax_do_setgid (line 778) | setgid: not in main (W11 adapter ax_proc_sys_*) | none | none |
+| 107 | geteuid | yes | ax_do_geteuid (line 773) | getid: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. getuid_family_maps_which | none |
+| 108 | getegid | yes | ax_do_getegid (line 775) | getid: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. getuid_family_maps_which | none |
+| 109 | setpgid | yes | ax_do_setpgid (line 788) | setpgid: not in main (W11 adapter ax_proc_sys_*) | 10 cases, e.g. setpgid_ids_reach_backend_exactly | none |
+| 110 | getppid | yes | ax_do_getppid (line 787) | getppid: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. getppid_without_backend_enosys | none |
+| 111 | getpgrp | yes | ax_do_getpgrp (line 790) | getpgrp: not in main (W11 adapter ax_proc_sys_*) | 2 cases, e.g. getpgrp_returns_the_id | syscall.ring3_dispatch (stub backends) |
+| 112 | setsid | yes | ax_do_setsid (line 791) | setsid: not in main (W11 adapter ax_proc_sys_*) | 3 cases, e.g. setsid_returns_the_new_sid | none |
 | 113 | setreuid | yes | no -> -ENOSYS | - | none | none |
 | 114 | setregid | yes | no -> -ENOSYS | - | none | none |
 | 115 | getgroups | yes | no -> -ENOSYS | - | none | none |
 | 116 | setgroups | yes | no -> -ENOSYS | - | none | none |
-| 121 | getpgid | yes | no -> -ENOSYS | - | none | none |
-| 124 | getsid | yes | no -> -ENOSYS | - | none | none |
+| 121 | getpgid | yes | ax_do_getpgid (line 789) | getpgid: not in main (W11 adapter ax_proc_sys_*) | 6 cases, e.g. getpgid_returns_the_id | syscall.ring3_dispatch (stub backends) |
+| 124 | getsid | yes | ax_do_getsid (line 792) | getsid: not in main (W11 adapter ax_proc_sys_*) | 4 cases, e.g. getsid_returns_the_id_pid_decoded | none |
 | 131 | sigaltstack | yes | no -> -ENOSYS | - | none | none |
-| 158 | arch_prctl | yes | ax_do_arch_prctl (line 695) | get_fs_base: not in main (arch (W12)); set_fs_base: not in main (arch (W12)) | 3 cases, e.g. arch_prctl_set_get_fs | none |
+| 158 | arch_prctl | yes | ax_do_arch_prctl (line 804) | get_fs_base: not in main (arch (W12)); set_fs_base: not in main (arch (W12)) | 3 cases, e.g. arch_prctl_set_get_fs | none |
 | 186 | gettid | yes | no -> -ENOSYS | - | none | none |
 | 202 | futex | yes | no -> -ENOSYS | - | none | none |
-| 218 | set_tid_address | yes | ax_do_set_tid_address (line 696) | set_tid_address: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. set_tid_address | none |
-| 217 | getdents64 | yes | ax_do_getdents64 (line 669) | getdents64: not in main (L07 vfs) | 7 cases, e.g. getdents64_ok | none |
+| 218 | set_tid_address | yes | ax_do_set_tid_address (line 805) | set_tid_address: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. set_tid_address | none |
+| 217 | getdents64 | yes | ax_do_getdents64 (line 769) | getdents64: not in main (L07 vfs) | 7 cases, e.g. getdents64_ok | none |
 | 228 | clock_gettime | yes | no -> -ENOSYS | - | none | none |
 | 229 | clock_getres | yes | no -> -ENOSYS | - | none | none |
 | 230 | clock_nanosleep | yes | no -> -ENOSYS | - | none | none |
-| 231 | exit_group | yes | ax_do_exit_group (line 659) | exit: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. exit_group_whole | none |
-| 257 | openat | yes | ax_do_openat (line 690) | open: not in main (L07 vfs); openat: not in main (L07 vfs) | 1 cases, e.g. openat_dirfd_forwarded | none |
+| 231 | exit_group | yes | ax_do_exit_group (line 759) | exit: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. exit_group_whole | none |
+| 257 | openat | yes | ax_do_openat (line 799) | open: not in main (L07 vfs); openat: not in main (L07 vfs) | 1 cases, e.g. openat_dirfd_forwarded | none |
 | 258 | mkdirat | yes | no -> -ENOSYS | - | none | none |
 | 263 | unlinkat | yes | no -> -ENOSYS | - | none | none |
 | 264 | renameat | yes | no -> -ENOSYS | - | none | none |
-| 262 | newfstatat | yes | ax_do_newfstatat (line 681) | fstatat: not in main (L07 vfs) | 3 cases, e.g. newfstatat_dirfd_flags | none |
-| 267 | readlinkat | yes | ax_do_readlinkat (line 698) | readlinkat: not in main (L07 vfs) | 1 cases, e.g. readlinkat_real | none |
+| 262 | newfstatat | yes | ax_do_newfstatat (line 781) | fstatat: not in main (L07 vfs) | 3 cases, e.g. newfstatat_dirfd_flags | none |
+| 267 | readlinkat | yes | ax_do_readlinkat (line 807) | readlinkat: not in main (L07 vfs) | 1 cases, e.g. readlinkat_real | none |
 | 269 | faccessat | yes | no -> -ENOSYS | - | none | none |
 | 268 | fchmodat | yes | no -> -ENOSYS | - | none | none |
 | 273 | set_robust_list | yes | no -> -ENOSYS | - | none | none |
-| 293 | pipe2 | yes | ax_do_pipe2 (line 665) | fd_close: not in main (W11 adapter ax_proc_sys_*); pipe2: not in main (L07 vfs) | 3 cases, e.g. pipe2_ok_cloexec | none |
-| 292 | dup3 | yes | ax_do_dup3 (line 666) | dup2: not in main (W11 adapter ax_proc_sys_*); dup3: not in main (W11 adapter ax_proc_sys_*) | 5 cases, e.g. dup3_same_fd_einval | none |
+| 293 | pipe2 | yes | ax_do_pipe2 (line 765) | fd_close: not in main (W11 adapter ax_proc_sys_*); pipe2: not in main (L07 vfs) | 3 cases, e.g. pipe2_ok_cloexec | none |
+| 292 | dup3 | yes | ax_do_dup3 (line 766) | dup2: not in main (W11 adapter ax_proc_sys_*); dup3: not in main (W11 adapter ax_proc_sys_*) | 5 cases, e.g. dup3_same_fd_einval | none |
 | 302 | prlimit64 | yes | no -> -ENOSYS | - | none | none |
-| 318 | getrandom | yes | ax_do_getrandom (line 697) | random_fill: implemented in main, not installed (L16 T020 ax_rng_getrandom in kernel/core/random.c; assigned only in the QEMU ring-3 test kmain, in no boot ops table) | 30 cases, e.g. getrandom_fills | syscall.ring3_dispatch (stub backends) |
-| 169 | reboot | yes | ax_do_reboot (line 667) | shutdown: test build only (test only (ops_test_shutdown.c, -DAX_TEST_BUILD)) | 1 cases, e.g. reboot_poweroff_ok_status_forwarded | syscall.ring3_dispatch (stub backends) |
-| 130 | rt_sigsuspend | yes | no -> -ENOSYS | - | none | none |
+| 318 | getrandom | yes | ax_do_getrandom (line 806) | random_fill: implemented in main, not installed (L16 T020 ax_rng_getrandom in kernel/core/random.c; assigned only in the QEMU ring-3 test kmain, in no boot ops table) | 33 cases, e.g. getrandom_fills | syscall.ring3_dispatch (stub backends) |
+| 169 | reboot | yes | ax_do_reboot (line 767) | shutdown: test build only (test only (ops_test_shutdown.c, -DAX_TEST_BUILD)) | 1 cases, e.g. reboot_poweroff_ok_status_forwarded | syscall.ring3_dispatch (stub backends) |
+| 130 | rt_sigsuspend | yes | ax_do_rt_sigsuspend (line 796) | rt_sigsuspend: not in main (W11 adapter ax_proc_sys_*) | 1 cases, e.g. sigsuspend_null_slot_enosys | syscall.ring3_dispatch (stub backends) |
 | 160 | setrlimit | yes | no -> -ENOSYS | - | none | none |
-| 200 | tkill | yes | no -> -ENOSYS | - | none | none |
-| 234 | tgkill | yes | no -> -ENOSYS | - | none | none |
+| 200 | tkill | yes | ax_do_tkill (line 794) | tkill: not in main (W11 adapter ax_proc_sys_*) | 5 cases, e.g. tkill_reaches_backend | none |
+| 234 | tgkill | yes | ax_do_tgkill (line 795) | tgkill: not in main (W11 adapter ax_proc_sys_*) | 3 cases, e.g. tgkill_reaches_backend | none |
 | 4096 | ax_procinfo (native) | yes (native range) | ax_do_procinfo | procinfo: not in main (W11 adapter ax_proc_sys_*) | yes | none |
 
 Not verified by this table: whether a backend meets the dispatcher's contract (needs the backend in main), signal/job-control semantics (rt_sigaction and rt_sigprocmask are accept-and-ignore stubs), anything under QEMU with a real backend. -ENOSYS entries are gaps, not ABI promises (docs/SYSCALL-ABI.md).
+
+## 27. Final result guard (restart codes never reach ring 3) - TEMPORARY
+`ax_syscall_final_guard(nr, r)` (kernel/syscall/dispatch.c) is the last step of `ax_syscall_dispatch` for EVERY handler result, so it covers every backend op too. Kernel-internal codes must not reach user space as bogus errnos:
+| value `r` | result | note |
+|---|---|---|
+| -512 ERESTARTSYS, -513 ERESTARTNOINTR, -514 ERESTARTNOHAND, -516 ERESTART_RESTARTBLOCK | -EINTR | numbers from `<ax/errno_internal.h>` |
+| -515 ENOIOCTLCMD | -ENOTTY for ioctl (Linux-faithful), -EINVAL for every other syscall | the ONLY difference to W11's `ax_proc_syscall_final_guard` |
+| every other value in [-4095, -512] | -EINVAL | not an errno (Linux errnos stop at 133); same as W11's guard |
+| -511 .. -134 (gap) | unchanged | DECISION, not a Linux fact: nothing maps it, no consumer is known; recorded so a later change is deliberate |
+| >= 0, -133 .. -1, < -4095 | unchanged | per-op rules such as 'results < -4095 -> -EINVAL' are separate and run before the guard |
+**TEMPORARY.** TODO(T025 + W12 ax_user_regs): once the signal delivery hook exists, the restart codes must restart the syscall through the user-return path (rewind rip to the `syscall` instruction) instead of becoming -EINTR; remove the mapping then. The dispatcher does not call proc's guard (proc.h is not in main); W11's guard stays as proc's own backstop. Host tests: border rows (-4096, -4095, -516..-511, -134, -133, 0, 1), the whole range -4200..5 against a LABELLED COPY of W11's described mapping (equal except ioctl -515; to be diffed against the real function when proc lands), and all codes through wait4, read, getrandom and ioctl handlers. Mutations: dropping -516, range off by one at either end, mapping the -511 gap, removing the ioctl special case, not applying the guard: each fails named tests.
+
+## 28. Signal syscalls: PROBED vs BELIEVED (host Linux 7.2.15)
+"PROBED" = a small program was run on the dev machine (host Linux 7.2.15) and printed the result; nothing was delivered to any process. "BELIEVED" = from reading Linux behaviour, NOT run: do not upgrade without a probe.
+| call | result | label |
+|---|---|---|
+| rt_sigaction(sig as C int) | the low 32 bits count: `2^32\|10` is SIGUSR1, `2^32\|0` is EINVAL; 0 and 65 EINVAL, 64 ok | PROBED |
+| rt_sigaction sigsetsize 4 or 16 | EINVAL, even with NULL pointers | PROBED |
+| rt_sigaction(9 or 19, new != NULL) | EINVAL; query only (new NULL) is ok | PROBED |
+| rt_sigaction new action at an unmapped pointer | EFAULT (the pointer is really read, a range check is not enough) | PROBED |
+| rt_sigprocmask(how as C int) | `2^32\|SIG_SETMASK` valid; how outside 0..2 is EINVAL only when a set is given (bad how with NULL set returns 0) | PROBED |
+| rt_sigprocmask sigsetsize 4 or 16 | EINVAL first, even with NULL pointers | PROBED |
+| rt_sigprocmask set or oldset at an unmapped pointer | EFAULT | PROBED (set); oldset BELIEVED |
+c2 (this commit) made the INTERNAL accept-and-ignore handlers follow this table: before, `sig` and `how` were compared as full 64-bit values (a mismatch for the high-bits cases) and `act`/`set` were only range-checked (an unmapped pointer returned 0 instead of EFAULT). The comparison of the internal rt_sigprocmask against the probe table found exactly: how as 64-bit, set not read; everything else (size first, how only with a set, old zero-fill) already matched.
+
+## 29. Process-group, kill and signal slots (c3-c6)
+Ops slots (types exactly W11's `ax_proc_sys_*` adapters, kernel/include/ax/proc.h on agent/L05-W11-sig1; NOT in main): `setpgid getpgid getpgrp setsid getsid kill tkill tgkill rt_sigaction rt_sigprocmask rt_sigsuspend`. All NULL in every boot table (no proc backend in main): NULL = -ENOSYS, except rt_sigaction/rt_sigprocmask, where NULL keeps the internal accept-and-ignore handlers of section 28 and a non-NULL slot REPLACES them completely (they cannot both run). `struct ax_proc_sigact` is only forward-declared in syscall_dispatch.h; the dispatcher stages 32 bytes (4 x u64 handler, flags, restorer, mask) and never dereferences it.
+**Dispatcher rules (PROBED, section 28 table)**: ids/sig/how are C ints (low 32 bits, sign-extended); setpgid pid<0 or pgid<0 EINVAL; getpgid/getsid pid<0 ESRCH; kill sig outside 0..64 EINVAL, pid INT_MIN ESRCH (sig 0 is the existence probe and reaches the backend; pid 0, -1, < -1 reach the backend); tkill tid<=0 EINVAL; tgkill tgid<=0 or tid<=0 EINVAL; rt_sigaction/rt_sigprocmask staging as in the slot comment. Results: id ops return the id (>=0) or -errno, 0-returning ops 0 or -errno; a positive result of a 0-returning op or one below -4095 is a backend bug -> -EINVAL; restart codes reach the section 27 guard.
+**BACKEND behaviour (W11, recorded here, NOT checked by the dispatcher)**: without a current process every adapter returns -ESRCH; kill implements pid 0 / -1 / < -1 and INT_MIN itself (defence); tkill/tgkill/setpgid/getpgid/getsid do their own EINVAL/ESRCH checks (defence, duplicates the dispatcher's); NULL knew/kold/kset/koldset are accepted; a handler other than DFL/IGN without SA_RESTORER is rejected with -EINVAL (a DEVIATION from Linux x86-64, which does not reject it at sigaction time); the stored action mask has SIGKILL/SIGSTOP stripped; kold returns the stored copy; rt_sigsuspend returns -EINTR or, when a handler must run, the internal -ERESTARTNOHAND (-514, which the section 27 guard turns into -EINTR until the delivery hook exists).
+**BELIEVED, not probed (do not upgrade without a probe)**: setsid returns EPERM when the caller is already a process group leader; SIGKILL/SIGSTOP are silently removed from a blocked mask by the backend; a bad old-action/old-set pointer after the backend already installed the new action/mask is -EFAULT and the change is NOT rolled back (the dispatcher copies out after the call and does not undo it).
+
+**Oracle re-check (c7):** `tests/host/syscall/probe_signals.sh` builds and runs `probe_signals.c` against the HOST Linux (38 cases, all PROBED rows of the table above that can be tested without side effects: kill/tkill/tgkill sig and id limits, INT_MIN, getpgid/getsid/setpgid limits, rt_sigaction/rt_sigprocmask/rt_sigsuspend size, sig, how and EFAULT rules). Safety: PR_SET_DUMPABLE 0 and RLIMIT_CORE 0 set first, PR_GET_DUMPABLE printed and the run aborts (exit 3) unless it is 0; no signal is delivered (sig 0 or invalid only), no kill/tkill/tgkill with pid <= 0 except INT_MIN, no blocking call, no raise/abort, no setsid (so setsid EPERM stays BELIEVED); runs in a scratch cwd, prints coredumpctl line counts before/after. Manual tool, not in run-all (it tests the host kernel, not Axiovarn).

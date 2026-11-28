@@ -89,6 +89,8 @@ typedef struct ax_syscall_entry {
  *  - The return value is written to the user's rax by the stub.
  */
 ax_sysret_t ax_syscall_dispatch(ax_syscall_frame_t *f);
+/* The dispatcher's last step on every handler result (TEMPORARY restart-code mapping, see dispatch.c). Exposed for the host test. */
+ax_sysret_t ax_syscall_final_guard(uint64_t nr, ax_sysret_t r);
 
 /* Register a handler. Returns 0 or -AX_EINVAL (nr not in either range) / -AX_EEXIST
  * (slot already taken). Intended for early init only; the table is read-only
@@ -136,6 +138,10 @@ int64_t ax_strncpy_from_user(char *dst, uint64_t user_src, size_t max);
  * fd ops with no fd backend). Owners: console = L06/L07, proc = W11,
  * mm = L04, vfs = L07. All pointers handed to ops are KERNEL pointers except
  * those documented as user pointers (opaque uint64_t). */
+/* Defined by the process model (W11, kernel/include/ax/proc.h): 4 x u64 {handler, flags, restorer, mask} = Linux sigaction for
+ * rt_sigaction (32 bytes). The dispatcher only stages 32 bytes and passes the pointer; it never dereferences it. */
+struct ax_proc_sigact;
+
 typedef struct ax_syscall_ops {
     /* arch primitive with page-fault fixup (T006/W12). Copies n bytes between
      * kernel and user memory, range already validated. 0 or -AX_EFAULT. */
@@ -227,6 +233,38 @@ typedef struct ax_syscall_ops {
      * commands, so a test build may use it as the test verdict (see kernel/syscall/ops_test_shutdown.c);
      * a normal build must ignore it. Should not return on success. NO permission model exists yet: the
      * backend must refuse unprivileged callers once uids exist (-EPERM). NULL op -> -ENOSYS. */
+    /* Process groups and sessions (T014, W11 adapters ax_proc_sys_*; NULL = -ENOSYS). The dispatcher passes ids SIGN-EXTENDED FROM
+     * 32 BITS (C int) and has already rejected what Linux rejects before the lookup (PROBED, docs/SYSCALL-KERNEL.md section 28):
+     * setpgid pid < 0 or pgid < 0 -> EINVAL; getpgid/getsid pid < 0 -> ESRCH. pid 0 means the caller. The backend owns existence and
+     * permission (ESRCH, EPERM, EACCES). getpgid/getpgrp/getsid/setsid return the id (>= 0) or -errno; setpgid returns 0 or -errno;
+     * any other result (positive from setpgid, < -4095) is a backend bug -> -EINVAL. */
+    int64_t (*setpgid)(int64_t pid, int64_t pgid);
+    int64_t (*getpgid)(int64_t pid);
+    int64_t (*getpgrp)(void);
+    int64_t (*setsid)(void);
+    int64_t (*getsid)(int64_t pid);
+    /* Signals to processes/threads (W11 adapters ax_proc_sys_kill/tkill/tgkill; NULL = -ENOSYS). Ids and sig are C ints (low 32 bits,
+     * sign-extended). Already rejected by the dispatcher (PROBED): sig outside 0..64 -> EINVAL (sig 0 is the existence probe and
+     * reaches the backend); kill pid INT_MIN -> ESRCH (so the backend never negates it); tkill tid <= 0 and tgkill tgid <= 0 or
+     * tid <= 0 -> EINVAL. kill pid 0 / -1 / < -1 (groups, everybody) is the backend's. Returns 0 or -errno (a positive result or
+     * one below -4095 is a backend bug -> -EINVAL). */
+    int64_t (*kill)(int64_t pid, int64_t sig);
+    int64_t (*tkill)(int64_t tid, int64_t sig);
+    int64_t (*tgkill)(int64_t tgid, int64_t tid, int64_t sig);
+    /* Signal dispositions and masks (W11 adapters ax_proc_sys_rt_sigaction / ax_proc_sys_rt_sigprocmask; NULL slot = the dispatcher's
+     * own accept-and-ignore handlers, which the backend REPLACES completely when present). Staged by the dispatcher: sigsetsize != 8
+     * -> EINVAL first (PROBED, even with NULL pointers); sig (C int, low 32 bits) outside 1..64 -> EINVAL; sig 9/19 with a new action
+     * -> EINVAL; how (C int) outside 0..2 -> EINVAL only when a set is given; new action / set are copied in BEFORE the call (EFAULT,
+     * the backend is not called); absent user pointers arrive as NULL; the old action / old set are copied out only after a
+     * result of 0 (EFAULT on a bad old pointer is NOT rolled back: BELIEVED same as Linux, unprobed). The backend gets sigsetsize 8. */
+    int64_t (*rt_sigaction)(int64_t sig, const struct ax_proc_sigact *knew, struct ax_proc_sigact *kold, uint64_t sigsetsize);
+    int64_t (*rt_sigprocmask)(int64_t how, const uint64_t *kset, uint64_t *koldset, uint64_t sigsetsize);
+    /* rt_sigsuspend (W11 ax_proc_sys_rt_sigsuspend; NULL = -ENOSYS). The dispatcher checks sigsetsize == 8 (EINVAL first, PROBED) and copies
+     * the 8-byte mask in (EFAULT, also for a NULL pointer; PROBED bad pointer): the backend never sees a NULL or unreadable mask and
+     * is called with sigsetsize 8. It blocks and returns -EINTR, or -ERESTARTNOHAND (-514) when a handler must run, which the final
+     * guard turns into -EINTR until the delivery hook (T025 + W12 ax_user_regs) exists. The mask restore needs that hook:
+     * this slot is only the entry point and cannot be tested end to end before it. */
+    int64_t (*rt_sigsuspend)(const uint64_t *kmask, uint64_t sigsetsize);
     int64_t (*shutdown)(int how, int status);
     /* pipe/pipe2: backend (L07 VFS/pipe) creates the pipe in the calling process and writes the two fds
      * to kfds[0] (read end) and kfds[1] (write end); returns 0 or -errno (EMFILE, ENFILE, ENOMEM).
@@ -385,6 +423,15 @@ ax_sysret_t ax_do_getcwd(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_chdir(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_vfork(const ax_syscall_frame_t *f);   /* == fork today, see docs/SYSCALL-KERNEL.md */
 ax_sysret_t ax_do_getppid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_setpgid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getpgid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getpgrp(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_setsid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getsid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_kill(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_tkill(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_tgkill(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_rt_sigsuspend(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup2(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_openat(const ax_syscall_frame_t *f);

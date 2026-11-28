@@ -198,6 +198,30 @@ __asm__(
 	"	syscall\n"
 	"	cmpq $-9, %rax\n"
 	"	movl $12, %edi\n	jne fail\n"
+	"	movl $62, %eax\n"                /* kill(1234, 10) -> 0: the fake backend checks the exact ids; nothing is delivered */
+	"	movl $1234, %edi\n	movl $10, %esi\n"
+	"	syscall\n"
+	"	testq %rax, %rax\n"
+	"	movl $40, %edi\n	jne fail\n"
+	"	movl $62, %eax\n"                /* kill(1234, 65) -> -EINVAL from the dispatcher, before the backend */
+	"	movl $1234, %edi\n	movl $65, %esi\n"
+	"	syscall\n"
+	"	cmpq $-22, %rax\n"
+	"	movl $41, %edi\n	jne fail\n"
+	"	movl $111, %eax\n"               /* getpgrp() -> 4242, the fake backend marker */
+	"	syscall\n"
+	"	cmpq $4242, %rax\n"
+	"	movl $42, %edi\n	jne fail\n"
+	"	movl $121, %eax\n"               /* getpgid(-1) -> -ESRCH from the dispatcher */
+	"	movq $-1, %rdi\n"
+	"	syscall\n"
+	"	cmpq $-3, %rax\n"
+	"	movl $43, %edi\n	jne fail\n"
+	"	movl $130, %eax\n"               /* rt_sigsuspend(kernel-half pointer, size 8) -> -EFAULT from the range check; never blocks */
+	"	movabsq $0xFFFF800000000000, %rdi\n	movl $8, %esi\n"
+	"	syscall\n"
+	"	cmpq $-14, %rax\n"
+	"	movl $44, %edi\n	jne fail\n"
 	"	subq $32, %rsp\n	movq $0, (%rsp)\n	movq $0, 8(%rsp)\n"
 	"	movl $318, %eax\n"                /* getrandom(buf, 16, GRND_INSECURE) -> 16 (unseeded: NOT secure bytes) */
 	"	movq %rsp, %rdi\n	movl $16, %esi\n	movl $4, %edx\n"
@@ -339,6 +363,15 @@ static uint8_t child_kstack[16384] __attribute__((aligned(16)));
 static ax_syscall_frame_t child_frame;
 static int have_child, in_child, child_status;
 static void *wait_jb[5];
+/* fake process-group/signal backends (c3-c6): the guest proves the real handlers reach a backend with exact ids; nothing is sent */
+#ifdef AX_NEG_KILL   /* mutation: the marker is wrong, guest check 42 must fail */
+static int64_t stub_getpgrp(void) { return 4243; }
+#else
+static int64_t stub_getpgrp(void) { return 4242; }
+#endif
+static int64_t stub_getpgid(int64_t pid) { (void)pid; return 1; }   /* never reached: the guest passes pid -1, rejected by the dispatcher */
+static int64_t stub_kill(int64_t pid, int64_t sig) { return (pid == 1234 && sig == 10) ? 0 : -AX_EINVAL; }
+static int64_t stub_rt_sigsuspend(const uint64_t *m, uint64_t sz) { (void)m; (void)sz; return -AX_EINTR; }   /* never reached: the guest passes a bad pointer */
 static int64_t stub_fork(const ax_syscall_frame_t *f)
 {
 	child_frame = *f;            /* includes rbx..r15 and user_sp from the stub */
@@ -400,6 +433,7 @@ void ax_syscall_ring3_selftest(void)
 		.console_write = con_write, .getpid = stub_getpid, .exit = stub_exit,
 		.fork = stub_fork, .wait4 = stub_wait4, .shutdown = stub_shutdown,
 		.random_fill = rng_backend,
+		.kill = stub_kill, .getpgrp = stub_getpgrp, .getpgid = stub_getpgid, .rt_sigsuspend = stub_rt_sigsuspend,
 	};
 #endif
 	printk("AXV-TEST BEGIN syscall-ring3\n");

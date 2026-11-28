@@ -611,12 +611,32 @@ ax_sysret_t ax_do_uname(const ax_syscall_frame_t *f)
 
 /* STUBS: there is no signal delivery yet. They validate arguments and accept,
  * so musl and dash start, but a handler installed here will never run. */
+/* result helpers shared by the process-group, kill and signal handlers */
+static int64_t id_arg(uint64_t a) { return (int64_t)(int32_t)a; }   /* pid_t is a C int: the low 32 bits count (PROBED) */
+static ax_sysret_t ret_id(int64_t r) { return r < -(int64_t)AX_MAX_ERRNO ? AX_ERR(AX_EINVAL) : r; }     /* id >= 0 or -errno */
+static ax_sysret_t ret_zero(int64_t r) { return (r > 0 || r < -(int64_t)AX_MAX_ERRNO) ? AX_ERR(AX_EINVAL) : r; }   /* 0 or -errno */
+
 ax_sysret_t ax_do_rt_sigaction(const ax_syscall_frame_t *f)
 {
-    uint64_t sig = f->arg[0], act = f->arg[1], old = f->arg[2], ss = f->arg[3];
+    /* sig is a C int in Linux: the low 32 bits count (PROBED on Linux 7.2.15: 2^32|10 is SIGUSR1, 2^32|0 is EINVAL) */
+    int64_t sig = (int32_t)f->arg[0];
+    uint64_t act = f->arg[1], old = f->arg[2], ss = f->arg[3];
     if (ss != 8) return AX_ERR(AX_EINVAL);
     if (sig < 1 || sig > 64 || ((sig == 9 || sig == 19) && act)) return AX_ERR(AX_EINVAL);
-    if (act && !ax_user_range_ok(act, 32)) return AX_ERR(AX_EFAULT);
+    if (OPS && OPS->rt_sigaction) {   /* backend present: it replaces the accept-and-ignore code below completely */
+        uint64_t knew[4], kold[4];
+        if (act && ax_copy_from_user(knew, act, sizeof knew) < 0) return AX_ERR(AX_EFAULT);
+        for (int i = 0; i < 4; i++) kold[i] = 0;
+        int64_t r = ret_zero(OPS->rt_sigaction(sig, act ? (const struct ax_proc_sigact *)knew : NULL,
+                                                old ? (struct ax_proc_sigact *)kold : NULL, 8));
+        if (r < 0) return r;   /* the old action is NOT copied out on failure */
+        if (old && ax_copy_to_user(old, kold, sizeof kold) < 0) return AX_ERR(AX_EFAULT);   /* not rolled back (BELIEVED as Linux) */
+        return 0;
+    }
+    if (act) {   /* really read it: an unmapped pointer is EFAULT (PROBED), a range check alone would accept it */
+        char knew[32];
+        if (ax_copy_from_user(knew, act, sizeof knew) < 0) return AX_ERR(AX_EFAULT);
+    }
     if (old) {
         char z[32]; for (size_t i = 0; i < sizeof z; i++) z[i] = 0;
         if (ax_copy_to_user(old, z, sizeof z) < 0) return AX_ERR(AX_EFAULT);
@@ -626,15 +646,95 @@ ax_sysret_t ax_do_rt_sigaction(const ax_syscall_frame_t *f)
 
 ax_sysret_t ax_do_rt_sigprocmask(const ax_syscall_frame_t *f)
 {
-    uint64_t how = f->arg[0], set = f->arg[1], old = f->arg[2], ss = f->arg[3];
-    if (ss != 8) return AX_ERR(AX_EINVAL);
-    if (set && how > 2) return AX_ERR(AX_EINVAL);
-    if (set && !ax_user_range_ok(set, 8)) return AX_ERR(AX_EFAULT);
+    int32_t how = (int32_t)f->arg[0];   /* C int in Linux: low 32 bits (PROBED: 2^32|SIG_SETMASK is valid) */
+    uint64_t set = f->arg[1], old = f->arg[2], ss = f->arg[3];
+    if (ss != 8) return AX_ERR(AX_EINVAL);                       /* checked first, even with NULL pointers (PROBED) */
+    if (set && (how < 0 || how > 2)) return AX_ERR(AX_EINVAL);   /* how is only checked with a set (PROBED) */
+    if (OPS && OPS->rt_sigprocmask) {   /* backend present: it replaces the accept-and-ignore code below completely */
+        uint64_t kset = 0, kold = 0;
+        if (set && ax_copy_from_user(&kset, set, sizeof kset) < 0) return AX_ERR(AX_EFAULT);
+        int64_t r = ret_zero(OPS->rt_sigprocmask(how, set ? &kset : NULL, old ? &kold : NULL, 8));
+        if (r < 0) return r;
+        if (old && ax_copy_to_user(old, &kold, sizeof kold) < 0) return AX_ERR(AX_EFAULT);
+        return 0;
+    }
+    if (set) {
+        uint64_t knew;
+        if (ax_copy_from_user(&knew, set, sizeof knew) < 0) return AX_ERR(AX_EFAULT);
+    }
     if (old) {
         uint64_t z = 0;
         if (ax_copy_to_user(old, &z, sizeof z) < 0) return AX_ERR(AX_EFAULT);
     }
     return 0;
+}
+
+/* ---- process groups and sessions (c3) ---- */
+
+ax_sysret_t ax_do_setpgid(const ax_syscall_frame_t *f)
+{
+    int64_t pid = id_arg(f->arg[0]), pgid = id_arg(f->arg[1]);
+    if (!OPS || !OPS->setpgid) return ENOSYS_R;
+    if (pid < 0 || pgid < 0) return AX_ERR(AX_EINVAL);
+    return ret_zero(OPS->setpgid(pid, pgid));
+}
+ax_sysret_t ax_do_getpgid(const ax_syscall_frame_t *f)
+{
+    int64_t pid = id_arg(f->arg[0]);
+    if (!OPS || !OPS->getpgid) return ENOSYS_R;
+    if (pid < 0) return AX_ERR(AX_ESRCH);
+    return ret_id(OPS->getpgid(pid));
+}
+ax_sysret_t ax_do_getpgrp(const ax_syscall_frame_t *f)
+{
+    (void)f;
+    return (OPS && OPS->getpgrp) ? ret_id(OPS->getpgrp()) : ENOSYS_R;
+}
+ax_sysret_t ax_do_setsid(const ax_syscall_frame_t *f)
+{
+    (void)f;
+    return (OPS && OPS->setsid) ? ret_id(OPS->setsid()) : ENOSYS_R;
+}
+ax_sysret_t ax_do_getsid(const ax_syscall_frame_t *f)
+{
+    int64_t pid = id_arg(f->arg[0]);
+    if (!OPS || !OPS->getsid) return ENOSYS_R;
+    if (pid < 0) return AX_ERR(AX_ESRCH);
+    return ret_id(OPS->getsid(pid));
+}
+
+/* ---- kill / tkill / tgkill (c4) ---- */
+#define SIG_OK(sig) ((sig) >= 0 && (sig) <= 64)   /* PROBED: -1 and 65 are EINVAL, 0 is the existence probe */
+ax_sysret_t ax_do_kill(const ax_syscall_frame_t *f)
+{
+    int64_t pid = id_arg(f->arg[0]), sig = id_arg(f->arg[1]);
+    if (!OPS || !OPS->kill) return ENOSYS_R;
+    if (!SIG_OK(sig)) return AX_ERR(AX_EINVAL);
+    if (pid == (int64_t)INT32_MIN) return AX_ERR(AX_ESRCH);   /* PROBED; keeps the backend from negating INT_MIN */
+    return ret_zero(OPS->kill(pid, sig));
+}
+ax_sysret_t ax_do_tkill(const ax_syscall_frame_t *f)
+{
+    int64_t tid = id_arg(f->arg[0]), sig = id_arg(f->arg[1]);
+    if (!OPS || !OPS->tkill) return ENOSYS_R;
+    if (tid <= 0 || !SIG_OK(sig)) return AX_ERR(AX_EINVAL);
+    return ret_zero(OPS->tkill(tid, sig));
+}
+ax_sysret_t ax_do_tgkill(const ax_syscall_frame_t *f)
+{
+    int64_t tgid = id_arg(f->arg[0]), tid = id_arg(f->arg[1]), sig = id_arg(f->arg[2]);
+    if (!OPS || !OPS->tgkill) return ENOSYS_R;
+    if (tgid <= 0 || tid <= 0 || !SIG_OK(sig)) return AX_ERR(AX_EINVAL);
+    return ret_zero(OPS->tgkill(tgid, tid, sig));
+}
+
+ax_sysret_t ax_do_rt_sigsuspend(const ax_syscall_frame_t *f)
+{
+    uint64_t kmask;
+    if (!OPS || !OPS->rt_sigsuspend) return ENOSYS_R;
+    if (f->arg[1] != 8) return AX_ERR(AX_EINVAL);                                   /* first, PROBED */
+    if (ax_copy_from_user(&kmask, f->arg[0], sizeof kmask) < 0) return AX_ERR(AX_EFAULT);   /* before the backend: it never sees NULL */
+    return ret_zero(OPS->rt_sigsuspend(&kmask, 8));   /* -EINTR normally; -514 becomes -EINTR in the final guard (TEMPORARY) */
 }
 
 #define REG(nr, fn, nm, na, fl) do { \
@@ -685,6 +785,15 @@ void ax_syscall_init(const ax_syscall_ops_t *ops)
     REG(AX_SYS_writev, ax_do_writev, "writev", 3, 0);
     REG(AX_SYS_unlink, ax_do_unlink, "unlink", 1, 0);
     REG(AX_SYS_getppid, ax_do_getppid, "getppid", 0, 0);
+    REG(AX_SYS_setpgid, ax_do_setpgid, "setpgid", 2, 0);
+    REG(AX_SYS_getpgid, ax_do_getpgid, "getpgid", 1, 0);
+    REG(AX_SYS_getpgrp, ax_do_getpgrp, "getpgrp", 0, 0);
+    REG(AX_SYS_setsid, ax_do_setsid, "setsid", 0, 0);
+    REG(AX_SYS_getsid, ax_do_getsid, "getsid", 1, 0);
+    REG(AX_SYS_kill, ax_do_kill, "kill", 2, 0);
+    REG(AX_SYS_tkill, ax_do_tkill, "tkill", 2, 0);
+    REG(AX_SYS_tgkill, ax_do_tgkill, "tgkill", 3, 0);
+    REG(AX_SYS_rt_sigsuspend, ax_do_rt_sigsuspend, "rt_sigsuspend", 2, 0);
     REG(AX_SYS_dup, ax_do_dup, "dup", 1, 0);
     REG(AX_SYS_dup2, ax_do_dup2, "dup2", 2, 0);
     REG(AX_SYS_openat, ax_do_openat, "openat", 4, 0);

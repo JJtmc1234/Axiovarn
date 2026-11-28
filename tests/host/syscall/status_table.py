@@ -64,7 +64,7 @@ for i, l in enumerate(lines, 1):
 wire = R('kernel/syscall/ops_wire.c') if os.path.exists('kernel/syscall/ops_wire.c') else ''
 wired = set(re.findall(r'\.(\w+)\s*=\s*ax_proc_sys', wire)) if os.path.exists('kernel/include/ax/proc.h') else set()
 owner = {}
-for o in 'getpid getppid exit fork clone execve wait4 fd_close dup dup2 set_tid_address procinfo dup3 fcntl getid umask setuid setgid'.split(): owner[o] = 'W11 adapter ax_proc_sys_*'
+for o in 'getpid getppid exit fork clone execve wait4 fd_close dup dup2 set_tid_address procinfo dup3 fcntl getid umask setuid setgid setpgid getpgid getpgrp setsid getsid kill tkill tgkill rt_sigaction rt_sigprocmask rt_sigsuspend'.split(): owner[o] = 'W11 adapter ax_proc_sys_*'
 for o in 'open openat fstat fstatat lseek getdents64 mkdir unlink readlinkat fd_read fd_write chdir getcwd pipe2'.split(): owner[o] = 'L07 vfs'
 for o in 'brk mmap mprotect munmap'.split(): owner[o] = 'mm (L04)'
 for o in 'set_fs_base get_fs_base arch_copy_from_user arch_copy_to_user'.split(): owner[o] = 'arch (W12)'
@@ -133,14 +133,19 @@ Not verified by this table: whether a backend meets the dispatcher's contract (n
 """
 DOC = 'docs/SYSCALL-KERNEL.md'
 def split_doc(t):
+    """(text before the section, the section, text after it). The section ends at the next '## ' heading, so sections added
+    after it are preserved by --write."""
     i = t.find('\n' + HEAD)
-    return (t, None) if i < 0 else (t[:i + 1], t[i + 1:])
+    if i < 0:
+        return (t, None, '')
+    j = t.find('\n## ', i + 1 + len(HEAD))
+    return (t[:i + 1], t[i + 1:] if j < 0 else t[i + 1:j + 1], '' if j < 0 else t[j + 1:])
 norm = lambda x: '\n'.join(l for l in x.strip().split('\n') if not l.startswith('Generated from'))
 if '--check' in sys.argv or '--write' in sys.argv:
     doc = open(DOC).read()
-    before, cur = split_doc(doc)
+    before, cur, after = split_doc(doc)
     if '--write' in sys.argv:
-        open(DOC, 'w').write(before.rstrip('\n') + '\n\n' + section)
+        open(DOC, 'w').write(before.rstrip('\n') + '\n\n' + section.rstrip('\n') + '\n' + ('\n' + after if after else ''))
         sys.exit(0)
     def structure(x):
         """STRUCTURAL facts only: per row nr, name, numbered, handler function name (no line number), backend ops and

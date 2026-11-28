@@ -113,6 +113,68 @@ static int64_t b_ioctl(int64_t fd, uint64_t cmd, void *kbuf)
 }
 static ax_sysret_t dummy(const ax_syscall_frame_t *f) { (void)f; return 0; }
 
+/* ---- final result guard (c1): fakes that return a configurable code ---- */
+static int64_t g_ret;
+static int64_t gf_wait4(int64_t pid, int *st, uint64_t o) { (void)pid; (void)st; (void)o; return g_ret; }
+static int64_t gf_ioctl(int64_t fd, uint64_t cmd, void *kb) { (void)fd; (void)cmd; (void)kb; return g_ret; }
+static int64_t gf_fdread(int64_t fd, void *k, size_t n) { (void)fd; (void)k; (void)n; return g_ret; }
+static long gf_rng(void *b, size_t n, unsigned fl) { (void)b; (void)n; (void)fl; return (long)g_ret; }
+/* LABELLED COPY of W11's final guard as described by W11 (kernel/proc, agent/L05-W11-sig1; described, not diffed against the
+ * code: proc.h is not in main): restart codes -512,-513,-514,-516 -> -EINTR; every other value in [-4095,-512] (incl. -515) -> -EINVAL;
+ * everything else unchanged. To be diffed against the real function when proc lands. */
+static int64_t w11_final_guard(int64_t r)
+{
+    if (r == -512 || r == -513 || r == -514 || r == -516) return -AX_EINTR;
+    if (r >= -4095 && r <= -512) return -AX_EINVAL;
+    return r;
+}
+/* ---- c3: process group / session fakes (record the exact ids the backend sees) ---- */
+static int pg_calls; static int64_t pg_a, pg_b, pg_ret;
+static int64_t f_setpgid(int64_t pid, int64_t pgid) { pg_calls++; pg_a = pid; pg_b = pgid; return pg_ret; }
+static int64_t f_getpgid(int64_t pid) { pg_calls++; pg_a = pid; return pg_ret; }
+static int64_t f_getpgrp(void) { pg_calls++; return pg_ret; }
+static int64_t f_setsid(void) { pg_calls++; return pg_ret; }
+static int64_t f_getsid(int64_t pid) { pg_calls++; pg_a = pid; return pg_ret; }
+/* ---- c4: kill/tkill/tgkill fakes ---- */
+static int k_calls; static int64_t k_a, k_b, k_c, k_ret;
+static int64_t f_kill(int64_t pid, int64_t sig) { k_calls++; k_a = pid; k_b = sig; return k_ret; }
+static int64_t f_tkill(int64_t tid, int64_t sig) { k_calls++; k_a = tid; k_b = sig; return k_ret; }
+static int64_t f_tgkill(int64_t tgid, int64_t tid, int64_t sig) { k_calls++; k_a = tgid; k_b = tid; k_c = sig; return k_ret; }
+/* ---- c5: staged rt_sigaction / rt_sigprocmask backends ----
+ * LABELLED COPY of W11's definition: agent/L05-W11-sig1 eca667e7, kernel/include/ax/proc.h line 85:
+ *   struct ax_proc_sigact { uint64_t handler, flags, restorer, mask; };
+ * and the prototypes at lines 349-350 (ax_proc_sys_rt_sigaction / ax_proc_sys_rt_sigprocmask). To be replaced by the real header
+ * when proc.h is in main; until then a drift is caught when both merge (static asserts below + the typed assignment). */
+struct ax_proc_sigact { uint64_t handler, flags, restorer, mask; };
+_Static_assert(sizeof(struct ax_proc_sigact) == 32, "Linux sigaction for rt_sigaction is 32 bytes");
+_Static_assert(offsetof(struct ax_proc_sigact, handler) == 0 && offsetof(struct ax_proc_sigact, flags) == 8 &&
+               offsetof(struct ax_proc_sigact, restorer) == 16 && offsetof(struct ax_proc_sigact, mask) == 24, "layout the dispatcher stages");
+typedef int64_t (*w11_rt_sigaction_t)(int64_t, const struct ax_proc_sigact *, struct ax_proc_sigact *, uint64_t);
+typedef int64_t (*w11_rt_sigprocmask_t)(int64_t, const uint64_t *, uint64_t *, uint64_t);
+static int sa_calls; static int64_t sa_sig, sa_ret; static uint64_t sa_size; static int sa_new_null, sa_old_null; static struct ax_proc_sigact sa_seen, sa_store[65];
+static int64_t b_sigaction(int64_t sig, const struct ax_proc_sigact *kn, struct ax_proc_sigact *ko, uint64_t sz)
+{
+    sa_calls++; sa_sig = sig; sa_size = sz; sa_new_null = kn == NULL; sa_old_null = ko == NULL;
+    if (kn) sa_seen = *kn;
+    if (sa_ret) { if (ko) memset(ko, 0xEE, sizeof *ko); return sa_ret; }
+    if (ko) *ko = sa_store[sig];
+    if (kn) sa_store[sig] = *kn;
+    return 0;
+}
+static int sm_calls; static int64_t sm_how, sm_ret; static uint64_t sm_size, sm_set_seen, sm_mask = 0x00000000000000F0ULL; static int sm_set_null, sm_old_null;
+static int64_t b_sigprocmask(int64_t how, const uint64_t *ks, uint64_t *ko, uint64_t sz)
+{
+    sm_calls++; sm_how = how; sm_size = sz; sm_set_null = ks == NULL; sm_old_null = ko == NULL;
+    if (ks) sm_set_seen = *ks;
+    if (sm_ret) { if (ko) *ko = 0xDEADBEEFULL; return sm_ret; }
+    if (ko) *ko = sm_mask;
+    if (ks) sm_mask = how == 0 ? sm_mask | *ks : how == 1 ? sm_mask & ~*ks : *ks;
+    return 0;
+}
+/* ---- c6: rt_sigsuspend fake ---- */
+static int ss_calls; static uint64_t ss_mask_seen, ss_size; static int64_t ss_ret = -AX_EINTR; static int ss_null;
+static int64_t b_sigsuspend(const uint64_t *km, uint64_t sz) { ss_calls++; ss_null = km == NULL; ss_size = sz; if (km) ss_mask_seen = *km; return ss_ret; }
+
 static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
 {
     ax_syscall_frame_t f; memset(&f, 0, sizeof f);
@@ -587,6 +649,217 @@ int main(void)
       (void)typecheck;
       rng_init();   /* leave the RNG unseeded for anything after */
       ax_syscall_init(&ops);
+    }
+    /* ---- c1: final result guard (restart codes never reach ring 3) ---- */
+    {
+      /* border rows: an off-by-one in the range fails the named row */
+      static const struct { int64_t in, out; const char *n; } B[] = {
+        { -4096, -4096, "m4096_below_range_unchanged" }, { -4095, -AX_EINVAL, "m4095_range_start_einval" },
+        { -516, -AX_EINTR, "m516_restartblock_eintr" }, { -515, -AX_EINVAL, "m515_enoiocmd_einval" },
+        { -514, -AX_EINTR, "m514_restartnohand_eintr" }, { -513, -AX_EINTR, "m513_restartnointr_eintr" },
+        { -512, -AX_EINTR, "m512_restartsys_eintr" }, { -511, -511, "m511_gap_unchanged" },
+        { -134, -134, "m134_gap_unchanged" }, { -133, -133, "m133_errno_unchanged" }, { 0, 0, "zero_unchanged" }, { 1, 1, "one_unchanged" } };
+      for (unsigned i = 0; i < sizeof B / sizeof B[0]; i++) {
+        char nm[64]; snprintf(nm, sizeof nm, "guard_border_%s", B[i].n);
+        check(nm, ax_syscall_final_guard(AX_SYS_getpid, B[i].in) == B[i].out);
+      }
+      /* whole range vs the labelled copy of W11's mapping: equal except ioctl -515 and the -511..-134 gap rule (both mapped by neither) */
+      int diffs = 0, ioctl_diff = 0;
+      for (int64_t r = -4200; r <= 5; r++) {
+        if (ax_syscall_final_guard(AX_SYS_read, r) != w11_final_guard(r)) { diffs++; printf("# guard differs from W11 copy at %lld\n", (long long)r); }
+        int64_t g = ax_syscall_final_guard(AX_SYS_ioctl, r);
+        if (g != w11_final_guard(r)) { if (r == -515 && g == -AX_ENOTTY) ioctl_diff++; else { diffs++; printf("# ioctl guard differs at %lld\n", (long long)r); } }
+      }
+      check("guard_equals_w11_copy_everywhere_except_ioctl_515", diffs == 0 && ioctl_diff == 1);
+      check("guard_ioctl_515_is_enotty_others_einval", ax_syscall_final_guard(AX_SYS_ioctl, -515) == -AX_ENOTTY && ax_syscall_final_guard(AX_SYS_read, -515) == -AX_EINVAL && ax_syscall_final_guard(AX_SYS_wait4, -515) == -AX_EINVAL);
+      /* through real handlers: the guard sits on the dispatcher return path, so every handler is covered */
+      ax_syscall_ops_t og = ops; og.wait4 = gf_wait4; og.ioctl = gf_ioctl; og.fd_read = gf_fdread; og.fds_bound = 1; og.random_fill = gf_rng;
+      ax_syscall_init(&og);
+      static const int64_t codes[] = { -512, -513, -514, -515, -516, -600, -1000 };
+      static const int64_t want[]  = { -AX_EINTR, -AX_EINTR, -AX_EINTR, -AX_EINVAL, -AX_EINTR, -AX_EINVAL, -AX_EINVAL };
+      int ok_w = 1, ok_i = 1, ok_r = 1, ok_g = 1;
+      for (unsigned i = 0; i < sizeof codes / sizeof codes[0]; i++) {
+        g_ret = codes[i];
+        if (call(AX_SYS_wait4, (uint64_t)-1, UBASE + 3000, 0) != want[i]) { ok_w = 0; printf("# wait4 %lld -> wrong\n", (long long)codes[i]); }
+        if (call(AX_SYS_read, 5, UBASE + 3100, 8) != want[i]) { ok_r = 0; printf("# read %lld -> wrong\n", (long long)codes[i]); }
+        if (call(AX_SYS_getrandom, UBASE + 3200, 8, 0) != want[i]) { ok_g = 0; printf("# getrandom %lld -> wrong\n", (long long)codes[i]); }
+        int64_t wi = codes[i] == -515 ? -AX_ENOTTY : want[i];
+        if (call(AX_SYS_ioctl, 1, AX_TCGETS, UBASE + 3300) != wi) { ok_i = 0; printf("# ioctl %lld -> wrong\n", (long long)codes[i]); }
+      }
+      check("guard_wait4_all_codes", ok_w); check("guard_read_all_codes", ok_r); check("guard_getrandom_all_codes", ok_g);
+      check("guard_ioctl_all_codes_515_enotty", ok_i);
+      g_ret = -AX_EINTR; check("guard_real_errno_eintr_unchanged", call(AX_SYS_wait4, (uint64_t)-1, UBASE + 3000, 0) == -AX_EINTR);
+      g_ret = 7; check("guard_success_value_unchanged", call(AX_SYS_wait4, (uint64_t)-1, UBASE + 3000, 0) == 7);
+      ax_syscall_init(&ops);
+    }
+    /* ---- c2: internal rt_sigaction/rt_sigprocmask diffed against the host Linux 7.2.15 probe table ---- */
+    {
+      #define SA(sig, act, old) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigaction; g_.arg[0] = (sig); g_.arg[1] = (act); g_.arg[2] = (old); g_.arg[3] = 8; ax_syscall_dispatch(&g_); })
+      memset(um + 3000, 0xFF, 64);
+      check("sigaction_sig_is_int32_high_bits_ignored", SA((1ULL << 32) | 10, 0, UBASE + 3000) == 0 && um[3000] == 0);
+      check("sigaction_sig_2p32_or_0_einval", SA(1ULL << 32, 0, 0) == -AX_EINVAL);
+      { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_rt_sigaction; g.arg[0] = 0xFFFFFFFFULL; g.arg[3] = 8;
+        check("sigaction_sig_minus1_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[0] = 64; check("sigaction_sig_64_ok", ax_syscall_dispatch(&g) == 0);
+        g.arg[0] = 65; check("sigaction_sig_65_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[0] = 10; g.arg[3] = 16; check("sigaction_sigsetsize_16_einval", ax_syscall_dispatch(&g) == -AX_EINVAL); }
+      memset(um + 3000, 0xFF, 64); check("sigaction_sigkill_query_only_ok", SA(9, 0, UBASE + 3000) == 0 && um[3000] == 0);
+      #undef SA
+      { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_rt_sigaction; g.arg[0] = 10; g.arg[1] = 8; g.arg[3] = 8;
+        check("sigaction_unmapped_new_action_efault", ax_syscall_dispatch(&g) == -AX_EFAULT);
+        g.arg[1] = UBASE + 3100; check("sigaction_mapped_new_action_ok", ax_syscall_dispatch(&g) == 0); }
+      { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_rt_sigprocmask; g.arg[3] = 8;
+        g.arg[0] = (1ULL << 32) | 2; g.arg[1] = UBASE + 3100; g.arg[2] = UBASE + 3000;
+        check("sigprocmask_how_is_int32_high_bits_ignored", ax_syscall_dispatch(&g) == 0);
+        g.arg[0] = (1ULL << 32) | 3; check("sigprocmask_how_3_with_high_bits_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[0] = 0xFFFFFFFFULL; check("sigprocmask_how_minus1_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[0] = 9; g.arg[1] = 0; g.arg[2] = 0; check("sigprocmask_bad_how_without_set_ok", ax_syscall_dispatch(&g) == 0);
+        g.arg[0] = 0; g.arg[3] = 4; check("sigprocmask_size_4_null_pointers_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[3] = 16; check("sigprocmask_size_16_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[3] = 8; g.arg[1] = 8; g.arg[2] = UBASE + 3000; check("sigprocmask_unmapped_set_efault", ax_syscall_dispatch(&g) == -AX_EFAULT);
+        g.arg[1] = 0; g.arg[2] = 8; check("sigprocmask_unmapped_oldset_efault", ax_syscall_dispatch(&g) == -AX_EFAULT); }
+    }
+    /* ---- c3: setpgid / getpgid / getpgrp / setsid / getsid ---- */
+    {
+      check("pgid_ops_null_slots_enosys", call(AX_SYS_setpgid, 0, 0, 0) == -AX_ENOSYS && call(AX_SYS_getpgid, 0, 0, 0) == -AX_ENOSYS && call(AX_SYS_getpgrp, 0, 0, 0) == -AX_ENOSYS
+            && call(AX_SYS_setsid, 0, 0, 0) == -AX_ENOSYS && call(AX_SYS_getsid, 0, 0, 0) == -AX_ENOSYS);
+      ax_syscall_ops_t op = ops; op.setpgid = f_setpgid; op.getpgid = f_getpgid; op.getpgrp = f_getpgrp; op.setsid = f_setsid; op.getsid = f_getsid; ax_syscall_init(&op);
+      pg_calls = 0; pg_ret = 0;
+      check("setpgid_ids_reach_backend_exactly", call(AX_SYS_setpgid, 12, 34, 0) == 0 && pg_a == 12 && pg_b == 34 && pg_calls == 1);
+      check("setpgid_zero_zero_means_self_passed_through", call(AX_SYS_setpgid, 0, 0, 0) == 0 && pg_a == 0 && pg_b == 0);
+      check("setpgid_high_bits_ignored_sign_extended", call(AX_SYS_setpgid, (1ULL << 32) | 7, (5ULL << 32) | 9, 0) == 0 && pg_a == 7 && pg_b == 9);
+      pg_calls = 0;
+      check("setpgid_negative_pid_einval_backend_not_called", call(AX_SYS_setpgid, (uint64_t)-1, 0, 0) == -AX_EINVAL && call(AX_SYS_setpgid, 0xFFFFFFFFULL, 0, 0) == -AX_EINVAL && pg_calls == 0);
+      check("setpgid_negative_pgid_einval_backend_not_called", call(AX_SYS_setpgid, 0, (uint64_t)-1, 0) == -AX_EINVAL && call(AX_SYS_setpgid, 0, 0x80000000ULL, 0) == -AX_EINVAL && pg_calls == 0);
+      pg_ret = -AX_ESRCH; check("setpgid_backend_esrch_passthrough", call(AX_SYS_setpgid, 99, 0, 0) == -AX_ESRCH);
+      pg_ret = -AX_EPERM; check("setpgid_backend_eperm_passthrough", call(AX_SYS_setpgid, 99, 0, 0) == -AX_EPERM);
+      pg_ret = 5; check("setpgid_positive_result_is_backend_bug_einval", call(AX_SYS_setpgid, 1, 1, 0) == -AX_EINVAL);
+      pg_ret = -4096; check("setpgid_below_minus_4095_einval", call(AX_SYS_setpgid, 1, 1, 0) == -AX_EINVAL);
+      pg_ret = 3141; pg_calls = 0;
+      check("getpgid_returns_the_id", call(AX_SYS_getpgid, 0, 0, 0) == 3141 && pg_a == 0 && pg_calls == 1);
+      check("getpgid_pid_sign_extended_from_32_bits", call(AX_SYS_getpgid, (1ULL << 32) | 42, 0, 0) == 3141 && pg_a == 42);
+      pg_calls = 0;
+      check("getpgid_negative_pid_esrch_backend_not_called", call(AX_SYS_getpgid, (uint64_t)-1, 0, 0) == -AX_ESRCH && call(AX_SYS_getpgid, 0x80000000ULL, 0, 0) == -AX_ESRCH && pg_calls == 0);
+      pg_ret = -AX_ESRCH; check("getpgid_unknown_pid_backend_esrch", call(AX_SYS_getpgid, 999999999, 0, 0) == -AX_ESRCH);
+      pg_ret = -4096; check("getpgid_result_below_4095_einval", call(AX_SYS_getpgid, 1, 0, 0) == -AX_EINVAL);
+      pg_ret = 2718; check("getpgrp_returns_the_id", call(AX_SYS_getpgrp, 0, 0, 0) == 2718);
+      check("setsid_returns_the_new_sid", call(AX_SYS_setsid, 0, 0, 0) == 2718);
+      pg_ret = -AX_EPERM; check("setsid_backend_eperm_passthrough", call(AX_SYS_setsid, 0, 0, 0) == -AX_EPERM);
+      pg_ret = 77; pg_calls = 0;
+      check("getsid_returns_the_id_pid_decoded", call(AX_SYS_getsid, (3ULL << 32) | 8, 0, 0) == 77 && pg_a == 8);
+      check("getsid_negative_pid_esrch_backend_not_called", call(AX_SYS_getsid, (uint64_t)-1, 0, 0) == -AX_ESRCH && pg_calls == 1);
+      pg_ret = -514; check("getsid_restart_code_reaches_guard_eintr", call(AX_SYS_getsid, 1, 0, 0) == -AX_EINTR);
+      ax_syscall_init(&ops);
+    }
+    /* ---- c4: kill / tkill / tgkill ---- */
+    {
+      check("kill_family_null_slots_enosys", call(AX_SYS_kill, 1, 0, 0) == -AX_ENOSYS && call(AX_SYS_tkill, 1, 0, 0) == -AX_ENOSYS && call(AX_SYS_tgkill, 1, 1, 0) == -AX_ENOSYS);
+      ax_syscall_ops_t ok_ = ops; ok_.kill = f_kill; ok_.tkill = f_tkill; ok_.tgkill = f_tgkill; ax_syscall_init(&ok_);
+      k_ret = 0; k_calls = 0;
+      check("kill_ids_and_sig_reach_backend_exactly", call(AX_SYS_kill, 123, 15, 0) == 0 && k_a == 123 && k_b == 15 && k_calls == 1);
+      check("kill_sig0_existence_probe_reaches_backend", call(AX_SYS_kill, 123, 0, 0) == 0 && k_b == 0 && k_calls == 2);
+      check("kill_sig64_ok", call(AX_SYS_kill, 1, 64, 0) == 0 && k_b == 64);
+      k_calls = 0;
+      check("kill_sig65_einval_backend_not_called", call(AX_SYS_kill, 1, 65, 0) == -AX_EINVAL && k_calls == 0);
+      check("kill_sig_minus1_einval", call(AX_SYS_kill, 1, (uint64_t)-1, 0) == -AX_EINVAL && call(AX_SYS_kill, 1, 0xFFFFFFFFULL, 0) == -AX_EINVAL && k_calls == 0);
+      check("kill_sig_high_bits_ignored_2p32_is_sig0", call(AX_SYS_kill, 1, 1ULL << 32, 0) == 0 && k_b == 0);
+      check("kill_pid_high_bits_ignored_sign_extended", call(AX_SYS_kill, (1ULL << 32) | 77, 9, 0) == 0 && k_a == 77);
+      k_calls = 0;
+      check("kill_group_pids_pass_through_0_minus1_minus5", call(AX_SYS_kill, 0, 0, 0) == 0 && k_a == 0 && call(AX_SYS_kill, (uint64_t)-1, 0, 0) == 0 && k_a == -1 && call(AX_SYS_kill, (uint64_t)-5, 0, 0) == 0 && k_a == -5 && k_calls == 3);
+      k_calls = 0;
+      check("kill_int_min_pid_esrch_backend_not_called", call(AX_SYS_kill, 0x80000000ULL, 0, 0) == -AX_ESRCH && call(AX_SYS_kill, (uint64_t)INT32_MIN, 0, 0) == -AX_ESRCH && k_calls == 0);
+      k_ret = -AX_EPERM; check("kill_backend_eperm_passthrough", call(AX_SYS_kill, 1, 9, 0) == -AX_EPERM);
+      k_ret = -AX_ESRCH; check("kill_backend_esrch_passthrough", call(AX_SYS_kill, 999999999, 0, 0) == -AX_ESRCH);
+      k_ret = 1; check("kill_positive_result_backend_bug_einval", call(AX_SYS_kill, 1, 0, 0) == -AX_EINVAL);
+      k_ret = -4096; check("kill_result_below_4095_einval", call(AX_SYS_kill, 1, 0, 0) == -AX_EINVAL);
+      k_ret = 0; k_calls = 0;
+      check("tkill_reaches_backend", call(AX_SYS_tkill, 55, 10, 0) == 0 && k_a == 55 && k_b == 10 && k_calls == 1);
+      check("tkill_tid_0_and_minus1_einval_backend_not_called", call(AX_SYS_tkill, 0, 0, 0) == -AX_EINVAL && call(AX_SYS_tkill, (uint64_t)-1, 0, 0) == -AX_EINVAL && k_calls == 1);
+      check("tkill_sig65_einval", call(AX_SYS_tkill, 55, 65, 0) == -AX_EINVAL && k_calls == 1);
+      check("tkill_tid_sign_extended_from_32_bits", call(AX_SYS_tkill, (1ULL << 32) | 6, 0, 0) == 0 && k_a == 6);
+      k_calls = 0;
+      check("tgkill_reaches_backend", ({ ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_tgkill; g.arg[0] = 10; g.arg[1] = 11; g.arg[2] = 12; ax_syscall_dispatch(&g) == 0; }) && k_a == 10 && k_b == 11 && k_c == 12 && k_calls == 1);
+      #define TGK(a, b, c) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_tgkill; g_.arg[0] = (a); g_.arg[1] = (b); g_.arg[2] = (c); ax_syscall_dispatch(&g_); })
+      check("tgkill_tgid_0_or_minus1_einval", TGK(0, 5, 0) == -AX_EINVAL && TGK((uint64_t)-1, 5, 0) == -AX_EINVAL && k_calls == 1);
+      check("tgkill_tid_0_or_minus1_einval", TGK(5, 0, 0) == -AX_EINVAL && TGK(5, (uint64_t)-1, 0) == -AX_EINVAL && k_calls == 1);
+      check("tgkill_sig65_and_minus1_einval", TGK(5, 5, 65) == -AX_EINVAL && TGK(5, 5, (uint64_t)-1) == -AX_EINVAL && k_calls == 1);
+      k_ret = -AX_ESRCH; check("tgkill_wrong_tgid_tid_pair_backend_esrch", TGK(5, 6, 0) == -AX_ESRCH && k_calls == 2);
+      k_ret = -514; check("tgkill_restart_code_reaches_guard_eintr", TGK(5, 6, 0) == -AX_EINTR);
+      #undef TGK
+      ax_syscall_init(&ops);
+    }
+    /* ---- c5: staged rt_sigaction / rt_sigprocmask backends (replace the internal accept-and-ignore code completely) ---- */
+    {
+      w11_rt_sigaction_t t1 = b_sigaction; w11_rt_sigprocmask_t t2 = b_sigprocmask;   /* typed exactly as W11's adapters */
+      ax_syscall_ops_t oS = ops; oS.rt_sigaction = t1; oS.rt_sigprocmask = t2; ax_syscall_init(&oS);
+      #define SAF(sig, act, old, sz) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigaction; g_.arg[0] = (sig); g_.arg[1] = (act); g_.arg[2] = (old); g_.arg[3] = (sz); ax_syscall_dispatch(&g_); })
+      #define SMF(how, set, old, sz) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigprocmask; g_.arg[0] = (how); g_.arg[1] = (set); g_.arg[2] = (old); g_.arg[3] = (sz); ax_syscall_dispatch(&g_); })
+      memset(sa_store, 0, sizeof sa_store); sa_ret = 0; sa_calls = 0;
+      uint64_t act[4] = { 0x1111, 0x04000000, 0x2222, 0x8000000000000001ULL };
+      memcpy(um + 3100, act, 32); memset(um + 3200, 0xFF, 40);
+      check("sigaction_backend_replaces_internal_old_is_backend_data", SAF(10, UBASE + 3100, UBASE + 3200, 8) == 0 && sa_calls == 1 && sa_sig == 10 && !sa_new_null && !sa_old_null && sa_size == 8);
+      check("sigaction_backend_sees_exact_new_action", memcmp(&sa_seen, act, 32) == 0);
+      check("sigaction_old_untouched_first_time_zero_from_backend", ({ uint8_t z[32] = {0}; memcmp(um + 3200, z, 32) == 0; }) && um[3232] == 0xFF);
+      memset(um + 3200, 0xFF, 40);
+      check("sigaction_query_returns_the_installed_action_exactly", SAF(10, 0, UBASE + 3200, 8) == 0 && memcmp(um + 3200, act, 32) == 0 && sa_new_null && !sa_old_null && um[3232] == 0xFF);
+      check("sigaction_install_only_old_pointer_absent_is_NULL", SAF(11, UBASE + 3100, 0, 8) == 0 && !sa_new_null && sa_old_null);
+      check("sigaction_no_pointers_both_NULL", SAF(12, 0, 0, 8) == 0 && sa_new_null && sa_old_null);
+      sa_calls = 0;
+      check("sigaction_size_4_and_16_einval_backend_not_called", SAF(10, 0, 0, 4) == -AX_EINVAL && SAF(10, 0, 0, 16) == -AX_EINVAL && sa_calls == 0);
+      check("sigaction_sig_0_65_minus1_einval_backend_not_called", SAF(0, 0, 0, 8) == -AX_EINVAL && SAF(65, 0, 0, 8) == -AX_EINVAL && SAF(0xFFFFFFFFULL, 0, 0, 8) == -AX_EINVAL && sa_calls == 0);
+      check("sigaction_sig_int32_high_bits_ignored_backend_sees_10", SAF((1ULL << 32) | 10, 0, 0, 8) == 0 && sa_sig == 10 && sa_calls == 1);
+      check("sigaction_sig9_sig19_with_new_action_einval_backend_not_called", SAF(9, UBASE + 3100, 0, 8) == -AX_EINVAL && SAF(19, UBASE + 3100, 0, 8) == -AX_EINVAL && sa_calls == 1);
+      check("sigaction_sig9_query_only_reaches_backend", SAF(9, 0, UBASE + 3200, 8) == 0 && sa_calls == 2 && sa_sig == 9 && sa_new_null);
+      check("sigaction_unmapped_new_action_efault_backend_not_called", SAF(10, 8, 0, 8) == -AX_EFAULT && sa_calls == 2);
+      sa_ret = -AX_EINVAL; memset(um + 3200, 0xAB, 32);
+      check("sigaction_backend_error_passthrough_old_not_copied_out", SAF(10, 0, UBASE + 3200, 8) == -AX_EINVAL && um[3200] == 0xAB && um[3231] == 0xAB);
+      sa_ret = 5; check("sigaction_positive_result_backend_bug_einval", SAF(10, 0, 0, 8) == -AX_EINVAL);
+      sa_ret = -514; check("sigaction_restart_code_reaches_guard_eintr", SAF(10, 0, 0, 8) == -AX_EINTR);
+      sa_ret = 0; memset(sa_store, 0, sizeof sa_store); sa_calls = 0;
+      check("sigaction_old_unmapped_efault_after_backend_ran_action_stays_installed", SAF(13, UBASE + 3100, 8, 8) == -AX_EFAULT && sa_calls == 1 && sa_store[13].handler == 0x1111);
+      /* sigprocmask */
+      sm_ret = 0; sm_calls = 0; sm_mask = 0xF0;
+      uint64_t ms = 0x8000000000000001ULL; memcpy(um + 3300, &ms, 8); memset(um + 3400, 0xFF, 16);
+      check("sigprocmask_backend_replaces_internal_old_is_backend_data", SMF(0, UBASE + 3300, UBASE + 3400, 8) == 0 && sm_calls == 1 && sm_how == 0 && sm_set_seen == ms && sm_size == 8 && ({ uint64_t o; memcpy(&o, um + 3400, 8); o == 0xF0; }) && um[3408] == 0xFF);
+      check("sigprocmask_backend_applied_block", sm_mask == (0xF0ULL | ms));
+      check("sigprocmask_setmask_how_2", SMF(2, UBASE + 3300, 0, 8) == 0 && sm_how == 2 && sm_mask == ms && sm_old_null);
+      check("sigprocmask_query_only_set_NULL", SMF(0, 0, UBASE + 3400, 8) == 0 && sm_set_null && !sm_old_null && ({ uint64_t o; memcpy(&o, um + 3400, 8); o == ms; }));
+      check("sigprocmask_no_pointers_both_NULL", SMF(0, 0, 0, 8) == 0 && sm_set_null && sm_old_null);
+      sm_calls = 0;
+      check("sigprocmask_size_4_16_einval_backend_not_called_even_with_NULL_pointers", SMF(0, 0, 0, 4) == -AX_EINVAL && SMF(0, UBASE + 3300, 0, 16) == -AX_EINVAL && sm_calls == 0);
+      check("sigprocmask_bad_how_with_set_einval_backend_not_called", SMF(3, UBASE + 3300, 0, 8) == -AX_EINVAL && SMF(0xFFFFFFFFULL, UBASE + 3300, 0, 8) == -AX_EINVAL && sm_calls == 0);
+      check("sigprocmask_bad_how_without_set_reaches_backend", SMF(9, 0, UBASE + 3400, 8) == 0 && sm_calls == 1 && sm_how == 9);
+      check("sigprocmask_how_int32_high_bits_ignored", SMF((1ULL << 32) | 2, UBASE + 3300, 0, 8) == 0 && sm_how == 2);
+      check("sigprocmask_unmapped_set_efault_backend_not_called", SMF(0, 8, 0, 8) == -AX_EFAULT && sm_calls == 2);
+      sm_ret = -AX_EINVAL; memset(um + 3400, 0xAB, 8);
+      check("sigprocmask_backend_error_passthrough_old_not_copied_out", SMF(0, UBASE + 3300, UBASE + 3400, 8) == -AX_EINVAL && um[3400] == 0xAB);
+      sm_ret = 3; check("sigprocmask_positive_result_backend_bug_einval", SMF(0, 0, 0, 8) == -AX_EINVAL);
+      sm_ret = -513; check("sigprocmask_restart_code_reaches_guard_eintr", SMF(0, 0, 0, 8) == -AX_EINTR);
+      sm_ret = 0; check("sigprocmask_old_unmapped_efault", SMF(0, 0, 8, 8) == -AX_EFAULT);
+      ax_syscall_init(&ops);
+      check("sigaction_null_slot_uses_internal_zero_fill", ({ memset(um + 3200, 0xFF, 40); SAF(10, 0, UBASE + 3200, 8) == 0 && um[3200] == 0 && um[3231] == 0 && um[3232] == 0xFF; }));
+      #undef SAF
+      #undef SMF
+    }
+    /* ---- c6: rt_sigsuspend ---- */
+    {
+      #define SSF(p, sz) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigsuspend; g_.arg[0] = (p); g_.arg[1] = (sz); ax_syscall_dispatch(&g_); })
+      check("sigsuspend_null_slot_enosys", SSF(UBASE + 3500, 8) == -AX_ENOSYS);
+      ax_syscall_ops_t o6s = ops; o6s.rt_sigsuspend = b_sigsuspend; ax_syscall_init(&o6s);
+      uint64_t mk = 0x4000000000000002ULL; memcpy(um + 3500, &mk, 8);
+      ss_calls = 0; ss_ret = -AX_EINTR;
+      check("sigsuspend_mask_reaches_backend_exactly_size_8", SSF(UBASE + 3500, 8) == -AX_EINTR && ss_calls == 1 && ss_mask_seen == mk && ss_size == 8 && !ss_null);
+      check("sigsuspend_size_4_and_16_einval_backend_not_called", SSF(UBASE + 3500, 4) == -AX_EINVAL && SSF(UBASE + 3500, 16) == -AX_EINVAL && SSF(UBASE + 3500, 0) == -AX_EINVAL && ss_calls == 1);
+      check("sigsuspend_size_checked_before_pointer", SSF(8, 4) == -AX_EINVAL && ss_calls == 1);
+      check("sigsuspend_bad_pointer_efault_backend_not_called", SSF(8, 8) == -AX_EFAULT && ss_calls == 1);
+      check("sigsuspend_null_pointer_efault_backend_never_sees_null", SSF(0, 8) == -AX_EFAULT && ss_calls == 1);
+      ss_ret = -514; check("sigsuspend_erestartnohand_becomes_eintr_in_guard", SSF(UBASE + 3500, 8) == -AX_EINTR);
+      ss_ret = -512; check("sigsuspend_erestartsys_becomes_eintr_in_guard", SSF(UBASE + 3500, 8) == -AX_EINTR);
+      ss_ret = -AX_EINVAL; check("sigsuspend_backend_einval_passthrough", SSF(UBASE + 3500, 8) == -AX_EINVAL);
+      ss_ret = 4; check("sigsuspend_positive_result_backend_bug_einval", SSF(UBASE + 3500, 8) == -AX_EINVAL);
+      ss_ret = -4096; check("sigsuspend_result_below_4095_einval", SSF(UBASE + 3500, 8) == -AX_EINVAL);
+      ax_syscall_init(&ops);
+      #undef SSF
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
