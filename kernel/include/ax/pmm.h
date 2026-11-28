@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/pmm.h - physical memory manager (bitmap buddy). Owner: L04-W04 (T005).
  * Input regions come from W11's ax_memmap_build() (ax/memmap.h): page aligned,
  * USABLE only, sorted, kernel image carved out, split at zone boundaries.

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/gdt.h - GDT and TSS interface (T006, L04-W01). x86-64 only. */
 #ifndef AX_GDT_H
 #define AX_GDT_H

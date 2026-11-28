@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Exception handling interface. Owner: L04-W03. */
 #ifndef AX_EXCEPTION_H
 #define AX_EXCEPTION_H

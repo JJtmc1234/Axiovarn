@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/sched.h - scheduler core: threads, run queue, context switch, yield, idle.
  * Owner: L05-W08 (T008). Single CPU, cooperative round-robin. Preemption (W09)
  * and the process model (W11) build on the hooks here.

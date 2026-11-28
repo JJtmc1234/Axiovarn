@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/paging.h - x86-64 address spaces and page mappings.
  * DRAFT (T005 not yet confirmed by Archie). Proposal by L04-W06 for L04/L05/L06.
  * No implementation exists. Names and signatures may change.

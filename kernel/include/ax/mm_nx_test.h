@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/mm_nx_test.h - boot-time NX self-check (AXV-TEST suite mm_nx). Owner: L04-W14. */
 #ifndef AX_MM_NX_TEST_H
 #define AX_MM_NX_TEST_H

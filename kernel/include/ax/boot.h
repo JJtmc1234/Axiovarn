@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Boot information gathered from the Limine protocol before kmain().
  * Owner: L06-W02. More fields will be added later; do not rely on size. */
 #ifndef AX_BOOT_H

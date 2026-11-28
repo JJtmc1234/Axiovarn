@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #ifndef AX_SERIAL_H
 #define AX_SERIAL_H
 

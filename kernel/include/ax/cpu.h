@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/cpu.h - x86-64 CPU register frame and primitive instructions.
  * Owner: L04-W14. Contract: agents/L04/PLAN-T006.md. */
 #ifndef AX_CPU_H

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/memmap.h - memory map normalization and PMM statistics glue (T005, L04-W11).
  * Pure logic, no hardware access: host-testable. Consumed by the PMM (W04). */
 #ifndef AX_MEMMAP_H

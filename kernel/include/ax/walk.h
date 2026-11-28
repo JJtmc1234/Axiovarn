@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/walk.h - x86-64 4-level page-table walker and PTE encoding (T005, L04-W01).
  *
  * Pure code: stdint only, no hardware access, no globals, no TLB handling.

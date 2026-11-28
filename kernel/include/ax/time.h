@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/time.h - kernel timekeeping. Owner: L04-W14. Implementation: time.c (W11),
  * lapic_timer.c (W08). */
 #ifndef AX_TIME_H

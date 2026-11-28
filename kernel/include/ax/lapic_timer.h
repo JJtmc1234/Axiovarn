@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/lapic_timer.h - LAPIC periodic timer (lapic_timer.c; W08). Agreed W08<->W11. */
 #ifndef AX_LAPIC_TIMER_H
 #define AX_LAPIC_TIMER_H

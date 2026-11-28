@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/refclk.h - reference clocks: PIT channel 2, TSC, HPET (L04-W09).
  *
  * Consumers: W08 (LAPIC timer calibration), W11 (time API).

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/mm.h - early memory-management bring-up (T005, L04-W06). */
 #ifndef AX_MM_H
 #define AX_MM_H

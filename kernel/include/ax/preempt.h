@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/preempt.h - timer-tick preemption, time slices, wait queues, sleep/wake.
  * Owner: L05-W09 (T008). Builds on ax/sched.h (L05-W08) and ax/time.h (L04).
  *

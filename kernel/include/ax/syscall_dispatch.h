@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /*
  * ax/syscall_dispatch.h - kernel-side syscall dispatch interface (SPEC).
  *
