@@ -29,7 +29,33 @@ static int64_t boot_console_write(const void *buf, size_t n)
 extern int64_t ax_test_shutdown(int how, int status);   /* ops_test_shutdown.c: ends the QEMU run via isa-debug-exit */
 #endif
 
+/* BOOT-ONLY exit (T043): there is no process table yet, so the one ring 3 init ends the machine run. Prints "init: exit N" on
+ * serial (always, so a failing init is never a silent hang), then: test build -> ax_test_shutdown(POWER_OFF, code): code 0 ->
+ * QEMU rc 33, nonzero -> rc 35; normal build -> "init exited N, halting" and a cli;hlt loop (panic-style, no reboot).
+ * Does not return, as the ops contract says. -DAX_BOOT_EXIT_RETURNS (host test only) makes it return after the message so a
+ * host test can call it; the freestanding kernel never defines it. W11's real exit (AX_PROC_ENABLE=1) replaces this slot. */
+static void boot_put(const char *s) { while (*s) serial_putc(*s++); }
+static void boot_exit(int code, int whole)
+{
+	char d[4]; int n = 0;
+	(void)whole;
+	code &= 0xFF;                                  /* the dispatcher already masks; Linux keeps the low 8 bits */
+	if (code >= 100) d[n++] = (char)('0' + code / 100);
+	if (code >= 10) d[n++] = (char)('0' + (code / 10) % 10);
+	d[n++] = (char)('0' + code % 10); d[n] = 0;
+	boot_put("init: exit "); boot_put(d); boot_put("\n");
+#ifdef AX_TEST_BUILD
+	(void)ax_test_shutdown(0 /* POWER_OFF */, code);
+#else
+	boot_put("PANIC: init exited "); boot_put(d); boot_put(", halting\n");
+#endif
+#ifndef AX_BOOT_EXIT_RETURNS
+	for (;;) __asm__ volatile("cli; hlt");
+#endif
+}
+
 const ax_syscall_ops_t ax_syscall_ops_boot = {
+	.exit                = boot_exit,                /* BOOT-ONLY init exit, see above */
 #ifndef AX_BOOT_NO_CONSOLE
 	.console_write       = boot_console_write,       /* INTERIM polled serial, see above */
 #endif

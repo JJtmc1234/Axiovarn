@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Build and run the ring 3 syscall selftest in QEMU, from THIS checkout (main by default).
-# Usage: run.sh [--negative | --negative-dispatch | --negative-random] [logdir]
+# Usage: run.sh [--negative | --negative-dispatch | --negative-random | --boot-exit-group | --negative-boot-exit-group] [logdir]
 #   (no flag)             expect qemu rc=33 and 'AXV-TEST PASS syscall.ring3_dispatch'
 #   --negative            guest reports verdict 1 through reboot(2): expect rc=35 (proves the exit-code path)
 #   --negative-dispatch   guest built with a wrong getpid backend (returns 2): expect rc=35 and an 'AXV-TEST FAIL'
 #                         printed by the guest check (proves the test can fail on a dispatcher/backend error)
+#   --boot-exit-group     REAL boot ops table (-DAX_SYSCALL_BOOT): the ring 3 init ends with exit_group(0) -> boot-only exit slot -> rc 33
+#   --negative-boot-exit-group  same, exit_group(7): rc 35 (the status reaches QEMU)
 # How it works: `git archive HEAD` of kernel/, boot/, scripts/ is unpacked into the output dir, kernel/core/main.c
 # is replaced by tests/qemu/syscall-ring3/main.c and the selftest is added; nothing is taken from other branches.
 # Optional overrides (unset by default; set only to test a different base, unreachable ref = hard error):
@@ -24,6 +26,8 @@ while [ $# -gt 0 ]; do case "$1" in
   --negative-random) NEG="random"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_NEG_RANDOM"; shift ;;
   --negative-kill) NEG="kill"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_NEG_KILL"; shift ;;
   --negative-fixup) NEG="fixup"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_NEG_FIXUP"; shift ;;
+  --boot-exit-group) EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_SYSCALL_BOOT -DAX_GUEST_EXIT_GROUP"; shift ;;   # T043: REAL boot table, ring 3 init ends with exit_group(0): rc 33
+  --negative-boot-exit-group) NEG="boot-exit-group-7"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_SYSCALL_BOOT -DAX_GUEST_EXIT_GROUP -DAX_GUEST_EXIT_CODE=7"; shift ;;   # exit_group(7): rc 35
   --negative-dispatch) NEG="dispatch"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_NEG_DISPATCH"; shift ;;
   -*) echo "unknown option $1" >&2; exit 2 ;;
   *) break ;; esac; done

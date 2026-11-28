@@ -12,7 +12,7 @@
 /* The slots the boot table fills, as an X-macro (the host test checks that no OTHER slot is non-NULL).
  * console_write is INTERIM and absent under -DAX_BOOT_NO_CONSOLE (then the count is one less). */
 #define AX_BOOT_OPS_SLOTS(X) \
-	X(arch_copy_from_user) X(arch_copy_to_user) X(set_fs_base) X(get_fs_base) X(random_fill) X(console_write)
+	X(arch_copy_from_user) X(arch_copy_to_user) X(set_fs_base) X(get_fs_base) X(random_fill) X(console_write) X(exit)
 
 extern const ax_syscall_ops_t ax_syscall_ops_boot;
 

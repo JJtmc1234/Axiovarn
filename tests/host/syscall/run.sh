@@ -27,10 +27,23 @@ if command -v nm >/dev/null 2>&1; then
   AX_BOOT_NM_UNDEF=$(nm -u "$T/bo.o" | awk '{print $NF}' | sort | tr '\n' ' '); export AX_BOOT_NM_UNDEF
 fi
 # Boot ops table (kernel/syscall/boot_ops.c): exact slot set, routed to the real RNG. BOOT_OPS_CFLAGS lets a mutation be injected.
-"$CC" -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel/include ${BOOT_OPS_CFLAGS:-} \
+"$CC" -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel/include -DAX_BOOT_EXIT_RETURNS ${BOOT_OPS_CFLAGS:-} \
   tests/host/syscall/boot_ops_test.c kernel/syscall/boot_ops.c kernel/syscall/dispatch.c kernel/syscall/usercopy.c kernel/syscall/handlers.c \
   kernel/core/random.c -o "$T/tb"
 "$T/tb"
+# Same table as a TEST build (-DAX_TEST_BUILD): the boot-only exit slot must end the run through the shutdown slot (status 0 -> rc 33, else 35).
+if [ -z "${BOOT_OPS_CFLAGS:-}" ]; then
+  "$CC" -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel/include -DAX_BOOT_EXIT_RETURNS -DAX_TEST_BUILD \
+    tests/host/syscall/boot_ops_test.c kernel/syscall/boot_ops.c kernel/syscall/dispatch.c kernel/syscall/usercopy.c kernel/syscall/handlers.c \
+    kernel/core/random.c -o "$T/tbt"
+  if command -v nm >/dev/null 2>&1; then
+    "$CC" -std=c11 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -Ikernel/include -DAX_TEST_BUILD -c kernel/syscall/boot_ops.c -o "$T/bot.o"
+    # the test build needs exactly one more undefined symbol (the test-only shutdown); kept sorted like the plain list
+    AX_BOOT_NM_UNDEF=$(nm -u "$T/bot.o" | awk '{print $NF}' | sort | tr '\n' ' ')
+    export AX_BOOT_NM_UNDEF
+  fi
+  AX_BOOT_TEST_BUILD=1 "$T/tbt"
+fi
 # Negative control for the type check: an op with the OLD signature (no flags) must NOT compile against the real header.
 cat >"$T/neg.c" <<'NEG'
 #include <ax/random.h>
