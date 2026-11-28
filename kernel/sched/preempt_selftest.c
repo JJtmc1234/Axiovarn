@@ -385,14 +385,14 @@ static void irq_phase(void)
 	skip("bind", "axfs/wait.h not in the tree, wait_bind.c not built: NOT QEMU-TESTED");
 #endif
 
-	/* user-return hook: a ring-0 tick with sig_pending set must NOT call it (positive ring-3 path: NOT TESTED here) */
+	/* user-return hook: a ring-0 tick with sig_pending set must NOT call it (the positive ring-3 path is a separate boot: tests/qemu/preempt-user.sh) */
 	hook_calls = 0;
 	ax_sched_set_user_return_hook(count_hook);
 	spawn("hk", hk_thread, 0);
 	int hk_ok = done_within(&hk_done, 100);
 	ax_sched_set_user_return_hook(0);
 	result("hook-not-called-for-ring0-tick", hk_ok && hook_calls == 0);
-	skip("user-return-hook-ring3", "needs a ring-3 frame; covered by host test only, NOT QEMU-TESTED");
+	skip("user-return-hook-ring3", "needs a ring-3 frame: QEMU-TESTED separately by tests/qemu/preempt-user.sh (in-place edit contract only), not in this boot");
 }
 
 static int selftest(void)

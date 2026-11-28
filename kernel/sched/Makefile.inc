@@ -28,4 +28,4 @@ endif
 # Not part of the kernel image unless a boot test wants it:
 SCHED_SELFTEST_SRCS += kernel/sched/sched_selftest.c
 # Host tests: sh tests/host/sched/run-host.sh ; sh tests/host/sched/run-preempt.sh (also runs test_waitq_real and test_wait_bind) ; sh tests/host/sched/check-no-test-defines.sh
-# QEMU: tests/qemu/preempt.sh [nohook] (needs L04 timer), tests/qemu/sched.sh (needs only L06 boot), tests/qemu/sched-user.sh (needs W12/W10/L04 merged)
+# QEMU: tests/qemu/preempt.sh [nohook] (needs L04 timer), tests/qemu/preempt-user.sh [nohook|corrupt|nogate] (ring-3 user-return hook, KVM -cpu host), tests/qemu/sched.sh (needs only L06 boot), tests/qemu/sched-user.sh (needs W12/W10/L04 merged)
