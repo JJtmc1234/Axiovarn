@@ -15,9 +15,10 @@ config ARCH_X86_64
 
 config ARCH
 	string
-	default "x86_64"
+	default "x86_64" if ARCH_X86_64
 	help
-	  Architecture name, derived from the ARCH_* choice above. Not user editable.
+	  Architecture name, derived from the ARCH_* symbols above (empty if none is
+	  set). Hidden: it has no prompt, so it is not user editable.
 
 endmenu
 
