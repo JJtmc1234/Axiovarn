@@ -4,9 +4,9 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 
 | ID | Pri | State | Owner | Task |
 |---|---|---|---|---|
-| T001 | P0 | IN_PROGRESS | L06 | Limine boot of a minimal x86-64 kernel in QEMU/OVMF with serial output (0.0.1) |
+| T001 | P0 | REVIEW | L06 | Limine boot of a minimal x86-64 kernel in QEMU/OVMF with serial output (0.0.1) |
 | T002 | P0 | IN_PROGRESS | L02 | Makefile and Kconfig with defconfig, menuconfig, iso, run, debug, test, clean |
-| T003 | P0 | IN_PROGRESS | L01 | Create the Axiovarn-DEV-001 QEMU VM and disk, after checking free space |
+| T003 | P0 | COMPLETED | L01 | Create the Axiovarn-DEV-001 QEMU VM and disk, after checking free space |
 | T004 | P0 | IN_PROGRESS | L08 | Automated QEMU boot test harness with serial log capture |
 | T005 | P1 | CLAIMED | L04 | Physical memory manager and page tables (0.0.2) |
 | T006 | P1 | IN_PROGRESS | L04 | IDT, exceptions, APIC and timer (0.0.2) |
