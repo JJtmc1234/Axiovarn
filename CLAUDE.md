@@ -24,6 +24,7 @@ Archie plus 16 leads (L01 to L16) plus 240 workers (L01-W01 to L16-W15), 15 per 
 - Work in your own git worktree and branch. Archie alone merges into main.
 - No secrets, tokens, credentials or private logs in the repo. Session IDs stay local.
 - Never commit real disk serial numbers, device names, hostnames, home paths or personal data. Tests use fake values. Audit a branch before it goes to Archie.
+- /tmp is a RAM-backed tmpfs on Mother. Never write generated images, ISOs, fuzz corpora, QEMU logs or scratch worktrees there. Use ~/.cache/axiovarn/<your id>/ instead, keep it under 5 GB per agent, and delete it after each run. Fuzzers and test generators must take an output size cap.
 - Do not publish, change DNS or touch hosting without JJ's authorization.
 
 ## Chain of command
