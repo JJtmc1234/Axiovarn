@@ -12,6 +12,8 @@
 #include <linux/reboot.h>
 #include <linux/stat.h>
 #include <linux/mount.h>
+#include <linux/msdos_fs.h>
+#include <linux/fs.h>
 #include <asm/statfs.h>
 #include <asm/stat.h>
 #include <asm/termbits.h>
@@ -299,6 +301,14 @@ OFF(struct ax_statfs, struct statfs, f_frsize, f_frsize);
 OFF(struct ax_statfs, struct statfs, f_flags, f_flags);
 OFF(struct ax_statfs, struct statfs, f_spare, f_spare);
 _Static_assert(sizeof(struct ax_statfs) == 120, "ax_statfs is 120 bytes");
+
+VAL(AX_FAT_IOCTL_GET_ATTRIBUTES, FAT_IOCTL_GET_ATTRIBUTES); VAL(AX_FAT_IOCTL_SET_ATTRIBUTES, FAT_IOCTL_SET_ATTRIBUTES);
+VAL(AX_FAT_ATTR_RO, ATTR_RO); VAL(AX_FAT_ATTR_HIDDEN, ATTR_HIDDEN); VAL(AX_FAT_ATTR_SYS, ATTR_SYS);
+VAL(AX_FAT_ATTR_VOLUME, ATTR_VOLUME); VAL(AX_FAT_ATTR_DIR, ATTR_DIR); VAL(AX_FAT_ATTR_ARCH, ATTR_ARCH);
+VAL(AX_FS_IOC_GETFLAGS, FS_IOC_GETFLAGS); VAL(AX_FS_IOC_SETFLAGS, FS_IOC_SETFLAGS);
+/* the argument size encoded in the request must match the type the handler copies */
+_Static_assert(_IOC_SIZE(AX_FAT_IOCTL_GET_ATTRIBUTES) == sizeof(uint32_t), "FAT attr arg is u32");
+_Static_assert(_IOC_SIZE(AX_FS_IOC_GETFLAGS) == sizeof(long), "FS flags arg is long");
 
 /* DRAFT ax_procinfo: no Linux counterpart, so fixed expected values. */
 _Static_assert(sizeof(struct ax_procinfo) == 80, "ax_procinfo size");

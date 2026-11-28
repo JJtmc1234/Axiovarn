@@ -102,6 +102,17 @@ case("umount_flags_match_glibc_mount_h", all(mnt_host.get(n) == v for n, v in ax
 case("ms_mnt_flags_single_bits_unique", all(v & (v - 1) == 0 and v > 0 for v in list(ax_ms.values()) + list(ax_mnt.values())) and
      len(set(ax_ms.values())) == len(ax_ms) and len(set(ax_mnt.values())) == len(ax_mnt), "not single-bit or duplicate")
 
+# ioctl request encodings, recomputed independently of any header (asm-generic: dir<<30 | size<<16 | type<<8 | nr).
+def ioc(d, t, nr, size): return (d << 30) | (size << 16) | (ord(t) << 8) | nr
+IOC_R, IOC_W = 2, 1
+want_ioctl = {"FAT_IOCTL_GET_ATTRIBUTES": ioc(IOC_R, "r", 0x10, 4), "FAT_IOCTL_SET_ATTRIBUTES": ioc(IOC_W, "r", 0x11, 4),
+              "FS_IOC_GETFLAGS": ioc(IOC_R, "f", 1, 8), "FS_IOC_SETFLAGS": ioc(IOC_W, "f", 2, 8)}
+got_ioctl = {n: int(v, 0) for n, v in re.findall(r"^#define AX_((?:FAT_IOCTL|FS_IOC)_\w+)\s+(0x[0-9A-Fa-f]+)", htext, re.M)}
+case("fat_fs_ioctls_match_encoding", got_ioctl == want_ioctl, f"ours {got_ioctl} want {want_ioctl}")
+fat_attr = {n: int(v, 0) for n, v in re.findall(r"^#define AX_FAT_ATTR_(\w+)\s+(0x[0-9A-Fa-f]+)", htext, re.M)}
+host_attr = {n: int(v) for n, v in re.findall(r"^#define\s+ATTR_(RO|HIDDEN|SYS|VOLUME|DIR|ARCH)\s+(\d+)", read("/usr/include/linux/msdos_fs.h"), re.M)} if os.path.exists("/usr/include/linux/msdos_fs.h") else {}
+case("fat_attr_bits_match_msdos_fs_h", len(fat_attr) == 6 and fat_attr == host_attr, f"ours {fat_attr} host {host_attr}")
+
 # W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
 TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
          "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "

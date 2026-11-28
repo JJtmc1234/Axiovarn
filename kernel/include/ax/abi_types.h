@@ -418,4 +418,20 @@ struct ax_statfs {
     int64_t f_spare[4];
 };
 
+/* FAT attribute ioctls (argument: pointer to a uint32_t holding AX_FAT_ATTR_* bits).
+ * _IOR('r', 0x10, u32) and _IOW('r', 0x11, u32). */
+#define AX_FAT_IOCTL_GET_ATTRIBUTES 0x80047210
+#define AX_FAT_IOCTL_SET_ATTRIBUTES 0x40047211
+#define AX_FAT_ATTR_RO     0x01
+#define AX_FAT_ATTR_HIDDEN 0x02
+#define AX_FAT_ATTR_SYS    0x04
+#define AX_FAT_ATTR_VOLUME 0x08
+#define AX_FAT_ATTR_DIR    0x10
+#define AX_FAT_ATTR_ARCH   0x20
+
+/* Generic inode flag ioctls (argument: pointer to a `long`, 8 bytes on x86-64).
+ * _IOR('f', 1, long) and _IOW('f', 2, long). FS_IOC_FSGETXATTR/struct fsxattr are NOT defined (not requested). */
+#define AX_FS_IOC_GETFLAGS 0x80086601
+#define AX_FS_IOC_SETFLAGS 0x40086602
+
 #endif /* AX_ABI_TYPES_H */
