@@ -7,6 +7,7 @@
  * NOT prove context switching or interrupt behaviour: that needs QEMU. */
 #include <stdio.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <ax/preempt.h>
 
 /* ---- stubs ---- */
@@ -44,7 +45,9 @@ static void blk_wake_one(void) { CHECK("wake_one_sees_waiter", !ax_waitq_empty(&
 static void t_wake_one(void)
 {
 	on_block = blk_wake_one;
+	uint64_t w0 = wakes;
 	CHECK("wake_one_returns_0", ax_waitq_wait(&q, AX_WAIT_FOREVER) == 0);
+	CHECK("wake_one_calls_sched_wake_once", wakes == w0 + 1);
 	CHECK("wake_one_queue_empty_after", ax_waitq_empty(&q));
 	CHECK("wake_one_noop_on_empty", ax_waitq_wake_one(&q) == 0);
 }
@@ -76,7 +79,9 @@ static void blk_a_all(void) { on_block = blk_b_all; r_b = ax_waitq_wait(&q, AX_W
 static void t_wake_all(void)
 {
 	on_block = blk_a_all;
+	uint64_t w0 = wakes;
 	r_a = ax_waitq_wait(&q, AX_WAIT_FOREVER);
+	CHECK("wake_all_calls_sched_wake_twice", wakes == w0 + 2);
 	CHECK("wake_all_both_result_0", r_a == 0 && r_b == 0);
 	CHECK("wake_all_queue_empty", ax_waitq_empty(&q));
 }
@@ -151,6 +156,7 @@ static void t_slice(void)
 
 int main(void)
 {
+	prctl(PR_SET_DUMPABLE, 0);   /* if this ever aborts, do not hand a core to systemd-coredump */
 	printf("AXV-TEST BEGIN preempt\n");
 	t_wake_one(); t_timeout(); t_no_stale_timer(); t_wake_all(); t_sleep_order(); t_sleep_ms(); t_slice();
 	printf("AXV-TEST END preempt pass=%d fail=%d skip=0\n", pass, fail);
