@@ -22,14 +22,18 @@
 #                                -DAX_ARCH_ENABLE_INTERRUPTS=1 yet: with it, 2 of 11 runs on main took a kernel #GP at the
 #                                iretq of isr_common (RIP in isr.S) after hello.write_count (interrupt returning to ring 3)
 #      AX_QEMU_EXTRA_CFLAGS=...  appended (e.g. -DAX_BOOT_TEST=1 -DAX_FPU_SELFTEST=1)
-#      AX_QEMU_WORK=<dir>        work dir, default ~/.cache/axiovarn/L05-W13/qemu-exec (never /tmp)
+#      AX_QEMU_WORK=<dir>        work dir, PARENT dir for the private per-run dir (default ~/.cache/axiovarn/exec-qemu; never /tmp, never deleted); AX_QEMU_KEEP=1 keeps the run dir
 # QEMU only, no disks, 60 s timeout.
 set -euo pipefail
 [ $# -le 1 ] || { sed -n '5,8p' "$0" | sed 's/^# \{0,1\}//'; exit 64; }
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-work=${AX_QEMU_WORK:-$HOME/.cache/axiovarn/L05-W13/qemu-exec}
-case $work in /tmp/*) echo "run.sh: refusing to use /tmp" >&2; exit 64;; esac
-rm -rf "${work:?}"; mkdir -p "$work"
+# Hygiene: AX_QEMU_WORK (caller's dir, or the shared default) is only a PARENT; this run gets its own private mktemp -d under it and
+# removes only that on EXIT/INT/TERM (AX_QEMU_KEEP=1 keeps it and prints the path). The caller's dir itself is never deleted.
+base=${AX_QEMU_WORK:-${AX_CACHE:-$HOME/.cache/axiovarn}/exec-qemu}
+case $base in /tmp/*) echo "run.sh: refusing to use /tmp" >&2; exit 64;; esac
+mkdir -p "$base"; work=$(mktemp -d "$base/run.XXXXXX")
+if [ "${AX_QEMU_KEEP:-0}" = 1 ]; then echo "run.sh: keeping work dir $work" >&2
+else trap 'rm -rf "${work:?}"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; fi
 if [ $# -eq 1 ]; then elf=$(readlink -f "$1"); [ -f "$elf" ] || { echo "run.sh: missing input" >&2; exit 66; }
 else elf=$work/hello.elf; "$root/tests/qemu/exec/build-hello.sh" "$elf" >&2; fi
 glibc_hits=$(strings -a "$elf" | rg -c 'GNU C Library|glibc' || true)   # not rg -q: SIGPIPE + pipefail would hide a hit
