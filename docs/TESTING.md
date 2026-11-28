@@ -40,14 +40,19 @@ result line per case, END last with correct counts.
 ## Running
 Status: PLANNED.
 
-Entry point: `tests/boot/axv-test` (W05). It runs cases from `tests/boot/cases/*.case` (W04), each
-a set of `key=value` lines: `name`, `image`, `timeout`, `expect_suites`, `accel` (kvm|tcg|auto),
-`memory`, `smp`. Exact CLI flags (including `-j N` from W09) to be recorded after verification.
+Entry point (W05), per L08, not yet verified:
+
+    tests/boot/axv-test [--json] [-j N] [--run-dir D] <case.case>...
+
+Cases live in `tests/boot/cases/*.case` (W04), each a set of `key=value` lines: `name`, `image`,
+`timeout`, `expect_suites`, `accel` (kvm|tcg|auto), `memory`, `smp`, and optionally
+`expect_banner=<text>`.
 
 ## Artifacts
 Status: PLANNED (W08).
 
-Each run gets a unique directory, `$AXV_RUN_DIR`, containing `serial.log`, `qemu.cmdline`, `stderr`
+Run dirs default to `build/test-runs/<timestamp>-<case>/` with a `latest` symlink. Each run gets a
+unique directory, `$AXV_RUN_DIR`, containing `serial.log`, `qemu.cmdline`, `stderr`
 and `meta.json` (git commit, image sha256, host accel, version), plus a `latest` symlink.
 `$AXV_SERIAL_LOG` overrides the serial log path.
 
@@ -55,7 +60,8 @@ and `meta.json` (git commit, image sha256, host accel, version), plus a `latest`
 Status: PLANNED.
 
 supervise.py (W03): 0 ok, 124 timeout, 125 harness error, 126 guest crash or reset loop.
-axv_parse.py CLI: 0 pass, 1 fail. axv-test exit codes: to be defined by W05; I will record them here.
+axv_parse.py CLI: 0 pass, 1 fail.
+axv-test (per L08): 0 all pass, 1 any fail, 2 any timeout, 3 harness error.
 
 ## Safety
 Status: PLANNED (guard.py, W10).
@@ -64,10 +70,10 @@ The runner must pass every QEMU command line through guard.py, which rejects `/d
 writable drives, resolves symlinks, and requires images read-only or `-snapshot`.
 
 ## `make test` contract (for L02, T002)
-Status: PROPOSED, needs L08 confirmation.
+Status: CONFIRMED by L08 (contract); CLI details PLANNED until W05 lands.
 
 - `make test` calls `tests/boot/axv-test` and nothing else harness-specific.
-- It exits 0 only if every case passes. Any non-zero exit means failure and must fail `make test`.
+- It exits 0 only if every case passes. Any non-zero exit (1 fail, 2 timeout, 3 harness error) must fail `make test`.
 - The Makefile does not parse serial output itself.
-- It builds the ISO first (`make iso`) and passes the image path; the argument form is TBD with W05.
+- It builds the ISO first (`make iso`) and passes case files to axv-test (see CLI above).
 - Artifacts live under the run directory; the Makefile does not delete them.
