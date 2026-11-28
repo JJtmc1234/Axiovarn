@@ -18,4 +18,20 @@ export TMPDIR="$AX_TMP"   # compiler temporaries (cc1/as/ld) go here too, never 
 timeout "${HOST_TEST_TIMEOUT:-100}" "$AX_TMP/test_preempt"
 rc=$?
 if [ "$rc" = 124 ]; then printf "\nFAIL preempt (timeout)\n"; exit 1; fi   # leading newline: the killed test may have left a partial line
+[ "$rc" = 0 ] || exit "$rc"
+
+# Same wait queue code on W08's real scheduler (real context switches). sched.c/switch.c are built like the
+# kernel (no SSE codegen) so only threads own xmm state.
+INC="-Ikernel/include -Itests/host/sched/stub-include"
+CF="-std=gnu11 -DAX_HOST_TEST -Wall -Wextra -Werror -O1 -g $INC"
+"$CC" $CF -mgeneral-regs-only -fno-pie -c kernel/sched/sched.c -o "$AX_TMP/sched.o" || exit 1
+"$CC" $CF -mgeneral-regs-only -fno-pie -c kernel/sched/switch.c -o "$AX_TMP/switch.o" || exit 1
+"$CC" $CF -fno-pie -c kernel/sched/preempt.c -o "$AX_TMP/preempt_r.o" || exit 1
+"$CC" $CF -fno-pie -c kernel/sched/waitq.c -o "$AX_TMP/waitq_r.o" || exit 1
+"$CC" $CF -fno-pie -no-pie "$AX_TMP/sched.o" "$AX_TMP/switch.o" "$AX_TMP/preempt_r.o" "$AX_TMP/waitq_r.o" \
+	tests/host/sched/arch_fpu_host.c tests/host/sched/alloc_stub.c tests/host/sched/test_waitq_real.c \
+	-o "$AX_TMP/test_waitq_real" || exit 1
+timeout "${HOST_TEST_TIMEOUT:-100}" "$AX_TMP/test_waitq_real"
+rc=$?
+if [ "$rc" = 124 ]; then printf "\nFAIL waitq_real (timeout)\n"; exit 1; fi
 exit $rc

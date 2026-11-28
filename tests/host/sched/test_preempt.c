@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/prctl.h>
 #include <ax/preempt.h>
+#include <ax/cpu.h>
 
 /* ---- stubs ---- */
 static struct ax_thread idle_t, cur_t;
@@ -26,6 +27,19 @@ uint64_t ax_sched_switch_count(void) { return switches; }
 void ax_sched_yield(void) { yields++; switches++; }
 int ax_sched_wake(struct ax_thread *t) { wakes++; (void)t; return 1; }
 void ax_sched_block(void) { block_calls++; if (on_block) { void (*f)(void) = on_block; f(); } }
+/* Stub of W08's ax_sched_block_intr: -ERESTARTSYS at once if sig_pending (no sleep, no on_block), else sleeps
+ * like block; -ERESTARTSYS if wake_intr was called on us meanwhile. The real one runs in tests/host/sched. */
+static int intr_wakes, intr_block_calls;
+int ax_sched_block_intr(void)
+{
+	if (current->sig_pending) return -AX_ERESTARTSYS;
+	intr_block_calls++; current->intr_hit = 0;
+	if (on_block) { void (*f)(void) = on_block; f(); }
+	int rc = current->intr_hit ? -AX_ERESTARTSYS : 0;
+	current->intr_hit = 0;
+	return rc;
+}
+int ax_sched_wake_intr(struct ax_thread *t) { intr_wakes++; t->intr_hit = 1; return 1; }
 uint64_t ax_ticks(void) { return ticks_now; }
 uint32_t ax_timer_hz(void) { return hz; }
 static void *hook_installed;
@@ -154,11 +168,209 @@ static void t_slice(void)
 	CHECK("hook_returns_same_frame", ax_sched_tick((struct ax_regs *)0x2000) == (struct ax_regs *)0x2000);
 }
 
+/* ---- wait_ex / interrupt / cond / hook ---- */
+static int cond_val, cond_calls;
+static int cond_fn(void *a) { cond_calls++; return *(int *)a; }
+static void blk_noop(void) { }
+
+static void blk_intr_it(void) { CHECK("intr_waiter_visible", current->waiter != NULL && !ax_waitq_empty(&q));
+	CHECK("intr_returns_1", ax_waitq_interrupt(current, 0) == 1); }
+static void t_interrupt(void)
+{
+	uint64_t w0 = wakes; int iw0 = intr_wakes;
+	on_block = blk_intr_it; uint64_t rem = 99;
+	CHECK("intr_wait_rc", ax_waitq_wait_ex(&q, AX_WAIT_FOREVER, AX_WAITF_INTR, &rem) == -AX_ERESTARTSYS);
+	CHECK("intr_unlinked_queue_empty", ax_waitq_empty(&q));
+	CHECK("intr_waiter_cleared", current->waiter == NULL);
+	CHECK("intr_used_wake_intr_only", intr_wakes == iw0 + 1 && wakes == w0);
+	CHECK("intr_forever_remaining_zero", rem == 0);
+	CHECK("intr_no_stale_timed_node", ax_waitq_expire(1000000) == 0);
+
+	/* a plain wait is never interrupted */
+	on_block = NULL;
+	CHECK("intr_not_waiting_returns_0", ax_waitq_interrupt(current, 1) == 0);
+	CHECK("wake_one_after_intr_finds_nobody", ax_waitq_wake_one(&q) == 0);
+}
+
+static void blk_plain_intr(void) { CHECK("plain_wait_not_interrupted", ax_waitq_interrupt(current, 1) == 0 && !ax_waitq_empty(&q));
+	ax_waitq_wake_one(&q); }
+static void t_plain_not_interruptible(void)
+{
+	on_block = blk_plain_intr;
+	CHECK("plain_wait_rc_0", ax_waitq_wait(&q, AX_WAIT_FOREVER) == 0);
+	CHECK("plain_waiter_cleared", current->waiter == NULL);
+}
+
+static void t_sig_pending_at_entry(void)
+{
+	current->sig_pending = 1; on_block = blk_noop; block_calls = 0; intr_block_calls = 0;
+	CHECK("entry_sigpending_rc", ax_waitq_wait_ex(&q, AX_WAIT_FOREVER, AX_WAITF_INTR, NULL) == -AX_ERESTARTSYS);
+	CHECK("entry_sigpending_unlinked", ax_waitq_empty(&q) && current->waiter == NULL);
+	CHECK("entry_sigpending_did_not_sleep", block_calls == 0 && intr_block_calls == 0);
+	CHECK("entry_sigpending_no_timed_node", ax_waitq_expire(1000000) == 0);
+	ticks_now = 400;
+	CHECK("entry_sigpending_timed_rc", ax_waitq_wait_ex(&q, 50, AX_WAITF_INTR, NULL) == -AX_ERESTARTSYS);
+	CHECK("entry_sigpending_timed_no_node", ax_waitq_expire(1000000) == 0 && current->waiter == NULL);
+	current->sig_pending = 0;
+}
+
+/* FATAL-only: a pending non-fatal signal must not end or spin the wait (it uses plain ax_sched_block). */
+static int fatal_step;
+static void blk_fatal(void)
+{
+	if (fatal_step == 0) {
+		fatal_step = 1;
+		CHECK("fatal_nonfatal_interrupt_ignored", ax_waitq_interrupt(current, 0) == 0 && current->waiter != NULL);
+		CHECK("fatal_still_queued", !ax_waitq_empty(&q));
+	} else {
+		CHECK("fatal_interrupt_ends", ax_waitq_interrupt(current, 1) == 1);
+	}
+}
+static void t_fatal(void)
+{
+	current->sig_pending = 1; fatal_step = 0; block_calls = 0; intr_block_calls = 0; on_block = blk_fatal;
+	uint64_t w0 = wakes;
+	/* the stub only returns from ax_sched_block once per call; a second call means the wait looped after wake */
+	int rc = ax_waitq_wait_ex(&q, AX_WAIT_FOREVER, AX_WAITF_FATAL, NULL);
+	CHECK("fatal_rc", rc == -AX_ERESTARTSYS);
+	CHECK("fatal_used_plain_block", intr_block_calls == 0 && block_calls == 2);
+	CHECK("fatal_used_plain_wake", wakes == w0 + 1);
+	CHECK("fatal_cleaned_up", ax_waitq_empty(&q) && current->waiter == NULL);
+	current->sig_pending = 0;
+}
+
+static void blk_cond_set_wake(void) { cond_val = 1; ax_waitq_wake_one(&q); }
+static void blk_wake_then_true(void) { static int n; if (++n == 1) ax_waitq_wake_one(&q); else { cond_val = 1; ax_waitq_wake_one(&q); } }
+static void blk_tick_timeout(void) { tick(7); }
+static void t_cond(void)
+{
+	cond_val = 1; block_calls = 0;
+	CHECK("cond_true_at_entry", ax_waitq_wait_cond(&q, cond_fn, &cond_val, AX_WAIT_FOREVER) == 1 && block_calls == 0);
+	CHECK("cond_true_entry_zero_timeout", ax_waitq_wait_cond(&q, cond_fn, &cond_val, 0) == 1);
+	cond_val = 0; block_calls = 0;
+	CHECK("cond_false_zero_timeout", ax_waitq_wait_cond(&q, cond_fn, &cond_val, 0) == 0 && block_calls == 0);
+	on_block = blk_cond_set_wake;
+	CHECK("cond_true_after_wake", ax_waitq_wait_cond(&q, cond_fn, &cond_val, AX_WAIT_FOREVER) == 1);
+	CHECK("cond_cleanup", ax_waitq_empty(&q) && current->waiter == NULL);
+	/* spurious wake with cond still false: re-checks and sleeps again, ends when cond becomes true */
+	cond_val = 0; block_calls = 0; on_block = blk_wake_then_true;
+	CHECK("cond_spurious_wake_resleeps", ax_waitq_wait_cond(&q, cond_fn, &cond_val, AX_WAIT_FOREVER) == 1 && block_calls >= 2);
+	/* timeout, cond false */
+	cond_val = 0; ticks_now = 500; on_block = blk_tick_timeout;
+	CHECK("cond_timeout_rc_0", ax_waitq_wait_cond(&q, cond_fn, &cond_val, 5) == 0);
+	CHECK("cond_timeout_cleanup", ax_waitq_empty(&q) && ax_waitq_expire(1000000) == 0);
+	/* cond becomes true at the same moment the timeout fires: condition wins */
+	ticks_now = 600; cond_val = 0;
+	{ extern void blk_true_and_timeout(void); on_block = blk_true_and_timeout; }
+	CHECK("cond_true_wins_over_timeout", ax_waitq_wait_cond(&q, cond_fn, &cond_val, 5) == 1);
+	/* ms API: FOREVER does not overflow and is not turned into a short timeout */
+	cond_val = 1;
+	CHECK("until_ms_forever_no_overflow", ax_wait_until_ms(&q, cond_fn, &cond_val, AX_WAIT_FOREVER) == 1);
+	cond_val = 0; ticks_now = 700; on_block = blk_tick_timeout; hz = 100;
+	CHECK("until_ms_timeout_rc_0", ax_wait_until_ms(&q, cond_fn, &cond_val, 55) == 0);   /* 55 ms -> 6 ticks, ticked 7 */
+	{ uint64_t t0 = ticks_now; CHECK("until_ms_lower_bound", t0 - 700 >= 6); }
+	ticks_now = 12345; CHECK("now_ms", ax_now_ms() == 123450);
+	hz = 1000; CHECK("now_ms_hz1000", ax_now_ms() == 12345); hz = 100;
+}
+void blk_true_and_timeout(void) { cond_val = 1; tick(6); }
+
+static void blk_cond_intr(void) { cond_val = 1; ax_waitq_interrupt(current, 0); }
+static void blk_cond_false_intr(void) { ax_waitq_interrupt(current, 0); }
+static void t_cond_intr(void)
+{
+	cond_val = 0; on_block = blk_cond_false_intr;
+	CHECK("cond_intr_false_rc", ax_waitq_wait_cond_ex(&q, cond_fn, &cond_val, AX_WAIT_FOREVER, AX_WAITF_INTR, NULL) == -AX_ERESTARTSYS);
+	CHECK("cond_intr_cleanup", ax_waitq_empty(&q) && current->waiter == NULL);
+	cond_val = 0; on_block = blk_cond_intr;
+	CHECK("cond_true_wins_over_intr", ax_waitq_wait_cond_ex(&q, cond_fn, &cond_val, AX_WAIT_FOREVER, AX_WAITF_INTR, NULL) == 1);
+	CHECK("cond_intr_cleanup2", ax_waitq_empty(&q) && current->waiter == NULL);
+}
+
+static void blk_rem(void) { tick(3); ax_waitq_interrupt(current, 0); }
+static void t_remaining_and_sleep_intr(void)
+{
+	ticks_now = 800; on_block = blk_rem; uint64_t rem = 0;
+	CHECK("sleep_intr_rc", ax_sleep_ticks_intr(20, &rem) == -AX_ERESTARTSYS);
+	CHECK("sleep_intr_remaining", rem >= 16 && rem <= 17);   /* deadline = 800+20+1; now 803: 18-1.. */
+	CHECK("sleep_intr_cleanup", current->waiter == NULL && ax_waitq_expire(1000000) == 0);
+	on_block = blk_tick_timeout; rem = 5;
+	CHECK("sleep_intr_full_rc", ax_sleep_ticks_intr(3, &rem) == 0);
+	CHECK("sleep_intr_full_remaining_0", rem == 0);
+}
+
+/* interrupt unlinks BEFORE waking: the next wake_one must reach the second waiter */
+static int r_second, second_rc_valid;
+static void blk_second(void)
+{
+	/* we are the second waiter, the first is already blocked below us in the call chain */
+	CHECK("second_two_queued", !ax_waitq_empty(&q));
+	struct ax_thread *first = &idle_t; (void)first;
+}
+static struct ax_thread t_first_obj;
+static void blk_first_intr_then_second_wake(void)
+{
+	/* first waiter (t_first_obj) is on the queue; interrupt it, then wake_one must hand the wakeup to the next */
+	CHECK("lw_interrupt_first", ax_waitq_interrupt(&t_first_obj, 0) == 1);
+	CHECK("lw_first_unlinked", t_first_obj.waiter == NULL);
+	CHECK("lw_wake_one_reaches_second", ax_waitq_wake_one(&q) == 1);
+}
+static void blk_first_body(void)
+{
+	/* now run as "second waiter" blocked: swap in the second thread, queue it, and let the script above act */
+	static struct ax_thread t_second_obj;
+	struct ax_thread *saved = current; current = &t_second_obj; t_second_obj.id = 2;
+	on_block = blk_first_intr_then_second_wake;
+	r_second = ax_waitq_wait(&q, AX_WAIT_FOREVER);
+	second_rc_valid = 1;
+	current = saved;
+}
+static void t_no_lost_wakeup_after_interrupt(void)
+{
+	struct ax_thread *saved = current; current = &t_first_obj; t_first_obj.id = 1;
+	on_block = blk_first_body;
+	int rc = ax_waitq_wait_ex(&q, AX_WAIT_FOREVER, AX_WAITF_INTR, NULL);
+	current = saved;
+	CHECK("lw_first_rc_interrupted", rc == -AX_ERESTARTSYS);
+	CHECK("lw_second_woken_rc_0", second_rc_valid && r_second == 0);
+	CHECK("lw_queue_empty", ax_waitq_empty(&q));
+	(void)blk_second;
+}
+
+/* user return hook: after the yield, ring-3 frames only, sig_pending only, not while preemption is off */
+static struct ax_regs ufr, kfr, other;
+static int hook_calls; static uint64_t hook_yields_seen, hook_ret_yields;
+static struct ax_regs *ret_hook(struct ax_regs *f) { hook_calls++; hook_yields_seen = yields; return f == &ufr ? &other : f; }
+static void t_user_return_hook(void)
+{
+	ufr.cs = 0x23; kfr.cs = 0x08;
+	ax_sched_set_user_return_hook(ret_hook);
+	current->sig_pending = 0; hook_calls = 0;
+	CHECK("hook_not_called_without_sigpending", ax_sched_tick(&ufr) == &ufr && hook_calls == 0);
+	current->sig_pending = 1;
+	CHECK("hook_not_called_for_ring0_frame", ax_sched_tick(&kfr) == &kfr && hook_calls == 0);
+	CHECK("hook_called_for_ring3_frame_and_frame_replaced", ax_sched_tick(&ufr) == &other && hook_calls == 1);
+	ax_preempt_disable();
+	CHECK("hook_not_called_while_preempt_off", ax_sched_tick(&ufr) == &ufr && hook_calls == 1);
+	ax_preempt_enable();
+	/* ordering: with a runnable thread and a spent slice the yield happens BEFORE the hook */
+	ready_n = 1; ax_sched_set_slice(1); hook_calls = 0;
+	uint64_t y0 = yields; (void)ax_sched_tick(&ufr);
+	CHECK("hook_runs_after_yield", hook_calls == 1 && yields == y0 + 1 && hook_yields_seen == yields);
+	ready_n = 0; ax_sched_set_slice(10);
+	ax_sched_set_user_return_hook(NULL);
+	hook_calls = 0; (void)ax_sched_tick(&ufr);
+	CHECK("hook_cleared", hook_calls == 0);
+	current->sig_pending = 0;
+	(void)hook_ret_yields;
+}
+
 int main(void)
 {
 	prctl(PR_SET_DUMPABLE, 0);   /* if this ever aborts, do not hand a core to systemd-coredump */
 	printf("AXV-TEST BEGIN preempt\n");
 	t_wake_one(); t_timeout(); t_no_stale_timer(); t_wake_all(); t_sleep_order(); t_sleep_ms(); t_slice();
+	t_interrupt(); t_plain_not_interruptible(); t_sig_pending_at_entry(); t_fatal(); t_cond(); t_cond_intr();
+	t_remaining_and_sleep_intr(); t_no_lost_wakeup_after_interrupt(); t_user_return_hook();
 	printf("AXV-TEST END preempt pass=%d fail=%d skip=0\n", pass, fail);
 	return fail ? 1 : 0;
 }
