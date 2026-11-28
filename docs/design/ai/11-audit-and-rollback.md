@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 11: audit and rollback
 
 Author: L13-W11 for T028. Design only. Labels: DECIDED (JJ/docs), PROPOSED (mine), UNVERIFIED.

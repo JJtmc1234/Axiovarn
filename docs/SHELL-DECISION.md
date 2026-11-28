@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # First shell decision (T010, L05-W05)
 
 **Recommendation: dash 0.5.12, built static against musl.** Bash and Zsh come later per ROADMAP/ARCHITECTURE.

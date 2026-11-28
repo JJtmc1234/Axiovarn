@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 06 Inference service (T028, L13-W06)
 
 Labels: DECIDED (JJ/docs), PROPOSED (this doc), UNVERIFIED (needs a test or source). Design only. Binary names are placeholders, as `prominit` and `ppm` are.

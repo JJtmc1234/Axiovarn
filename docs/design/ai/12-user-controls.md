@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 12: user controls
 
 Labels: DECIDED (JJ/docs), PROPOSED (this section), UNVERIFIED. Design only, no code.

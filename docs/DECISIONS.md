@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Decisions
 
 ## Confirmed by JJ

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Kernel-side syscall interface
 
 Implementation: `kernel/syscall/{dispatch,usercopy,handlers}.c`. Backends are injected via `ax_syscall_ops_t` (console, proc, mm, vfs, arch copy primitive); a NULL op gives ENOSYS. Handlers are `ax_do_<name>`.

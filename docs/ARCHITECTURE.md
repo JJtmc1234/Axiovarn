@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Architecture
 
 Confirmed by JJ. Details are refined by Atlas and the leads and recorded in DECISIONS.md.

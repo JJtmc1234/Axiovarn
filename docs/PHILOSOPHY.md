@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Philosophy
 
 The computer belongs to its owner. Everything below follows from that.

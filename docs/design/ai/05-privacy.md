@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 05: privacy (T028, L13-W05)
 
 Design only. Labels: DECIDED (from JJ or docs), PROPOSED (mine), UNVERIFIED (needs checking).

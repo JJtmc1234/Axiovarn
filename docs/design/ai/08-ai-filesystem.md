@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 08 — AI filesystem: the /ai tree and "AI state as files"
 
 Author: L13-W08. Status: design proposal, no code. Labels: DECIDED (JJ/docs, L13 rulings), PROPOSED (mine), UNVERIFIED. This section owns the canonical layout; 02, 03, 04, 05, 06, 09, 11, 12, 14 reference it (rulings A5, 15-review).

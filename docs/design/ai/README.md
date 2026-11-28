@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem design (T028)
 
 Status: DESIGN ONLY, awaiting Archie's approval. No code exists, nothing was built, run or measured. Written by L13 and L13-W01 to W15. Labels in each file: DECIDED (JJ or docs), PROPOSED, UNVERIFIED.
