@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ax/klog_core.h>
+#include "nodump.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)

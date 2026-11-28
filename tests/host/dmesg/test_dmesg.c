@@ -2,6 +2,7 @@
 /* Host test for kernel/log/dmesg.c against L14-W02's ring. NOT run in QEMU. */
 #include <stdio.h>
 #include <string.h>
+#include "../../klog/nodump.h"
 #include <ax/dmesg.h>
 #include <ax/syscall.h>
 
