@@ -20,6 +20,9 @@
 #ifndef AX_ARCH_MM_FATAL
 #define AX_ARCH_MM_FATAL 0      /* 1: a failing mm step panics (test/full-flag builds); 0: log, mm stays not ready, boot continues */
 #endif
+#ifndef AX_DMA_SELFTEST
+#define AX_DMA_SELFTEST 0       /* 1: run the T023 DMA selftests (suites dma, dma-timing) at boot; needs MM (and IRQ for timing) on */
+#endif
 #ifndef AX_ARCH_MM_SELFTEST
 #define AX_ARCH_MM_SELFTEST 0   /* 1: run the mm_nx AXV-TEST suite at boot (needs MM on) */
 #endif
@@ -29,6 +32,9 @@
 #include <ax/cpu.h>
 #include <ax/cpu_fpu.h>    /* W05: ax_cpu_fpu_init (SSE for ring 3) */
 #include "arch_internal.h"
+#if AX_DMA_SELFTEST
+#include <ax/dma_selftest.h>   /* L11-W10 T023: dma_selftest_mm, dma_selftest_timing */
+#endif
 
 #if AX_ARCH_ENABLE_MM || AX_ARCH_ENABLE_INTERRUPTS
 #include <ax/boot.h>
@@ -129,6 +135,9 @@ static int arch_mm_init(void)
 #ifdef AXV_SELFTEST
 	{ extern unsigned ax_mm_selftest(void); /* W13 kernel/mm/test_mm.c; W15 hook */ ax_mm_selftest(); }
 #endif
+#if AX_DMA_SELFTEST
+	dma_selftest_mm();   /* T023: needs PMM and paging only, no clock or interrupts */
+#endif
 	/* heap (W07) is separate; the PMM needs no further call */
 	return 1;
 }
@@ -171,6 +180,9 @@ static void arch_irq_init(void)
 	ax_timer_init();   /* W11: starts the LAPIC timer via ax_lapic_timer_init() */
 	ax_log(AX_LOG_INFO, "arch: init done, enabling interrupts");
 	ax_sti();
+#if AX_DMA_SELFTEST
+	dma_selftest_timing();   /* T023: needs ax_clock_init */
+#endif
 #ifdef AXV_SELFTEST
 	/* W15: build with -DAXV_SELFTEST=1 to run the T006 AXV-TEST suites (W13) after interrupts are on. */
 	ax_arch_selftest();
