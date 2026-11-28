@@ -8,6 +8,7 @@ kernel/fs/tmpfs/Makefile:A:25f9804ffe:KNOWN:Archie/L02:2026-12-31:clean removes 
 make/targets.mk:A:4c5aead80f:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~249
 scripts/mkiso.sh:A:217c52b789:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~124
 scripts/rules.sh:T:8f730e3757:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~5
+scripts/run-qemu.sh:A:92a527b4a1:SAFE:L06:-:find limited to -maxdepth 1 -type f -name 'ovmf-vars.*' -mtime +0 inside AX_CACHE, which the script itself refuses unless it resolves under ~/.cache/axiovarn; deletes stale temp OVMF var copies only; reviewed ~194
 tests/boot/entropy_hw/run.sh:B:dc9307f3f4:KNOWN:L16:2026-12-31:fix pending ~21
 tests/boot/entropy_hw/run.sh:C:1312aa2e8c:KNOWN:L16:2026-12-31:fix pending ~23
 tests/boot/random_judge_test.sh:B:6152984e53:KNOWN:L16:2026-12-31:fix pending ~7
@@ -17,55 +18,35 @@ tests/fs/perm/Makefile:A:25f9804ffe:KNOWN:Archie/L02:2026-12-31:clean removes ov
 tests/host/acpi/run.sh:B:4dc8db7594:KNOWN:L01:2026-12-31:fix pending ~6
 tests/host/entropy_hw/run.sh:B:4b2bf725b3:KNOWN:L16:2026-12-31:fix pending ~15
 tests/host/entropy_hw/run.sh:B:e5144b2d34:KNOWN:L16:2026-12-31:fix pending ~14
-tests/host/exec/run.sh:B:f0367a500f:KNOWN:L05-W13:2026-12-31:fix on branch agent/L05-W13-hygiene f84b6ab9 ~14
 tests/host/random/check_lock_default.sh:B:6fa81270bd:KNOWN:L16:2026-12-31:fix pending ~14
 tests/host/random/run.sh:B:6fa81270bd:KNOWN:L16:2026-12-31:fix pending ~16
 tests/host/run-all.sh:A:5dd0c4310a:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~80
-tests/host/sched/mutations.sh:B:bccfcb0cef:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt) ~15
-tests/host/sched/mutations.sh:C:d1ef69d99e:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt) ~18
-tests/host/sched/run-preempt.sh:B:a484a97b32:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt) ~11
 tests/host/string/run.sh:B:bdac5bdcce:KNOWN:L06:2026-12-31:fix pending ~9
 tests/host/syscall/run.sh:B:ce9a1e04be:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d ~8
-tests/host/t008/run.sh:B:8988f9e197:KNOWN:L05-W14:2026-12-31:fix on branch agent/L05-W14-hygiene a521525e ~16
-tests/host/t008/run.sh:B:bf20377ba3:KNOWN:L05-W14:2026-12-31:fix on branch agent/L05-W14-hygiene a521525e ~17
-tests/host/usermode/run.sh:B:418d3f6cb8:KNOWN:L05-W12:2026-12-31:fix pending (W12 usermode scripts) ~9
 tests/installer/run-all.sh:B:261823ceb6:KNOWN:L09:2026-12-31:fix pending ~43
 tests/installer/run-qemu-tests.sh:A:1cefe5a910:KNOWN:L09:2026-12-31:fix pending ~63
 tests/installer/run-qemu-tests.sh:B:1c7bc24d11:KNOWN:L09:2026-12-31:fix pending ~40
 tests/installer/unit/run.sh:B:25f0e91117:KNOWN:L09:2026-12-31:fix pending ~7
 tests/installer/unit/run.sh:B:b2ae65ca97:KNOWN:L09:2026-12-31:fix pending ~8
-tests/make/lib.sh:A:d02bf11d9e:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~13
-tests/make/lib.sh:B:022f079efd:KNOWN:L02:2026-12-31:per-agent default dir L02-W07 in lib.sh; fix pending ~11
+tests/make/lib.sh:A:255a0689a4:SAFE:L02:-:rm -rf of $p only after ax_owned_check (marker file created by lib.sh itself); reviewed on main e1ae6459 (bff53d86) ~44
 tests/make/test_boot_test_build.sh:A:8c58ac18e3:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~33
 tests/make/test_case.sh:A:747455a60f:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~10
 tests/make/test_cflags.sh:A:1343549b85:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~15
 tests/make/test_cflags.sh:A:9ce5b3bb55:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~22
 tests/make/test_cflags.sh:A:ec3113ec8d:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~30
 tests/make/test_cflags.sh:A:ee18d2cadf:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~19
+tests/make/test_cleanup_hygiene.sh:A:a6ad339fa0:SAFE:L02:-:rm only of sentinel paths matching "$HOME/.cache/axiovarn"/.axhyg-sentinel-* (case guard), which the test planted itself; reviewed ~26
+tests/make/test_cleanup_hygiene.sh:T:9798498d39:SAFE:L02:-:message text in a check() label, not a path; reviewed ~120
 tests/make/test_delegates.sh:A:2c8fa93c92:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~38
 tests/make/test_exit_codes.sh:A:9fa6b87ae1:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~38
 tests/make/test_rm_safety.sh:A:486705c774:SAFE:L02:-:the test builds FAKE Makefiles inside its own mktemp sandbox to prove rm safety ~20
 tests/make/test_rm_safety.sh:A:e96b2981f0:SAFE:L02:-:the test builds FAKE Makefiles inside its own mktemp sandbox to prove rm safety ~24
 tests/make/test_robustness.sh:A:8c58ac18e3:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~28
-tests/make/test_robustness.sh:C:df702988a6:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~74
 tests/make/test_smoke_fallback.sh:A:5307fd1aae:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~21
-tests/qemu/exec/build-hello.sh:B:cf8f7f4192:KNOWN:L05-W13:2026-12-31:fix on branch agent/L05-W13-hygiene f84b6ab9 ~14
-tests/qemu/exec/run.sh:A:e4595091e9:KNOWN:L05-W13:2026-12-31:fix on branch agent/L05-W13-hygiene f84b6ab9 ~32
-tests/qemu/exec/run.sh:B:038bfecbe6:KNOWN:L05-W13:2026-12-31:fix on branch agent/L05-W13-hygiene f84b6ab9 ~30
-tests/qemu/preempt.sh:A:12a1d7ebb4:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt) ~37
-tests/qemu/preempt.sh:A:4966c7af46:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt) ~22
-tests/qemu/preempt.sh:A:6dd4c8ee3e:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt) ~43
-tests/qemu/preempt.sh:A:6dd4c8ee3e:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt) ~49
-tests/qemu/preempt.sh:A:6dd4c8ee3e:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt) ~52
-tests/qemu/preempt.sh:B:1b74e60c0f:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt) ~16
 tests/qemu/syscall-ring3/run.sh:A:a5a1c50169:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d ~41
 tests/qemu/syscall-ring3/run.sh:A:d47f49ad97:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d ~26
 tests/qemu/syscall-ring3/run.sh:B:97c5ed561a:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d ~25
-tests/qemu/usermode-int.sh:A:4966c7af46:KNOWN:L05-W12:2026-12-31:fix pending (W12 usermode scripts) ~18
-tests/qemu/usermode-int.sh:B:7ada54d9c2:KNOWN:L05-W12:2026-12-31:fix pending (W12 usermode scripts) ~17
-tests/qemu/usermode.sh:B:de6771ad2b:KNOWN:L05-W12:2026-12-31:fix pending (W12 usermode scripts) ~20
 tests/serial/run.sh:B:bdac5bdcce:KNOWN:L06:2026-12-31:fix pending ~6
-tests/t008/host/Makefile:A:b1d0c60615:KNOWN:L05-W14:2026-12-31:fix on branch agent/L05-W14-hygiene a521525e ~50
 tests/translation/aarch64/run.sh:B:e18768bfe3:KNOWN:L15:2026-12-31:fix pending ~6
 tools/installer/check-guard-bypass.sh:B:b8438e9798:KNOWN:L09:2026-12-31:fix pending ~29
 tools/installer/check-private-data.sh:B:033181948a:KNOWN:L09:2026-12-31:fix pending ~24
@@ -74,16 +55,3 @@ tools/installer/run-overlay.sh:B:625898abee:KNOWN:L09:2026-12-31:fix pending ~11
 userspace/musl/build.sh:A:d4a25b6ed9:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~30
 userspace/musl/build.sh:A:e0d8b6961d:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~53
 userspace/musl/fetch.sh:A:1079fb5666:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~48
-userspace/shell/build.sh:A:3bcff69aa5:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~34
-userspace/tests/abi-check/libc-check.sh:A:17ab4ff0a2:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4 ~20
-userspace/tests/abi-check/libc-check.sh:A:9ea905d6c8:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4 ~27
-userspace/tests/Makefile:A:b1d0c60615:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4 ~21
-userspace/tests/place.sh:A:b11811277d:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4 ~26
-userspace/tests/runner-negtest.sh:B:283ca30bf4:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4 ~10
-userspace/tests/syscall-compat/framework/common.sh:B:c12e0c9e87:KNOWN:L10-W10:2026-12-31:fix pending (L10-W10 syscall-compat framework) ~7
-userspace/tools/build.sh:A:6380524a8a:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~57
-tests/boot/run.sh:T:d500ceddf8:SAFE:L02:-:guard: `case "$qmpbase" in /tmp|/tmp/*) qmpbase=""` REJECTS /tmp (no write); reviewed ~107
-tests/make/lib.sh:A:255a0689a4:SAFE:L02:-:rm -rf of $p only after ax_owned_check (marker file created by lib.sh itself); reviewed on main e1ae6459 (bff53d86) ~44
-tests/make/test_cleanup_hygiene.sh:A:a6ad339fa0:SAFE:L02:-:rm only of sentinel paths matching "$HOME/.cache/axiovarn"/.axhyg-sentinel-* (case guard), which the test planted itself; reviewed ~26
-tests/make/test_cleanup_hygiene.sh:T:9798498d39:SAFE:L02:-:message text in a check() label, not a path; reviewed ~120
-scripts/run-qemu.sh:A:92a527b4a1:SAFE:L06:-:find limited to -maxdepth 1 -type f -name 'ovmf-vars.*' -mtime +0 inside AX_CACHE, which the script itself refuses unless it resolves under ~/.cache/axiovarn; deletes stale temp OVMF var copies only; reviewed ~194
