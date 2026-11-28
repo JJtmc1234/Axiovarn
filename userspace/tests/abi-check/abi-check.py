@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Compare kernel/include/ax/syscall.h against the host's Linux x86-64 headers.
+Output follows the AXV-TEST format (docs/DECISIONS.md). Exit 0 only if all cases pass.
+Usage: abi-check.py [path/to/syscall.h]"""
+import re, sys, os
+
+root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+hdr = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "kernel/include/ax/syscall.h")
+UNISTD = "/usr/include/asm/unistd_64.h"
+ERRNO = ["/usr/include/asm-generic/errno-base.h", "/usr/include/asm-generic/errno.h"]
+
+res = []
+def case(name, ok, detail=""):
+    res.append(ok)
+    print(f"AXV-TEST {'PASS' if ok else 'FAIL'} abi.{name}" + (f" # {detail}" if detail and not ok else ""))
+
+def read(p):
+    with open(p) as f: return f.read()
+
+for p in [hdr, UNISTD] + ERRNO:
+    if not os.path.exists(p):
+        print(f"AXV-TEST BEGIN abi\nAXV-TEST SKIP abi.setup # missing {p}\nAXV-TEST END abi pass=0 fail=0 skip=1")
+        sys.exit(2)
+
+text = read(hdr).replace("\\\n", " ")
+def xlist(macro):
+    m = re.search(r"#define\s+" + macro + r"\(X\)(.*?)(?=\n\s*\n|\n#|\nenum)", text, re.S)
+    return re.findall(r"X\((\w+),\s*(\d+)\)", m.group(1)) if m else []
+
+sysc = [(n, int(v)) for n, v in xlist("AX_LINUX_SYSCALLS")]
+errs = [(n, int(v)) for n, v in xlist("AX_ERRNOS")]
+native = xlist("AX_NATIVE_SYSCALLS")
+
+linux_nr = {m[0]: int(m[1]) for m in re.findall(r"#define __NR_(\w+)\s+(\d+)", read(UNISTD))}
+linux_err = {}
+for p in ERRNO:
+    for n, v in re.findall(r"#define\s+(E[A-Z0-9]+)\s+(\d+)", read(p)):
+        linux_err[n] = int(v)
+
+print("AXV-TEST BEGIN abi")
+case("parse_syscalls", len(sysc) > 0, "no syscalls parsed")
+case("parse_errnos", len(errs) > 0, "no errnos parsed")
+bad = [(n, v, linux_nr.get(n)) for n, v in sysc if linux_nr.get(n) != v]
+case("syscall_numbers_match_linux", not bad, f"mismatches (name, ours, linux): {bad}")
+names = [n for n, _ in sysc]; nums = [v for _, v in sysc]
+case("syscall_names_unique", len(set(names)) == len(names), "duplicate names")
+case("syscall_numbers_unique", len(set(nums)) == len(nums), "duplicate numbers")
+case("syscalls_in_linux_range", all(0 <= v <= 511 for v in nums), "number outside 0..511")
+case("native_range_clear_of_linux", all(4096 <= int(v) <= 8191 for _, v in native), "native number outside 4096..8191")
+badE = [(n, v, linux_err.get("" + n)) for n, v in errs if linux_err.get(n) != v]
+case("errno_values_match_linux", not badE, f"mismatches (name, ours, linux): {badE}")
+missing = sorted(set(linux_err) - {"EWOULDBLOCK", "EDEADLOCK"} - {n for n, _ in errs})
+case("errno_coverage_complete", not missing, f"missing: {missing}")
+macros = {n: int(v) for n, v in re.findall(r"^#define\s+AX_(E[A-Z0-9]+)\s+(\d+)\s*$", read(hdr), re.M)}
+badM = [(n, v, macros.get(n)) for n, v in errs if macros.get(n) != v]
+case("errno_macros_match_table", not badM, f"AX_E* #define vs AX_ERRNOS mismatches: {badM}")
+case("errno_below_max", all(v <= 4095 for _, v in errs), "errno above 4095")
+case("required_musl_startup_syscalls", all(n in names for n in
+     ["arch_prctl", "set_tid_address", "brk", "mmap", "exit_group", "write", "execve", "wait4", "clone", "fork", "reboot"]),
+     "missing core syscall")
+p = sum(res); f = len(res) - p
+print(f"AXV-TEST END abi pass={p} fail={f} skip=0")
+sys.exit(1 if f else 0)

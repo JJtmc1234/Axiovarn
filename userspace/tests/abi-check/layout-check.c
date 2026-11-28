@@ -1,0 +1,147 @@
+/* Compares ax/abi_types.h to the host's Linux uapi headers. Compile failure = mismatch.
+ * Only kernel uapi headers are included (not libc <signal.h>/<sys/stat.h>) to avoid clashes. */
+#include <stddef.h>
+#include <linux/types.h>
+#include <linux/time_types.h>
+#include <linux/uio.h>
+#include <linux/utsname.h>
+#include <linux/auxvec.h>
+#include <linux/fcntl.h>
+#include <linux/mman.h>
+#include <linux/wait.h>
+#include <linux/reboot.h>
+#include <linux/stat.h>
+#include <asm/stat.h>
+#include <asm/termbits.h>
+#include <asm/termios.h>
+#include <asm/ioctls.h>
+#include <asm/signal.h>
+#include <asm/siginfo.h>
+#include <ax/abi_types.h>
+
+#define SZ(a, b)        _Static_assert(sizeof(a) == sizeof(b), "sizeof " #a)
+#define OFF(A, B, f, g) _Static_assert(offsetof(A, f) == offsetof(B, g), "offsetof " #A "." #f); \
+    _Static_assert(sizeof(((A *)0)->f) == sizeof(((B *)0)->g), "sizeof member " #A "." #f)
+#define VAL(a, b)       _Static_assert((a) == (b), #a)
+
+SZ(struct ax_timespec, struct __kernel_timespec);
+OFF(struct ax_timespec, struct __kernel_timespec, tv_sec, tv_sec);
+OFF(struct ax_timespec, struct __kernel_timespec, tv_nsec, tv_nsec);
+SZ(struct ax_timeval, struct __kernel_old_timeval);
+OFF(struct ax_timeval, struct __kernel_old_timeval, tv_usec, tv_usec);
+SZ(struct ax_iovec, struct iovec);
+OFF(struct ax_iovec, struct iovec, iov_base, iov_base);
+OFF(struct ax_iovec, struct iovec, iov_len, iov_len);
+
+SZ(struct ax_stat, struct stat);
+OFF(struct ax_stat, struct stat, st_dev, st_dev);
+OFF(struct ax_stat, struct stat, st_ino, st_ino);
+OFF(struct ax_stat, struct stat, st_nlink, st_nlink);
+OFF(struct ax_stat, struct stat, st_mode, st_mode);
+OFF(struct ax_stat, struct stat, st_uid, st_uid);
+OFF(struct ax_stat, struct stat, st_gid, st_gid);
+OFF(struct ax_stat, struct stat, st_rdev, st_rdev);
+OFF(struct ax_stat, struct stat, st_size, st_size);
+OFF(struct ax_stat, struct stat, st_blksize, st_blksize);
+OFF(struct ax_stat, struct stat, st_blocks, st_blocks);
+OFF(struct ax_stat, struct stat, st_atime_sec, st_atime);
+OFF(struct ax_stat, struct stat, st_atime_nsec, st_atime_nsec);
+OFF(struct ax_stat, struct stat, st_mtime_sec, st_mtime);
+OFF(struct ax_stat, struct stat, st_ctime_nsec, st_ctime_nsec);
+
+SZ(struct ax_utsname, struct new_utsname);
+OFF(struct ax_utsname, struct new_utsname, sysname, sysname);
+OFF(struct ax_utsname, struct new_utsname, release, release);
+OFF(struct ax_utsname, struct new_utsname, machine, machine);
+OFF(struct ax_utsname, struct new_utsname, domainname, domainname);
+
+SZ(struct ax_termios, struct termios);
+OFF(struct ax_termios, struct termios, c_lflag, c_lflag);
+OFF(struct ax_termios, struct termios, c_line, c_line);
+OFF(struct ax_termios, struct termios, c_cc, c_cc);
+VAL(AX_NCCS, NCCS);
+SZ(struct ax_winsize, struct winsize);
+OFF(struct ax_winsize, struct winsize, ws_ypixel, ws_ypixel);
+VAL(AX_TCGETS, TCGETS); VAL(AX_TCSETS, TCSETS); VAL(AX_TCSETSW, TCSETSW); VAL(AX_TCSETSF, TCSETSF);
+VAL(AX_TIOCGWINSZ, TIOCGWINSZ); VAL(AX_TIOCSWINSZ, TIOCSWINSZ);
+
+SZ(struct ax_ksigaction, struct sigaction);
+OFF(struct ax_ksigaction, struct sigaction, handler, sa_handler);
+OFF(struct ax_ksigaction, struct sigaction, flags, sa_flags);
+OFF(struct ax_ksigaction, struct sigaction, restorer, sa_restorer);
+OFF(struct ax_ksigaction, struct sigaction, mask, sa_mask);
+SZ(ax_sigset_t, sigset_t); /* AX_NSIG=64 not checkable: uapi NSIG is the legacy 32, kernel _NSIG is not exported */
+SZ(struct ax_siginfo, siginfo_t);
+OFF(struct ax_siginfo, siginfo_t, si_signo, si_signo);
+OFF(struct ax_siginfo, siginfo_t, si_errno, si_errno);
+OFF(struct ax_siginfo, siginfo_t, si_code, si_code);
+
+
+VAL(AX_AT_NULL, AT_NULL); VAL(AX_AT_IGNORE, AT_IGNORE); VAL(AX_AT_EXECFD, AT_EXECFD);
+VAL(AX_AT_PHDR, AT_PHDR); VAL(AX_AT_PHENT, AT_PHENT); VAL(AX_AT_PHNUM, AT_PHNUM);
+VAL(AX_AT_PAGESZ, AT_PAGESZ); VAL(AX_AT_BASE, AT_BASE); VAL(AX_AT_FLAGS, AT_FLAGS);
+VAL(AX_AT_ENTRY, AT_ENTRY); VAL(AX_AT_NOTELF, AT_NOTELF); VAL(AX_AT_UID, AT_UID);
+VAL(AX_AT_EUID, AT_EUID); VAL(AX_AT_GID, AT_GID); VAL(AX_AT_EGID, AT_EGID);
+VAL(AX_AT_PLATFORM, AT_PLATFORM); VAL(AX_AT_HWCAP, AT_HWCAP); VAL(AX_AT_CLKTCK, AT_CLKTCK);
+VAL(AX_AT_SECURE, AT_SECURE); VAL(AX_AT_RANDOM, AT_RANDOM); VAL(AX_AT_EXECFN, AT_EXECFN);
+
+VAL(AX_O_RDONLY, O_RDONLY); VAL(AX_O_WRONLY, O_WRONLY); VAL(AX_O_RDWR, O_RDWR);
+VAL(AX_O_CREAT, O_CREAT); VAL(AX_O_EXCL, O_EXCL); VAL(AX_O_TRUNC, O_TRUNC);
+VAL(AX_O_APPEND, O_APPEND); VAL(AX_O_NONBLOCK, O_NONBLOCK); VAL(AX_O_DIRECTORY, O_DIRECTORY);
+VAL(AX_O_CLOEXEC, O_CLOEXEC); VAL(AX_AT_FDCWD, AT_FDCWD);
+VAL(AX_PROT_NONE, PROT_NONE); VAL(AX_PROT_READ, PROT_READ); VAL(AX_PROT_WRITE, PROT_WRITE);
+VAL(AX_PROT_EXEC, PROT_EXEC); VAL(AX_MAP_SHARED, MAP_SHARED); VAL(AX_MAP_PRIVATE, MAP_PRIVATE);
+VAL(AX_MAP_FIXED, MAP_FIXED); VAL(AX_MAP_ANONYMOUS, MAP_ANONYMOUS);
+VAL(AX_WNOHANG, WNOHANG); VAL(AX_WUNTRACED, WUNTRACED);
+
+VAL(AX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC1);
+VAL(AX_REBOOT_MAGIC2, LINUX_REBOOT_MAGIC2);
+VAL(AX_REBOOT_MAGIC2A, LINUX_REBOOT_MAGIC2A);
+VAL(AX_REBOOT_MAGIC2B, LINUX_REBOOT_MAGIC2B);
+VAL(AX_REBOOT_MAGIC2C, LINUX_REBOOT_MAGIC2C);
+VAL(AX_REBOOT_CMD_RESTART, LINUX_REBOOT_CMD_RESTART);
+VAL(AX_REBOOT_CMD_HALT, LINUX_REBOOT_CMD_HALT);
+VAL(AX_REBOOT_CMD_CAD_ON, LINUX_REBOOT_CMD_CAD_ON);
+VAL(AX_REBOOT_CMD_CAD_OFF, LINUX_REBOOT_CMD_CAD_OFF);
+VAL(AX_REBOOT_CMD_POWER_OFF, LINUX_REBOOT_CMD_POWER_OFF);
+VAL(AX_REBOOT_CMD_RESTART2, LINUX_REBOOT_CMD_RESTART2);
+VAL(AX_REBOOT_CMD_SW_SUSPEND, LINUX_REBOOT_CMD_SW_SUSPEND);
+VAL(AX_REBOOT_CMD_KEXEC, LINUX_REBOOT_CMD_KEXEC);
+
+VAL(AX_S_IFMT, S_IFMT);
+VAL(AX_S_IFSOCK, S_IFSOCK);
+VAL(AX_S_IFLNK, S_IFLNK);
+VAL(AX_S_IFREG, S_IFREG);
+VAL(AX_S_IFBLK, S_IFBLK);
+VAL(AX_S_IFDIR, S_IFDIR);
+VAL(AX_S_IFCHR, S_IFCHR);
+VAL(AX_S_IFIFO, S_IFIFO);
+VAL(AX_S_ISUID, S_ISUID);
+VAL(AX_S_ISGID, S_ISGID);
+VAL(AX_S_ISVTX, S_ISVTX);
+VAL(AX_S_IRWXU, S_IRWXU);
+VAL(AX_S_IRUSR, S_IRUSR);
+VAL(AX_S_IWUSR, S_IWUSR);
+VAL(AX_S_IXUSR, S_IXUSR);
+VAL(AX_S_IRWXG, S_IRWXG);
+VAL(AX_S_IRGRP, S_IRGRP);
+VAL(AX_S_IWGRP, S_IWGRP);
+VAL(AX_S_IXGRP, S_IXGRP);
+VAL(AX_S_IRWXO, S_IRWXO);
+VAL(AX_S_IROTH, S_IROTH);
+VAL(AX_S_IWOTH, S_IWOTH);
+VAL(AX_S_IXOTH, S_IXOTH);
+
+/* DRAFT ax_procinfo: no Linux counterpart, so fixed expected values. */
+_Static_assert(sizeof(struct ax_procinfo) == 80, "ax_procinfo size");
+_Static_assert(offsetof(struct ax_procinfo, pid) == 4 && offsetof(struct ax_procinfo, state) == 20 &&
+               offsetof(struct ax_procinfo, nthreads) == 24 && offsetof(struct ax_procinfo, start_ns) == 32 &&
+               offsetof(struct ax_procinfo, rss_bytes) == 56 && offsetof(struct ax_procinfo, comm) == 64,
+               "ax_procinfo offsets");
+#define PI4(f) _Static_assert(sizeof(((struct ax_procinfo *)0)->f) == 4, "ax_procinfo." #f " must be 4 bytes")
+#define PI8(f) _Static_assert(sizeof(((struct ax_procinfo *)0)->f) == 8, "ax_procinfo." #f " must be 8 bytes")
+PI4(size); PI4(pid); PI4(ppid); PI4(uid); PI4(gid); PI4(state); PI4(nthreads); PI4(__pad);
+PI8(start_ns); PI8(utime_ns); PI8(stime_ns); PI8(rss_bytes);
+_Static_assert(sizeof(((struct ax_procinfo *)0)->comm) == 16, "ax_procinfo.comm must be 16 bytes");
+
+int main(void) { return 0; }
