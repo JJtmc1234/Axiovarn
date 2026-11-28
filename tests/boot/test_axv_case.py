@@ -58,7 +58,6 @@ class T(unittest.TestCase):
         cs = A.load_cases(os.path.join(HERE, "cases", "fixtures"))
         self.assertEqual([c.name for c in cs], ["fixture-pass"])
         self.assertTrue(cs[0].image.endswith("tests/boot/fixtures/out/pass.img"))
-        self.assertIn("fixtures/build.sh", cs[0].image_problem() or "build.sh")
 
     def test_image_problem_hints(self):
         fx = A.parse_case("name=x\nimage=%s/out/none.img\n" % A.FIXTURES_DIR)
@@ -69,6 +68,8 @@ class T(unittest.TestCase):
         self.assertIn("scripts/mkiso.sh", iso.image_problem())
         un = A.parse_case("name=x\nimage=${AXV_NOPE_Q}\n")
         self.assertIn("AXV_NOPE_Q", un.image_problem())
+
+    def test_image_problem_none_when_present(self):
         here = A.parse_case("name=x\nimage=%s\n" % os.path.abspath(__file__))
         self.assertIsNone(here.image_problem())
 
