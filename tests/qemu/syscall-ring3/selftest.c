@@ -3,11 +3,17 @@
  *
  * SCAFFOLDING until T005 (paging) and a fault-fixup user copy exist:
  *  - builds one private PML4 with a user code page and a user stack page (pattern from W12's usermode_selftest.c);
- *  - arch_copy_* is a plain unchecked copy: valid ONLY because the active CR3 maps the user pages and
- *    every pointer this test passes is mapped or rejected by the range check before any copy;
+ *  - arch_copy_* are the REAL ax_arch_copy_from/to_user (rep movsb + AX_FIXUP_ENTRY, kernel/arch/x86_64/usercopy_arch.c) and
+ *    main.c installs the real IDT/exceptions, so an in-range unmapped pointer (0x600000 below) faults inside the copy and the
+ *    fixup returns -EFAULT, and a pointer the shared range predicate rejects (8) never reaches the copy. (Before: a plain byte
+ *    loop with NO fixup, which triple-faulted on ptr 8 because the old predicate accepted it; see docs/SYSCALL-KERNEL.md.)
+ *    -DAX_NEG_FIXUP swaps in a copy WITHOUT a fixup entry: the guest then really faults in ring 0 and must FAIL (exit 35) by name;
  *  - the backend is a stub: getpid returns a constant 1, write goes to the serial console, exit ends QEMU.
  * Needs W12's ax/usermode.h + usermode.c and L04-W01's ax/gdt.h (not on main yet). Build: run.sh. */
 #include <ax/usermode.h>
+#include <ax/arch_user.h>
+#include <ax/exception.h>
+#include <ax/fixup.h>
 #include <ax/syscall_dispatch.h>
 #include <ax/printk.h>
 #include <ax/gdt.h>
@@ -222,6 +228,31 @@ __asm__(
 	"	syscall\n"
 	"	cmpq $-14, %rax\n"
 	"	movl $44, %edi\n	jne fail\n"
+	"	movl $130, %eax\n"               /* rt_sigsuspend(ptr 8, size 8): rejected by the range predicate, copy never entered -> -EFAULT */
+	"	movl $8, %edi\n	movl $8, %esi\n"
+	"	syscall\n"
+	"	cmpq $-14, %rax\n"
+	"	movl $45, %edi\n	jne fail\n"
+	"	movl $130, %eax\n"               /* rt_sigsuspend(0x600000, 8): in range, unmapped -> real fault inside ax_arch_copy_from_user, fixup -> -EFAULT */
+	"	movl $0x600000, %edi\n	movl $8, %esi\n"
+	"	syscall\n"
+	"	cmpq $-14, %rax\n"
+	"	movl $46, %edi\n	jne fail\n"
+	"	movl $1, %eax\n"                 /* write(1, 0x600000, 4): same fixup path through the write handler -> -EFAULT */
+	"	movl $1, %edi\n	movl $0x600000, %esi\n	movl $4, %edx\n"
+	"	syscall\n"
+	"	cmpq $-14, %rax\n"
+	"	movl $47, %edi\n	jne fail\n"
+	"	movl $0, %eax\n"                 /* read(0, 0x600000, 4): copy-OUT class through the real #PF fixup -> -EFAULT */
+	"	movl $0, %edi\n	movl $0x600000, %esi\n	movl $4, %edx\n"
+	"	syscall\n"
+	"	cmpq $-14, %rax\n"
+	"	movl $48, %edi\n	jne fail\n"
+	"	movl $0, %eax\n"                 /* read(0, 8, 4): rejected by the range predicate -> -EFAULT */
+	"	movl $0, %edi\n	movl $8, %esi\n	movl $4, %edx\n"
+	"	syscall\n"
+	"	cmpq $-14, %rax\n"
+	"	movl $49, %edi\n	jne fail\n"
 	"	subq $32, %rsp\n	movq $0, (%rsp)\n	movq $0, 8(%rsp)\n"
 	"	movl $318, %eax\n"                /* getrandom(buf, 16, GRND_INSECURE) -> 16 (unseeded: NOT secure bytes) */
 	"	movq %rsp, %rdi\n	movl $16, %esi\n	movl $4, %edx\n"
@@ -324,8 +355,7 @@ __asm__(
 #endif
 extern const uint8_t ax_sc_start[], ax_sc_end[];
 
-static inline void outb(uint16_t p, uint8_t v) { __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(p)); }
-static void __attribute__((unused)) qemu_exit(int ok) { outb(0xf4, ok ? 0x10 : 0x11); for (;;) __asm__ volatile("cli; hlt"); }
+static void __attribute__((unused)) qemu_exit(int ok) { __asm__ volatile("outb %0, %1" : : "a"((uint8_t)(ok ? 0x10 : 0x11)), "Nd"((uint16_t)0xf4)); for (;;) __asm__ volatile("cli; hlt"); }
 
 static uint64_t hhdm;
 static uint64_t cr3_read(void) { uint64_t v; __asm__ volatile("movq %%cr3, %0" : "=r"(v)); return v; }
@@ -347,8 +377,24 @@ static uint64_t v2p(uint64_t va)
 
 #ifndef AX_SYSCALL_BOOT
 /* ---- stub backend ---- */
+#ifdef AX_NEG_FIXUP   /* mutation: a user copy with no fixup entry; the in-range unmapped pointer must then fail the run, not hang or reset */
 static int cp_from(void *d, uint64_t s, size_t n) { for (size_t i = 0; i < n; i++) ((char *)d)[i] = ((const char *)(uintptr_t)s)[i]; return 0; }
-static int cp_to(uint64_t d, const void *s, size_t n) { for (size_t i = 0; i < n; i++) ((char *)(uintptr_t)d)[i] = ((const char *)s)[i]; return 0; }
+#else
+#define cp_from ax_arch_copy_from_user
+#endif
+#define cp_to ax_arch_copy_to_user
+static inline void qexit(int ok) { __asm__ volatile("outb %0, %1" : : "a"((uint8_t)(ok ? 0x10 : 0x11)), "Nd"((uint16_t)0xf4)); for (;;) __asm__ volatile("cli; hlt"); }
+/* a kernel #PF with no fixup entry is a test FAIL (exit 35), never a panic/hang or a reset that QEMU reports as rc 0 */
+static int pf_hook(struct ax_regs *r)
+{
+	uint64_t cr2; __asm__ volatile("movq %%cr2, %0" : "=r"(cr2));
+	if (ax_fixup_lookup(r->rip)) return 0;   /* let ax_pf_handle apply the fixup */
+	printk("AXV-TEST FAIL syscall.ring3_kernel_pf_without_fixup rip=0x%lx cr2=0x%lx\n", r->rip, cr2);
+	qexit(0);
+	return 1;
+}
+/* console_read stub for the read(0, ...) guest cases: always has n bytes ready, so the handler reaches ax_copy_to_user */
+static int64_t con_read(void *b, size_t n) { for (size_t i = 0; i < n; i++) ((char *)b)[i] = (char)('a' + (i & 15)); return (int64_t)n; }
 static int64_t con_write(const void *b, size_t n) { for (size_t i = 0; i < n; i++) printk("%c", ((const char *)b)[i]); return (int64_t)n; }
 #ifdef AX_NEG_DISPATCH
 static int64_t stub_getpid(void) { return 2; }   /* mutation: the guest's getpid==1 check must fail */
@@ -427,10 +473,11 @@ static long rng_backend(void *b, size_t n, unsigned fl) { (void)fl; char *c = b;
 
 void ax_syscall_ring3_selftest(void)
 {
+	ax_exception_set_hook(14, pf_hook);
 #ifndef AX_SYSCALL_BOOT
 	static const ax_syscall_ops_t ops = {
 		.arch_copy_from_user = cp_from, .arch_copy_to_user = cp_to,
-		.console_write = con_write, .getpid = stub_getpid, .exit = stub_exit,
+		.console_write = con_write, .console_read = con_read, .getpid = stub_getpid, .exit = stub_exit,
 		.fork = stub_fork, .wait4 = stub_wait4, .shutdown = stub_shutdown,
 		.random_fill = rng_backend,
 		.kill = stub_kill, .getpgrp = stub_getpgrp, .getpgid = stub_getpgid, .rt_sigsuspend = stub_rt_sigsuspend,

@@ -18,8 +18,9 @@ static void check(const char *name, int ok)
 static uint8_t um[0x2000];
 #define UBASE 0x10000ULL
 static int mapped(uint64_t a, size_t n) { return a >= UBASE && a + n <= UBASE + sizeof um; }
-static int fcfu(void *d, uint64_t s, size_t n) { if (!mapped(s, n)) return -AX_EFAULT; memcpy(d, um + (s - UBASE), n); return 0; }
-static int fctu(uint64_t d, const void *s, size_t n) { if (!mapped(d, n)) return -AX_EFAULT; memcpy(um + (d - UBASE), s, n); return 0; }
+static int cp_calls, cp_faults;   /* arch copy op entered / faulted: tells a range-check EFAULT from a fault inside the copy */
+static int fcfu(void *d, uint64_t s, size_t n) { cp_calls++; if (!mapped(s, n)) cp_faults++; if (!mapped(s, n)) return -AX_EFAULT; memcpy(d, um + (s - UBASE), n); return 0; }
+static int fctu(uint64_t d, const void *s, size_t n) { cp_calls++; if (!mapped(d, n)) cp_faults++; if (!mapped(d, n)) return -AX_EFAULT; memcpy(um + (d - UBASE), s, n); return 0; }
 static char conout[8192]; static size_t conlen;
 static int64_t cwrite(const void *b, size_t n) { memcpy(conout + conlen, b, n); conlen += n; return (int64_t)n; }
 static int64_t gp(void) { return 42; }
@@ -184,6 +185,7 @@ static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
 
 int main(void)
 {
+    setvbuf(stdout, NULL, _IOLBF, 0);   /* a FAIL line must reach the log even if a later ASan abort kills the process (mutants die by name) */
     prctl(PR_SET_DUMPABLE, 0);   /* no core dumps from a crashing host test (L05 rule) */
     printf("AXV-TEST BEGIN syscall\n");
     ax_syscall_init(&ops);
@@ -195,6 +197,14 @@ int main(void)
         if (call(bad[i], 1, UBASE, 1) != -AX_ENOSYS) { ok = 0; printf("# nr=%llx not ENOSYS\n", (unsigned long long)bad[i]); }
         if (ax_syscall_lookup(bad[i])) ok = 0;
     }
+    /* the shared range predicate itself at every edge, FIRST in the run so a broken predicate fails by name before any copy can abort under ASan
+       (L04's host test checks the same header; these kill boundary mutants in THIS suite) */
+      check("range_min_minus1_rejected", !ax_user_range_ok(0xFFFFULL, 1));
+      check("range_min_accepted", ax_user_range_ok(0x10000ULL, 1));
+      check("range_max_minus1_len1_accepted", ax_user_range_ok(0x00007FFFFFFFF000ULL - 1, 1));
+      check("range_max_len1_rejected", !ax_user_range_ok(0x00007FFFFFFFF000ULL, 1));
+      check("range_max_len0_accepted_top_len0_accepted_past_top_len0_rejected", ax_user_range_ok(0x00007FFFFFFFF000ULL, 0) && ax_user_range_ok(0x0000800000000000ULL, 0) && !ax_user_range_ok(0x0000800000000001ULL, 0));
+      check("range_len_overflow_rejected_by_name", !ax_user_range_ok(0x400000ULL, ~0ULL) && !ax_user_range_ok(0x400000ULL, 1ULL << 63) && !ax_user_range_ok(0x7FFFFFFFE000ULL, 0x1001ULL) && !ax_user_range_ok(~0ULL - 7, 16));
     check("out_of_range_nr_is_enosys", ok);
     check("nr_0x100000001_does_not_alias_write", call(0x100000001ULL, 1, UBASE, 1) == -AX_ENOSYS && conlen == 0);
     /* hole inside the Linux range (300): ENOSYS, hook fires once. Reserved/out-of-range nrs are ENOSYS without a hook call (no per-nr slot). */
@@ -355,7 +365,31 @@ int main(void)
       { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_mmap; g.arg[0] = 0; g.arg[1] = 8192; g.arg[2] = 3; g.arg[3] = 0x22; g.arg[4] = (uint64_t)-1; g.arg[5] = 0;
         check("mmap_passthrough_with_fd_minus1", ax_syscall_dispatch(&g) == 0x7000 && rec[1] == 8192 && rec[2] == 3 && rec[3] == 0x22 && (int64_t)rec[4] == -1);
         g.arg[1] = 0; check("mmap_zero_len_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
-        g.arg[0] = AX_USER_TOP - 4096; g.arg[1] = 8192; check("mmap_hint_range_einval", ax_syscall_dispatch(&g) == -AX_EINVAL); }
+        g.arg[1] = 8192;
+        /* mmap hint handling (PROBED on the host, see ax_do_mmap): non-FIXED unusable hints are ignored (backend sees 0), FIXED ones fail */
+        g.arg[3] = 0x22; g.arg[0] = AX_USER_TOP - 4096; memset(rec, 0, sizeof rec); rec[0] = 99;
+        check("mmap_nonfixed_hint_past_top_ignored_backend_sees_0", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0);
+        g.arg[0] = 0x1000; rec[0] = 99; check("mmap_nonfixed_low_hint_ignored_backend_sees_0", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0);
+        g.arg[0] = 0x20010800ULL; rec[0] = 99; check("mmap_nonfixed_unaligned_hint_in_range_passed_through", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0x20010800ULL);
+        g.arg[0] = 0x400000; rec[0] = 99; check("mmap_nonfixed_good_hint_passed_through", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0x400000);
+        g.arg[3] = 0x32; memset(rec, 0, sizeof rec);
+        g.arg[0] = 0x400000; check("mmap_fixed_good_passed_through", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0x400000 && rec[3] == 0x32);
+        g.arg[0] = 0x1000; check("mmap_fixed_below_min_eperm", ax_syscall_dispatch(&g) == -AX_EPERM);
+        g.arg[0] = 0; check("mmap_fixed_addr_0_eperm", ax_syscall_dispatch(&g) == -AX_EPERM);
+        g.arg[0] = 0xFFFF800000000000ULL; check("mmap_fixed_kernel_half_enomem", ax_syscall_dispatch(&g) == -AX_ENOMEM);
+        g.arg[0] = AX_USER_TOP - 4096; check("mmap_fixed_past_top_enomem", ax_syscall_dispatch(&g) == -AX_ENOMEM);
+        g.arg[0] = 0x20010800ULL; check("mmap_fixed_unaligned_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[3] = 0x100022; g.arg[0] = 0x1000; check("mmap_fixed_noreplace_below_min_eperm", ax_syscall_dispatch(&g) == -AX_EPERM);
+        /* boundaries of the shared predicate seen through FIXED mmap: MIN = 0x10000 (first valid), MAX = 0x7FFFFFFFF000 (first invalid for len > 0) */
+        #define MMAP_FIXED_AT(a, l) ({ g.arg[3] = 0x32; g.arg[0] = (a); g.arg[1] = (l); ax_syscall_dispatch(&g); })
+        check("mmap_fixed_at_exactly_min_0x10000_ok", MMAP_FIXED_AT(0x10000ULL, 4096) == 0x7000);
+        check("mmap_fixed_just_below_min_0xf000_eperm", MMAP_FIXED_AT(0xF000ULL, 4096) == -AX_EPERM);
+        check("mmap_fixed_ending_exactly_at_max_ok", MMAP_FIXED_AT(0x00007FFFFFFFF000ULL - 4096, 4096) == 0x7000);
+        check("mmap_fixed_one_byte_past_max_enomem", MMAP_FIXED_AT(0x00007FFFFFFFF000ULL - 4096, 4097) == -AX_ENOMEM);
+        check("mmap_fixed_starting_at_max_len1_enomem", MMAP_FIXED_AT(0x00007FFFFFFFF000ULL, 1) == -AX_ENOMEM);
+        check("mmap_fixed_len_overflow_enomem", MMAP_FIXED_AT(0x400000ULL, ~0ULL) == -AX_ENOMEM && MMAP_FIXED_AT(0x400000ULL, 1ULL << 63) == -AX_ENOMEM);
+        #undef MMAP_FIXED_AT
+      }
       check("close_passthrough", call(AX_SYS_close, 9, 0, 0) == 0 && rec[0] == 9);
       check("dup_passthrough", call(AX_SYS_dup, 4, 0, 0) == 104);
       memcpy(um + 3800, "/bin/sh", 8);
@@ -548,6 +582,13 @@ int main(void)
       check("ioctl_copy_in_fault_efault_no_op", IOC(AX_TCSETS, 0x5000) == -AX_EFAULT && io_calls == 0);
       /* copy-out fault: the op ran */
       check("ioctl_copy_out_fault_efault_op_ran", IOC(AX_TCGETS, 0x400000) == -AX_EFAULT && io_calls == 1);
+      { int c0 = cp_calls, f0 = cp_faults; io_calls = 0;   /* usercheck follow-up: which path produced the EFAULT */
+        check("range_efault_before_arch_copy_ioctl_in_ptr8", IOC(AX_TCSETS, 8) == -AX_EFAULT && io_calls == 0 && cp_calls == c0);
+        check("copy_fault_efault_via_arch_copy_ioctl_in_ptr0x400000_no_op", IOC(AX_TCSETS, 0x400000) == -AX_EFAULT && io_calls == 0 && cp_faults == f0 + 1);
+        io_calls = 0; c0 = cp_calls; f0 = cp_faults;
+        check("range_efault_before_arch_copy_ioctl_out_ptr0x5000_op_not_run", IOC(AX_TCGETS, 0x5000) == -AX_EFAULT && io_calls == 0 && cp_calls == c0);
+        io_calls = 0; f0 = cp_faults;
+        check("copy_fault_efault_via_arch_copy_ioctl_out_ptr0x400000_op_ran", IOC(AX_TCGETS, 0x400000) == -AX_EFAULT && io_calls == 1 && cp_faults == f0 + 1); }
       /* op error: no copy-out, error passed; absurd result clamped */
       memset(um + 100, 'x', 64); io_ret = -AX_EPERM;
       check("ioctl_op_error_passthrough_no_copy_out", IOC(AX_TCGETS, UBASE + 100) == -AX_EPERM && um[100] == 'x');
@@ -860,6 +901,40 @@ int main(void)
       ss_ret = -4096; check("sigsuspend_result_below_4095_einval", SSF(UBASE + 3500, 8) == -AX_EINVAL);
       ax_syscall_init(&ops);
       #undef SSF
+    }
+    /* ---- usercheck follow-up: a RANGE-check EFAULT (arch copy never entered) vs a FAULT inside the copy (in range, unmapped) ----
+     * Pointers below AX_USER_MIN (0x10000) are rejected by the shared predicate BEFORE the arch copy op; 0x400000 is in range but unmapped
+     * in the fake, so the fake copy is entered and faults. Each class is run with both; the counters prove which path produced the EFAULT. */
+    {
+      ax_syscall_ops_t oc = ops; oc.rt_sigsuspend = b_sigsuspend; ax_syscall_init(&oc);
+      #define LOWP 0x5000ULL
+      #define MIDP 0x400000ULL
+      #define CLASS(nm, EXPR_AT) do { \
+          uint64_t P_; int c0, f0, ok_; \
+          P_ = 8;    c0 = cp_calls; f0 = cp_faults; ok_ = ((EXPR_AT(P_)) == -AX_EFAULT) && cp_calls == c0 && cp_faults == f0; check("range_efault_before_arch_copy_" nm "_ptr8", ok_); \
+          P_ = LOWP; c0 = cp_calls; f0 = cp_faults; ok_ = ((EXPR_AT(P_)) == -AX_EFAULT) && cp_calls == c0 && cp_faults == f0; check("range_efault_before_arch_copy_" nm "_ptr0x5000", ok_); \
+          P_ = MIDP; c0 = cp_calls; f0 = cp_faults; ok_ = ((EXPR_AT(P_)) == -AX_EFAULT) && cp_calls > c0 && cp_faults == f0 + 1; check("copy_fault_efault_via_arch_copy_" nm "_ptr0x400000", ok_); \
+      } while (0)
+      #define E_WRITE(P) call(AX_SYS_write, 1, (P), 4)
+      #define E_READ(P) call(AX_SYS_read, 0, (P), 3)
+      #define E_GETRANDOM(P) call(AX_SYS_getrandom, (P), 8, 0)
+      #define E_PIPE(P) call(AX_SYS_pipe, (P), 0, 0)
+      #define E_FSTAT(P) call(AX_SYS_fstat, 1, (P), 0)
+      #define E_SIGSUSPEND(P) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigsuspend; g_.arg[0] = (P); g_.arg[1] = 8; ax_syscall_dispatch(&g_); })
+      #define E_SIGACT_NEW(P) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigaction; g_.arg[0] = 10; g_.arg[1] = (P); g_.arg[3] = 8; ax_syscall_dispatch(&g_); })
+      #define E_SIGMASK_SET(P) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigprocmask; g_.arg[0] = 0; g_.arg[1] = (P); g_.arg[3] = 8; ax_syscall_dispatch(&g_); })
+      #define E_SIGMASK_OLD(P) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigprocmask; g_.arg[0] = 0; g_.arg[2] = (P); g_.arg[3] = 8; ax_syscall_dispatch(&g_); })
+      CLASS("write_copy_from", E_WRITE);
+      CLASS("read_copy_to", E_READ);
+      CLASS("getrandom_copy_to", E_GETRANDOM);
+      CLASS("pipe_copy_to", E_PIPE);
+      CLASS("fstat_copy_to", E_FSTAT);
+      CLASS("rt_sigsuspend_mask_copy_from", E_SIGSUSPEND);
+      CLASS("rt_sigaction_new_copy_from", E_SIGACT_NEW);
+      CLASS("rt_sigprocmask_set_copy_from", E_SIGMASK_SET);
+      CLASS("rt_sigprocmask_old_copy_to", E_SIGMASK_OLD);
+      #undef CLASS
+      ax_syscall_init(&ops);
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
