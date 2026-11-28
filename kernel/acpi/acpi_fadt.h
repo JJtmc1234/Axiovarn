@@ -26,7 +26,8 @@
 #define AX_FADT_E_SIG    (-3)   /* signature is not "FACP" */
 #define AX_FADT_E_LEN    (-4)   /* length field > buffer length, or > ACPI_MAX_TABLE_LEN */
 #define AX_FADT_E_SUM    (-5)   /* the table's bytes (length field) do not sum to 0 */
-#define AX_FADT_E_FIELD  (-6)   /* port above 0xFFFF, or PM1 block length too small for its port */
+#define AX_FADT_E_FIELD  (-6)   /* port above 0xFFFF, or PM1 block length too small for its port. Policy (L01): a
+                                   PM1_EVT_LEN < 4 with an event port set fails the WHOLE parse, even if PM1a_CNT is fine */
 #define AX_FADT_E_NOFADT (-7)   /* ax_fadt_load_in: finder has no valid "FACP" */
 
 /* ax_aml_find_s5 / info.s5_status */
@@ -75,7 +76,8 @@ int ax_fadt_parse(const u8 *buf, u32 len, struct ax_fadt_info *out);
  * untouched on failure. Reads each byte at most a few times: bounded by len.
  * KNOWN LIMIT (W12 F1): this is a byte scan, not an AML walk. A Buffer/String whose data contains a complete
  * `08 _S5_ 12 ..` pattern before the real object would be taken for it. Not seen in firmware, accepted for v1;
- * the DSDT checksum is required (a bad one gives AX_AML_E_MALFORMED and the caller's fallback). */
+ * the DSDT checksum is required (policy, L01): a bad one gives AX_AML_E_MALFORMED, so the load reports
+ * s5_status != AX_AML_OK and the caller uses its documented fallback SLP_TYP. */
 int ax_aml_find_s5(const u8 *buf, u32 len, u8 *a, u8 *b);
 
 /* Finder + FADT + DSDT. 0 = FADT ok (s5_status says how `_S5_` went); negative AX_FADT_E_*. */
