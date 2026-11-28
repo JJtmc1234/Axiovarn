@@ -33,6 +33,8 @@ const struct ax_pci_dev *ax_pci_find_class(u32 c, u32 m, int n) { (void)c; (void
 int ax_pci_enable(const struct ax_pci_dev *d, u16 b) { (void)d; (void)b; return 0; }
 void *ax_pci_map_bar(const struct ax_pci_dev *d, int b) { (void)d; (void)b; return NULL; }
 uint64_t ax_phys_to_bus(uint64_t p) { return p; }
+void *ax_kzalloc(size_t n) { return calloc(1, n); }
+void ax_kfree(void *p) { free(p); }
 
 #define ARENA (8u << 20)
 static uint8_t *arena; static size_t used; static int live, bad_free;
