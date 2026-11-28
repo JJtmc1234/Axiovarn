@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 import os, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

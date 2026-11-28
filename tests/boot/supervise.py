@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """supervise.py - run a command (normally QEMU) under a hard timeout.
 
 Usage: supervise.py --timeout S --run-dir D [--grace S] [--ok-codes 0,33]

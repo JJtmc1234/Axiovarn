@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Run artifact directory layout for the Axiovarn boot test harness (T004, L08-W08).
 
 Layout of one run dir ($AXV_RUN_DIR):

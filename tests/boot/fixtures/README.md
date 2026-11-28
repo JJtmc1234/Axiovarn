@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Boot fixtures (L08-W06)
 
 Build: `tests/boot/fixtures/build.sh [outdir]` (default `tests/boot/fixtures/out/`). Needs GNU as, ld, objcopy only.

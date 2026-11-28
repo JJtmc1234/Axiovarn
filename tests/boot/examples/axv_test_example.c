@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Example: freestanding guest emitting AXV-TEST markers. See docs below. */
 #ifdef AXV_EXAMPLE_HOST
 #include <stdio.h>

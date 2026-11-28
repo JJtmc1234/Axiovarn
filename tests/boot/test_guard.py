@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Unit tests for guard.py. Fake paths only: nothing here opens, reads or
 writes any real device. Fake device nodes are simulated by patching guard._stat.
 Run: python3 -m unittest tests/boot/test_guard.py   (from the repo root)

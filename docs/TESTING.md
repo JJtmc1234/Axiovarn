@@ -1,16 +1,17 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Axiovarn testing
 
-Status: DRAFT by L08-W14, 2026-11-28. Written from `agents/L08/T004-PLAN.md` (L08 commit a8cb239).
-As of this commit no harness code has been merged, so nothing below was run. Every section carries a
-status line. "PLANNED" means the plan defines it but I have not verified an implementation. Statuses
-change to "VERIFIED" only after I run the command and record the output. See tests/boot/README.md.
+Status: DRAFT by L08-W14, 2026-11-28; each section has its own status line.
+Verified against agent/L08-W05 7ae27a83 (not yet merged to main) run from a scratch copy. Every
+section carries a status line. "PLANNED" means the plan defines it but I have not verified an
+implementation. Statuses change to "VERIFIED" only after I run the command and record the output. See tests/boot/README.md.
 
 All OS tests run inside QEMU (KVM when available). Never test on Mother's hardware and never give
 QEMU a physical disk.
 
 ## Serial marker format
-Status: FINAL (agreed by L08 and L07). Implemented by axv_parse.py (W02) and axv_test.h (W12): PLANNED.
+Status: FINAL (agreed by L08 and L07). Parser (axv_parse.py, W02) VERIFIED: its unit tests pass and
+its CLI printed `RESULT: OK` on a well-formed log. Emitter (axv_test.h, W12): see Writing a suite.
 
 The guest writes these lines to the serial port (COM1), each starting at column 0. `<suite>` and
 `<case>` contain no spaces.
@@ -31,56 +32,168 @@ A missing END (crash, hang, timeout) is a failure. The serial log is the source 
 interleaved; only lines matching the format count.
 
 ## Writing a suite
-Status: PLANNED (header axv_test.h, W12).
+Status: header API read from `tests/boot/include/axv_test.h` and `README-axv_test.md`. The marker
+output was checked once on the host with `-DAXV_TEST_PUTC=putchar` (see Safety note below).
+Running a guest suite inside QEMU through this header is PLANNED (not run by me).
 
-Guest code is freestanding C with no libc. Include `tests/boot/include/axv_test.h`, which writes the
-markers to COM1 at 0x3F8. The exact macro/function names are not final; this section gets the real
-API and a working example once W12 lands. Rules that do not depend on the API: emit BEGIN first, one
-result line per case, END last with correct counts.
+Guest code is freestanding C, no libc. Include `tests/boot/include/axv_test.h` (it writes to COM1,
+0x3F8):
+
+    axv_test_ctx t;
+    axv_test_begin(&t, "vfs");              // AXV-TEST BEGIN vfs (also inits COM1)
+    AXV_CHECK(&t, "open_root", root != 0);  // PASS, or FAIL with the condition text
+    axv_test_pass(&t, "mkdir");
+    axv_test_fail(&t, "rename", "got -5");
+    axv_test_skip(&t, "ext4", "not built");
+    int rc = axv_test_end(&t);              // AXV-TEST END vfs pass=2 fail=1 skip=1
+
+`axv_test_end` returns 0 only if no case failed. Always call it, because a missing END is a failure.
+Names are sanitized to `[A-Za-z0-9_.-]`, reasons are one line, and the END counts come from the calls
+made. If you print other text to the serial port, call `axv_test_dirty()` afterwards so the next marker
+starts at column 0. Overrides (define before including): `AXV_TEST_PUTC(c)`, `AXV_TEST_COM1_BASE`,
+`AXV_TEST_NO_UART_INIT`, `AXV_TEST_SPIN_LIMIT`. Guest build flags: `-ffreestanding
+-fno-stack-protector -fno-pie -mno-red-zone`. Example: `tests/boot/examples/axv_test_example.c`.
+
+Safety note: this header does port I/O on x86. NEVER run guest code as a host process. It faults
+(SIGSEGV, core dump, a crash popup on JJ's desktop); I caused exactly that on 2026-11-28 by building the
+example for the host without `-DAXV_TEST_PUTC=putchar`. Run guest code only inside QEMU with
+`-display none`.
 
 ## Running
-Status: PLANNED.
+Status: VERIFIED on fixtures and the kernel ISO (details below). First pass was against
+agent/L08-W05 7ae27a83 from a `git archive` copy; the smoke and make results are from agent/L08 92fcc193.
 
-Entry point (W05), per L08, not yet verified:
+    tests/boot/axv-test [--json] [-j N|auto] [--run-dir D] [--list] <case.case|dir>...
+    tests/boot/axv-test --image IMG [--name N] [--timeout S] [--expect-suite S]
+                        [--expect-banner TEXT] [--accel kvm|tcg|auto] [--memory M] [--smp N]
+                        [--firmware bios]
 
-    tests/boot/axv-test [--json] [-j N] [--run-dir D] <case.case>...
+Cases live in `tests/boot/cases/*.case` as `key=value` lines: `name`, `image`, `timeout`,
+`expect_suites`, `expect_banner`, `accel` (kvm|tcg|auto), `firmware` (uefi|bios), `memory`, `smp`.
+A case needs `expect_suites` or `expect_banner`; with none it is a harness error. Banner-only cases
+ignore AXV-TEST lines. `image=${AXV_ISO}` style variables are expanded from the environment, and an
+unset one is a harness error.
 
-Cases live in `tests/boot/cases/*.case` (W04), each a set of `key=value` lines: `name`, `image`,
-`timeout`, `expect_suites`, `accel` (kvm|tcg|auto), `memory`, `smp`, and optionally
-`expect_banner=<text>`.
+Verified by running: `--list`; no arguments (runs the default cases, all four reported
+HARNESS_ERROR because no ISO exists yet, exit 3); a nonexistent case file (exit 3); the unit tests
+`test_axv_entry`, `test_axv_parse`, `test_axv_case`, `test_axv_artifacts` (98 of 99 pass; the one
+error, `test_meta_contents`, needs a real git checkout and failed only because my copy had no `.git`).
+
+Also verified: W07's `tests/boot/selftest.sh` on real QEMU/KVM (needs only GNU as/ld/objcopy for the
+W06 fixtures, built by `tests/boot/fixtures/build.sh`). Result: 10 ok, 0 failed, plus the negative
+proof (the selftest rejects an axv-test that always says pass). Fixture to outcome to exit code:
+pass 0, skip 0, exit-ok 0, fail 1, exit-fail 1, badcount 1, triple-fault 1, no-end 2, partial 2,
+hang 2. The fixture images are boot sectors run with `-drive ...,readonly=on,if=floppy`.
+
+Kernel ISO smoke cases, verified on agent/L08 92fcc193 merged into my branch, 2026-11-28. Build the
+test ISO (needs `make defconfig` first, otherwise the kernel build fails with
+`'ax/autoconf.h' file not found`):
+
+    BUILD=$HOME/.cache/axiovarn/L08-W14/build-test CFLAGS=-DAX_BOOT_TEST=1 scripts/build-kernel.sh
+    BUILD=$HOME/.cache/axiovarn/L08-W14/build-test BOOT_TIMEOUT=0 scripts/mkiso.sh
+    AXV_ISO=<abs path to axiovarn.iso> tests/boot/axv-test --run-dir <dir> tests/boot/cases/kernel-smoke-uefi.case
+
+Results: kernel-smoke-uefi 4 runs, all PASS rc 0; kernel-smoke-bios 4 runs, all PASS rc 0;
+kernel-smp (smp=4, kvm, uefi) 2 PASS and 1 TIMEOUT. The TIMEOUT run dir held 985 bytes of serial that
+were only terminal escapes (no Limine text) and a `diag.json` verdict "ok" with the VM still running.
+That matches the known OVMF/KVM hang (see `suspected_firmware_hang` under Exit codes). Treat a
+single UEFI timeout as flaky firmware, not a kernel failure, but report it; do not mask it. I did not
+measure the hang rate beyond what is listed here.
+
+Top-level `make test` (needs `make defconfig`; I used `make BUILD=<dir under ~/.cache> test`): it
+builds the boot-test ISO in `$BUILD/test` and runs axv-test over `tests/boot/cases`. First run:
+bios PASS, uefi TIMEOUT (the hang above), smp PASS, `axv-test: 4 case(s): 3 pass, 1 timeout`,
+`make test: tests/boot/axv-test exited with status 2`, make exit 2. Second run: all 4 cases PASS
+(boot-smoke banner-only, bios, uefi, smp), make exit 0. So the failure path and success path of
+the wrapper are both verified.
+
+`make -C tests/boot test` runs `check` (shellcheck and pyflakes on the listed files, then the unit
+tests) and then `selftest`. The log shows 231 unit tests OK (skipped=1), selftest 10 ok, 0 failed, the
+negative proof ok, and no make `***` error line. I did not capture the shell exit status itself.
+
+`--run-dir D` is the BASE dir. axv-test makes one subdir per case under it and a relative `latest`
+symlink in D pointing at the last case's dir. The JSON has `run_base` plus each case's absolute
+`run_dir`.
+
+Environment overrides `AXV_RUN_SH` and `AXV_SUPERVISE` replace the runner and supervisor. axv-test
+prints a WARNING that this bypasses guard.py's disk-safety checks. Use them in tests only.
 
 ## Artifacts
-Status: PLANNED (W08).
+Status: VERIFIED for the files listed below. `meta.json` is not produced (see below).
 
-Per L08's decision, the default run base is `${AXV_BUILD:-build}/test-run/` (override with
-`AXV_RUN_BASE`). W08's allocator is the only one that creates run dirs. Each run gets a unique
-directory, `$AXV_RUN_DIR`, containing `serial.log`, `qemu.cmdline`, `stderr`, `meta.json` (git
-commit, image sha256, host accel, version) and `supervise.json`. A `latest` symlink points at the
-newest run. `$AXV_SERIAL_LOG` overrides the serial log path.
+The default run base is `${AXV_BUILD:-build}/test-run/` (override with `AXV_RUN_BASE`, or `--run-dir`).
+W08's allocator is the only one that creates run dirs, named `<UTC timestamp>-<case>-<pid>/`.
+
+Seen in a real run dir (the pass fixture): `job.json`, `qemu.cmdline`, `qemu.log`, `qmp.path`,
+`serial.log`, `stderr`, `stdout.log`, `supervise.json`. A `latest` symlink in the base dir points at
+the newest run. `meta.json` (git commit, image sha256, host accel, version) is described in
+`axv_artifacts.py` but was NOT present in any run dir I looked at on 92fcc193 (fixtures, smoke
+cases, make test), so treat it as not produced. Smoke-case run dirs also contain `OVMF_VARS.fd`
+(per-run firmware vars copy) and, after a timeout, `diag.json`, `regs.txt`, `serial-tail.txt`,
+`status.txt`. I asked W08 whether `meta.json` is still intended; no answer yet. `$AXV_SERIAL_LOG` overrides the serial
+log path.
 
 ## Exit codes
-Status: PLANNED.
+Status: axv-test codes 0, 1, 2 and 3 VERIFIED on fixtures (selftest) and bad-case runs. The
+`note` values and supervise.py's own codes were not exercised by me.
 
+axv-test: 0 all pass, 1 any fail (including guest crash), 2 any timeout, 3 harness error (bad case,
+missing image, no expectation, any harness bug). Precedence 3 over 2 over 1.
 supervise.py (W03): 0 ok, 124 timeout, 125 harness error, 126 guest crash or reset loop.
 axv_parse.py CLI: 0 pass, 1 fail.
-axv-test (per L08): 0 all pass, 1 any fail, 2 any timeout, 3 harness error.
+
+JSON report (`--json`, schema 1): per case `name`, `outcome` (pass|fail|timeout|crash|harness_error),
+`reason`, `exit_code`, `duration_s`, `run_dir`, `suites`, `problems`, `note`. `note` is null unless:
+supervise.py (W03) details: `--done-grace S` (axv-test passes 2): after the last END marker the guest
+gets S seconds to exit by itself so an isa-debug-exit failure (QEMU exit 35) is read by its real
+status; only a command still running after the grace is torn down and counted done. axv-test accepts
+isa-debug-exit codes 0 and 33; any other exit is 126 (guest crash). Exit 128+N means the supervisor
+itself got signal N. A child exit of 125 passes through as 125. (Read from the supervise.py docstring
+and axv-test source; the selftest exit-ok/exit-fail fixtures exercise the 33 and 35 paths.)
+
+JSON `note` values:
+- `completed_before_timeout_kill`: all expected output was seen but QEMU had to be killed by the
+  timeout. The result is judged by the log.
+- `suspected_firmware_hang rip=0x<RIP>`: a UEFI case timed out with no banner, under 200 bytes of
+  serial after stripping escapes and no Limine text. The outcome stays TIMEOUT (exit 2), with no
+  automatic retry, and is never a pass. W01 is investigating the OVMF/KVM hang.
 
 ## Safety
-Status: PLANNED (guard.py, W10).
+Status: VERIFIED. I ran `tests/boot/guard.py -- qemu-system-x86_64 ...` (guard only inspects argv; it
+never opens any path and never starts QEMU). Real output:
 
-The runner must pass every QEMU command line through guard.py, which rejects `/dev/*` paths and
-writable drives, resolves symlinks, and requires images read-only or `-snapshot`.
+    -display none -drive file=/dev/fakedisk0,format=raw,readonly=on
+      guard: REJECTED: argument mentions /dev: 'file=/dev/fakedisk0,format=raw,readonly=on'
+      guard: REJECTED: device path /dev/fakedisk0                                   (rc=1)
+    -display none -drive file=<iso>,format=raw                  (writable)
+      guard: REJECTED: writable drive (needs readonly=on or snapshot): -drive file=<iso>,format=raw   (rc=1)
+    -display gtk -drive file=<iso>,format=raw,readonly=on
+      guard: REJECTED: -display 'gtk' not allowed: only "-display none"
+      guard: REJECTED: no explicit headless display: pass "-display none" (or -nographic)   (rc=1)
+    -drive file=<iso>,format=raw,readonly=on                    (no display option)
+      guard: REJECTED: no explicit headless display: pass "-display none" (or -nographic)   (rc=1)
+    -display none -drive file=<symlink to /dev/null>,format=raw,readonly=on
+      guard: REJECTED: device path <symlink> (resolves to /dev/null)               (rc=1)
+    -display none -drive file=<iso>,format=raw,readonly=on      (allowed, rc=0, no output)
+
+The runner passes every QEMU command line through guard.py before exec. Policy, from its docstring:
+no `/dev` or `/proc` paths and no device nodes (symlinks resolved), every drive read-only or
+snapshotted (a writable pflash only inside the per-run dir), no host passthrough (host_device, vfio,
+usb-host, nvme...), and headless only. Limit: it sees only the command line, not later QMP commands.
+The /dev/fakedisk0 name above was only a test string; guard never opens it.
 
 ## `make test` contract (for L02, T002)
-Status: CONFIRMED by L08 (contract); CLI details PLANNED until W05 lands.
+Status: VERIFIED (success and failure paths, see Running). Contract confirmed by L08.
 
 - `make test` calls `tests/boot/axv-test` and nothing else harness-specific.
 - It exits 0 only if every case passes. Any non-zero exit (1 fail, 2 timeout, 3 harness error) must fail `make test`.
 - Per L08, `make test` itself exits 2 on any non-zero axv-test exit and prints
   `make test: <script> exited with status N` to stderr. It never passes unless axv-test exits 0.
-  Status: PLANNED until L02 lands it in the Makefile.
+  Verified: exit 2 and the stderr line on a run where one UEFI case timed out.
 - The precise codes (1 fail, 2 timeout, 3 harness error) come from running `tests/boot/axv-test`
   directly. Through `make test`, all failures look like 2; read the stderr line for N.
 - The Makefile does not parse serial output itself.
-- It builds the ISO first (`make iso`) and passes case files to axv-test (see CLI above).
+- It builds a separate boot-test ISO in `$BUILD/test` (`-DAX_BOOT_TEST=1`, `BOOT_TIMEOUT=0`), needs
+  `make defconfig` done first, and runs axv-test over `tests/boot/cases`. If axv-test is missing it
+  falls back to smoke.sh (banner check only), per `make help`; I did not run that fallback.
 - Artifacts live under the run directory; the Makefile does not delete them.

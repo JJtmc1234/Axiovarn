@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # tests/boot/run.sh - build and exec the QEMU command line for the Axiovarn boot tests.
 # Owner: L08-W01. See agents/L08/T004-PLAN.md.
 #
@@ -6,9 +7,11 @@
 # usage: run.sh (--iso FILE | --kernel FILE) [options] [-- extra qemu args]
 #   --iso FILE        boot FILE as a read-only cdrom (UEFI via OVMF)
 #   --kernel FILE     pass FILE to qemu -kernel (read-only by nature)
-#   --disk FILE       raw disk/boot-sector image, read-only (floppy under bios, ide-hd under uefi)
+#   --disk FILE       BIOS boot-sector image as read-only floppy (needs --firmware bios)
 #   --firmware F      uefi (default, OVMF pflash) | bios (SeaBIOS, no pflash)
 #   --accel A         kvm | tcg | auto (default auto: kvm if /dev/kvm is usable)
+#   --irqchip M       kvm only: split (default, workaround, see AXV_IRQCHIP below) | on | off | default
+#   --cpu MODEL       qemu -cpu value (env AXV_CPU); default host under kvm, max under tcg
 #   --memory M        guest RAM, default 512M
 #   --smp N           default 1
 #   --debug-exit      add isa-debug-exit at port 0xf4 (guest exit code = (v<<1)|1)
@@ -17,8 +20,14 @@
 # env (all optional if flags given; flags override env):
 #   AXV_IMAGE         image path; *.iso cdrom, *.img --disk, otherwise -kernel
 #   AXV_FIRMWARE      uefi|bios
+#   AXV_IRQCHIP       kvm only (ignored under tcg). Default: split. `default` = QEMU's own default.
+#                     WORKAROUND, NOT A FIX: with QEMU's in-kernel irqchip, UEFI boots of the test ISO
+#                     sometimes hang with the Limine menu on screen and the firmware idle in HLT (about
+#                     13% of runs, W05/L02/L08-W01 evidence). Hypothesis (unproven): a lost timer tick
+#                     stops the menu countdown. kernel_irqchip=split removed it: 0/90 hangs vs 4/30 in an
+#                     interleaved A/B. Revisit when the real cause is known or the ISO has `timeout: 0`.
 #   AXV_ACCEL AXV_MEMORY AXV_SMP AXV_DEBUG_EXIT(0|1)   defaults for the flags above
-#   AXV_RUN_DIR       per-run directory (default: fresh mktemp dir). VARS copy lives here.
+#   AXV_RUN_DIR       per-run directory (default: fresh dir under ${XDG_CACHE_HOME:-~/.cache}/axiovarn/runs, never /tmp). VARS copy lives here.
 #   AXV_SERIAL_LOG    serial output file (default $AXV_RUN_DIR/serial.log)
 #   AXV_OVMF_CODE / AXV_OVMF_VARS   override firmware discovery (both, see firmware.sh)
 #   AXV_QEMU          qemu binary (default qemu-system-x86_64)
@@ -27,7 +36,7 @@ set -euo pipefail
 
 die() { echo "run.sh: $*" >&2; exit 125; }
 
-iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} dry=0
+iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} cpu=${AXV_CPU:-} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} irqchip=${AXV_IRQCHIP:-split} dry=0
 # AXV_IMAGE (env-only mode, used by axv-test): *.iso -> cdrom, anything else -> -kernel
 if [ -n "${AXV_IMAGE:-}" ]; then
   case $AXV_IMAGE in *.iso) iso=$AXV_IMAGE ;; *.img) disk=$AXV_IMAGE ;; *) kernel=$AXV_IMAGE ;; esac
@@ -39,12 +48,14 @@ while [ $# -gt 0 ]; do
     --disk) disk=${2:?}; iso=''; kernel=''; shift 2 ;;
     --firmware) fwtype=${2:?}; shift 2 ;;
     --accel) accel=${2:?}; shift 2 ;;
+    --cpu) cpu=${2:?}; shift 2 ;;
+    --irqchip) irqchip=${2:?}; shift 2 ;;
     --memory) mem=${2:?}; shift 2 ;;
     --smp) smp=${2:?}; shift 2 ;;
     --debug-exit) dbgexit=1; shift ;;
     --dry-run) dry=1; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,37p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -53,6 +64,7 @@ extra=("$@")
 [ -n "$iso$kernel$disk" ] || die "need --iso, --kernel or --disk (or AXV_IMAGE)"
 img=${iso:-${kernel:-$disk}}
 case $fwtype in uefi|bios) ;; *) die "bad --firmware: $fwtype (uefi|bios)" ;; esac
+[ -n "$disk" ] && [ "$fwtype" = uefi ] && die "BIOS boot sector images need --firmware bios (OVMF/UEFI cannot boot raw $disk); for UEFI boot an ISO with --iso"
 if [ -n "$kernel" ] && [ "$fwtype" = uefi ] && [ "$(head -c4 -- "$kernel" | od -An -c | tr -d ' ')" = '177ELF' ]; then
   die "--kernel $kernel is an ELF (multiboot) image: -kernel loads it only through SeaBIOS, OVMF/UEFI cannot boot it. Use --firmware bios, or boot an ISO with --iso under UEFI."
 fi
@@ -68,7 +80,10 @@ esac
 [ "$accel" = kvm ] && { [ -w /dev/kvm ] || die "kvm requested but /dev/kvm is not usable"; }
 
 if [ -z "${AXV_RUN_DIR:-}" ]; then
-  AXV_RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/axv-run.XXXXXX")
+  # /tmp is RAM-backed on Mother: default run dirs go under the user cache, never /tmp
+  runs=${XDG_CACHE_HOME:-$HOME/.cache}/axiovarn/runs
+  mkdir -p -- "$runs"
+  AXV_RUN_DIR=$(mktemp -d "$runs/run.XXXXXX")
 fi
 mkdir -p -- "$AXV_RUN_DIR"
 AXV_SERIAL_LOG=${AXV_SERIAL_LOG:-$AXV_RUN_DIR/serial.log}
@@ -94,8 +109,14 @@ chmod 700 "$qmpdir"
 
 # --- assemble
 qemu=${AXV_QEMU:-qemu-system-x86_64}
-cmd=("$qemu" -machine "q35,accel=$accel" -m "$mem" -smp "$smp")
-[ "$accel" = kvm ] && cmd+=(-cpu host) || cmd+=(-cpu max)
+machine=q35,accel=$accel
+if [ "$accel" = kvm ] && [ "$irqchip" != default ]; then
+  case $irqchip in on|off|split) ;; *) die "bad --irqchip: $irqchip (on|off|split|default)" ;; esac
+  machine=$machine,kernel_irqchip=$irqchip
+  echo "run.sh: WORKAROUND kernel_irqchip=$irqchip (UEFI menu-hang, cause unproven; see header; AXV_IRQCHIP=default disables)" >&2
+fi
+cmd=("$qemu" -machine "$machine" -m "$mem" -smp "$smp")
+if [ -n "$cpu" ]; then cmd+=(-cpu "$cpu"); elif [ "$accel" = kvm ]; then cmd+=(-cpu host); else cmd+=(-cpu max); fi
 if [ "$fwtype" = uefi ]; then
   cmd+=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$code"
         -drive "if=pflash,format=raw,unit=1,file=$vars")
@@ -110,11 +131,8 @@ cmd+=(
 if [ -n "$iso" ]; then
   cmd+=(-drive "if=none,id=boot,media=cdrom,format=raw,readonly=on,file=$img" -device "ide-cd,drive=boot,bootindex=0")
 elif [ -n "$disk" ]; then
-  if [ "$fwtype" = bios ]; then  # 512-byte boot sector fixtures: SeaBIOS, floppy
-    cmd+=(-drive "format=raw,file=$img,readonly=on,if=floppy")
-  else
-    cmd+=(-drive "if=none,id=boot,format=raw,readonly=on,file=$img" -device "ide-hd,drive=boot,bootindex=0")
-  fi
+  # 512-byte BIOS boot-sector fixtures: SeaBIOS, floppy
+  cmd+=(-drive "format=raw,file=$img,readonly=on,if=floppy")
 else
   cmd+=(-kernel "$img")
 fi

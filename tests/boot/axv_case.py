@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Axiovarn boot test case loader (T004, owner L08-W04).
 
 A case file (tests/boot/cases/*.case) is plain text, one `key=value` per line.

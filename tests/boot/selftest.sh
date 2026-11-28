@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # tests/boot/selftest.sh - owned by L08-W07.
 # Runs tests/boot/axv-test on every W06 fixture and checks that each one is
 # classified as expected (JSON outcome AND process exit code). The fixtures

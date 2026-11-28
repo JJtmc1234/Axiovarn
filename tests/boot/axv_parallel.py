@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Parallel job runner for the Axiovarn boot test harness (T004, owner L08-W09).
 
 Library:

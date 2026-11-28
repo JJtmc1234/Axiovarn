@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # tests/boot/matrix.sh: BIOS vs UEFI x KVM vs TCG boot matrix for one ISO. Owner: L06-W14.
 # Boots the same read-only ISO on each path headless, captures real serial output,
 # strips terminal escape codes, and checks:
