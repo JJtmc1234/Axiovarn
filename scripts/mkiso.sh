@@ -45,6 +45,14 @@ for f in limine-bios-cd.bin limine-uefi-cd.bin limine-bios.sys BOOTX64.EFI; do
     [ -f "$LIMINE_DIR/$f" ] || die "missing $LIMINE_DIR/$f"
 done
 
+# Validate options before anything is created or deleted.
+if [ -n "${BOOT_TIMEOUT:-}" ]; then
+    case "$BOOT_TIMEOUT" in
+        ''|*[!0-9]*) die "BOOT_TIMEOUT must be a non-negative integer, got '$BOOT_TIMEOUT'" ;;
+    esac
+    grep -q '^timeout:' "$LIMINE_CONF" || die "no 'timeout:' line in $LIMINE_CONF to rewrite"
+fi
+
 # Safety. Everything this script writes or deletes must be inside the build
 # directory. Paths are resolved with realpath -m first, so symlinks, "..", "."
 # and relative spellings cannot sneak out. ISO_ROOT is only ever deleted when
@@ -87,11 +95,15 @@ mkdir -p "$BUILD_REAL"
 if [ -e "$ISO_ROOT_REAL" ] || [ -L "$ISO_ROOT_REAL" ]; then
     [ -d "$ISO_ROOT_REAL" ] || die "ISO_ROOT exists and is not a directory: $ISO_ROOT_REAL"
     # Staging dirs left by older versions of this script have no marker. Accept
-    # them only if every top-level entry is one this script creates (boot, EFI).
+    # them only if every top-level entry is exactly "boot" or "EFI" and the files
+    # this script always stages are present.
     legacy=1
-    for e in $(ls -A -- "$ISO_ROOT_REAL"); do
-        case "$e" in boot|EFI) ;; *) legacy=0 ;; esac
+    shopt -s nullglob dotglob
+    for e in "$ISO_ROOT_REAL"/*; do
+        case "${e##*/}" in boot|EFI) ;; *) legacy=0 ;; esac
     done
+    shopt -u nullglob dotglob
+    [ -f "$ISO_ROOT_REAL/boot/limine/limine.conf" ] && [ -f "$ISO_ROOT_REAL/EFI/BOOT/BOOTX64.EFI" ] || legacy=0
     [ -f "$ISO_ROOT_REAL/$MARKER" ] || [ "$legacy" = 1 ] || die "ISO_ROOT exists but was not created by mkiso.sh (no $MARKER): $ISO_ROOT_REAL. Not deleting it; remove it yourself or choose another path."
     rm -rf -- "$ISO_ROOT_REAL"
 fi
@@ -103,11 +115,7 @@ mkdir -p "$ISO_ROOT/boot/limine" "$ISO_ROOT/EFI/BOOT"
 cp "$KERNEL" "$ISO_ROOT/boot/kernel.elf"
 cp "$LIMINE_CONF" "$ISO_ROOT/boot/limine/limine.conf"
 if [ -n "${BOOT_TIMEOUT:-}" ]; then
-    case "$BOOT_TIMEOUT" in
-        ''|*[!0-9]*) die "BOOT_TIMEOUT must be a non-negative integer, got '$BOOT_TIMEOUT'" ;;
-    esac
     conf="$ISO_ROOT/boot/limine/limine.conf"
-    grep -q '^timeout:' "$conf" || die "no 'timeout:' line in $LIMINE_CONF to rewrite"
     sed -i "s/^timeout:.*/timeout: $BOOT_TIMEOUT/" "$conf"
 fi
 cp "$LIMINE_DIR/limine-bios.sys" "$LIMINE_DIR/limine-bios-cd.bin" \
@@ -121,6 +129,7 @@ rm -f -- "$OUT"
     -hfsplus -apm-block-size 2048 \
     --efi-boot boot/limine/limine-uefi-cd.bin \
     -efi-boot-part --efi-boot-image --protective-msdos-label \
+    -m "$MARKER" \
     "$ISO_ROOT" -o "$OUT" 2>&1 | sed 's/^/xorriso: /' >&2
 
 # Make the ISO bootable on legacy BIOS too.
