@@ -36,7 +36,7 @@ cleanup() { [ "${KEEP:-0}" = 1 ] || rm -rf "${OUT:?}"; }
 trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 cd "$HERE"
 for r in ${W12_REF:-} ${L04_REF:-}; do git rev-parse --verify --quiet "$r^{commit}" >/dev/null || { echo "ERROR: ref '$r' is not reachable in $HERE" >&2; exit 2; }; done
-git archive HEAD kernel boot scripts | tar -x -C "$OUT"
+git archive HEAD kernel boot scripts tests/boot/include | tar -x -C "$OUT"
 [ -z "${W12_REF:-}" ] || git archive "$W12_REF" kernel boot scripts | tar -x -C "$OUT"
 [ -z "${L04_REF:-}" ] || git archive "$L04_REF" kernel/arch/x86_64/gdt.c kernel/arch/x86_64/gdt_encode.c kernel/include/ax/gdt.h | tar -x -C "$OUT"
 cp "$HERE/tests/qemu/syscall-ring3/main.c" "$OUT/kernel/core/main.c"
