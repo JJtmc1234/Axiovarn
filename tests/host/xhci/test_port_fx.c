@@ -369,6 +369,7 @@ static void t_wedged(void)
 		CHECK(fx_now_us(FX_CUR) - t0 < 3u * 1000u * 1000u);                 /* one timeout, not one per attached port */
 	}
 	CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, 1);                          /* only the Enable Slot that lost its event */
+	CHECK(!(fx_peek_portsc(FX_CUR, 2) & FX_PORTSC_PED)); CHECK(!(fx_peek_portsc(FX_CUR, 3) & FX_PORTSC_PED));   /* later ports left alone */
 	clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
 }
 
