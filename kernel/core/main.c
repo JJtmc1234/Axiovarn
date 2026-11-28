@@ -18,6 +18,11 @@
 #include <ax/console.h>
 #include <ax/console_boot.h>
 #include <ax/console_start.h>
+#ifdef AX_USERSPACE_BOOT
+#include <ax/log.h>
+#include <ax/mini_cpio.h>
+#include <ax/first_user.h>   /* needs -DAX_FIRST_USER_BOOT -DAX_SCHED_BOOT -DAX_EXEC_ENABLE (T043) */
+#endif
 
 /* Console bring-up (T007, L03): sinks for serial and the boot framebuffer, then the log tee.
  * Runs after arch_init (mm up) so the framebuffer is mapped. ax_log_get_sink is a weak
@@ -44,6 +49,33 @@ static void console_bringup(void)
 	printk("console: attached (fb=%s)\n", fb ? "yes" : "none");
 }
 
+#ifdef AX_USERSPACE_BOOT
+#ifndef AX_FIRST_USER_BOOT
+#error "AX_USERSPACE_BOOT needs AX_FIRST_USER_BOOT (L05's ax_first_user_boot)"
+#endif
+/* T043: the Limine initramfs module -> /init -> ring 3. Never returns: success runs init (it ends the VM through the boot
+ * ops exit), every failure is a panic with a fixed line (test builds exit 35, so a missing /init cannot look like a pass).
+ * Interim lookup is the minimal cpio reader; L07's real rootfs replaces it behind the same (ptr,len) of one ELF. */
+static void userspace_boot(void)
+{
+	size_t mlen = 0, elen = 0;
+	const void *mod = ax_boot_module("/boot/initramfs.cpio.gz", &mlen);
+	const void *elf = 0;
+	int r;
+
+	if (!mod)
+		ax_panic("userspace: no initramfs module");
+	r = ax_mini_cpio_find(mod, mlen, "init", &elf, &elen);
+	if (r == AX_MINI_CPIO_ENOENT)
+		ax_panic("userspace: /init not found in initramfs");
+	if (r)
+		ax_panic("userspace: initramfs unreadable (%d)", r);
+	printk("userspace: starting /init (%u bytes)\n", (unsigned)elen);
+	r = ax_first_user_boot(elf, elen);
+	ax_panic("userspace: /init failed to start (%d)", r);
+}
+#endif
+
 void kmain(void)
 {
 	serial_init();
@@ -62,6 +94,9 @@ void kmain(void)
 #endif
 	console_bringup();
 	ax_pci_init();                  /* T022 (L01): after mm bring-up (ECAM needs mapping, else legacy 0xCF8); never fatal */
+#ifdef AX_USERSPACE_BOOT  /* default OFF: runs /init from the initramfs and never returns */
+	userspace_boot();
+#endif
 	bootcheck_run();
 #ifdef AX_BOOT_TEST
 	(void)ax_pci_selftest();        /* prints AXV-TEST pci suite; failures show in its END line */
