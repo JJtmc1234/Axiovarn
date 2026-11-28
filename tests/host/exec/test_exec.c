@@ -344,6 +344,12 @@ static void test_glue(const char *path)
         int r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
         CHECK("exec.rng", "seeded_one_call_flags_0_no_warning", r == 0 && rng_ncalls == 1 && rng_flags[0] == 0 && log_warns == 0);
         f_free(&f);
+#ifndef AX_TEST_EXPECT_INSECURE   /* DEFAULT policy (no AX_EXEC_INSECURE_AT_RANDOM): unseeded pool refuses the exec */
+        rng_mode = 1; rng_ncalls = 0; f = (struct fas){ .n = 0, .fail_map_at = -1 };
+        r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
+        CHECK("exec.rng", "default_unseeded_refuses_eagain_no_insecure_call", r == -AX_EAGAIN && rng_ncalls == 1 && rng_flags[0] == 0 && f.n == 0 && log_warns == 0);
+        f_free(&f);
+#else
         rng_mode = 1; rng_ncalls = 0; f = (struct fas){ .n = 0, .fail_map_at = -1 };
         r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
         CHECK("exec.rng", "unseeded_retries_with_insecure", r == 0 && rng_ncalls == 2 && rng_flags[0] == 0 && rng_flags[1] == AX_RNG_INSECURE);
@@ -358,6 +364,7 @@ static void test_glue(const char *path)
         r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
         CHECK("exec.rng", "negative_control_unseeded_even_insecure_fails_eagain", r == -AX_EAGAIN && rng_ncalls == 2 && f.n == 0 && log_warns == 1);
         f_free(&f);
+#endif
         rng_mode = 2; rng_err = -AX_EINVAL; rng_ncalls = 0; f = (struct fas){ .n = 0, .fail_map_at = -1 };
         r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
         CHECK("exec.rng", "hard_error_passed_through_nothing_mapped", r == -AX_EINVAL && rng_ncalls == 1 && f.n == 0);

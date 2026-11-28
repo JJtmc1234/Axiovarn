@@ -21,6 +21,7 @@
 #      AX_QEMU_BASE_CFLAGS=...   replace the default "-DAX_ARCH_MM_SELFTEST=1" (runs the mm_nx suite first). Do NOT add
 #                                -DAX_ARCH_ENABLE_INTERRUPTS=1 yet: with it, 2 of 11 runs on main took a kernel #GP at the
 #                                iretq of isr_common (RIP in isr.S) after hello.write_count (interrupt returning to ring 3)
+#      AX_QEMU_DEFAULT_POLICY=1  build WITHOUT -DAX_EXEC_INSECURE_AT_RANDOM (default policy: an unseeded boot must fail the exec)
 #      AX_QEMU_EXTRA_CFLAGS=...  appended (e.g. -DAX_BOOT_TEST=1 -DAX_FPU_SELFTEST=1)
 #      AX_QEMU_WORK=<dir>        work dir, PARENT dir for the private per-run dir (default ~/.cache/axiovarn/exec-qemu; never /tmp, never deleted); AX_QEMU_KEEP=1 keeps the run dir
 # QEMU only, no disks, 60 s timeout.
@@ -63,7 +64,8 @@ if [ -n "${AX_QEMU_PANIC_REF:-}" ]; then
   fi
   echo "overlay: kernel/core/panic.c from $AX_QEMU_PANIC_REF ($(git -C "$root" rev-parse "$AX_QEMU_PANIC_REF^{commit}"))"
 fi
-cflags="-DAX_SELFTEST_EXEC -DAX_EXEC_ENABLE ${AX_QEMU_BASE_CFLAGS--DAX_ARCH_MM_SELFTEST=1} ${AX_QEMU_EXTRA_CFLAGS:-}"
+pol="-DAX_EXEC_INSECURE_AT_RANDOM"; [ "${AX_QEMU_DEFAULT_POLICY:-0}" = 1 ] && pol=""   # test builds allow INSECURE AT_RANDOM; =1 tests the DEFAULT (refuse)
+cflags="-DAX_SELFTEST_EXEC -DAX_EXEC_ENABLE $pol ${AX_QEMU_BASE_CFLAGS--DAX_ARCH_MM_SELFTEST=1} ${AX_QEMU_EXTRA_CFLAGS:-}"
 ldflags=""
 if [ "${AX_QEMU_FPU_OFF:-0}" = 1 ]; then
   printf '#include <ax/printk.h>\nint __wrap_ax_cpu_fpu_init(void) { printk("# OVERLAY: ax_cpu_fpu_init DISABLED (negative control)\\n"); return 0; }\n' > "$work/kernel/exec/fpu_off_overlay.c"
