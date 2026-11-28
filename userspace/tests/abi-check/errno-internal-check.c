@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Kernel-internal restart codes: compile check, freestanding. */
 #include <ax/syscall.h>
 #include <ax/errno_internal.h>

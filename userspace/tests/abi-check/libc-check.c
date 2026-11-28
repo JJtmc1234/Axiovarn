@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Checks against glibc headers (separate TU: libc and kernel uapi headers clash). Run as a program:
  * dev_t macros vs <sys/sysmacros.h> over a table; ENOTSUP alias vs <errno.h>. Output AXV-TEST. */
 #define _GNU_SOURCE

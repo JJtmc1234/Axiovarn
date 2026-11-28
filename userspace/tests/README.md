@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # userspace/tests
 
 AXV-TEST programs for Axiovarn userspace (marker format: docs/DECISIONS.md).

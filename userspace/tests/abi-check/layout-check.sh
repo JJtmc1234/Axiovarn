@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Layout check: ax/abi_types.h vs host Linux uapi headers. AXV-TEST output. Run from anywhere.
 # Negative mode: layout-check.sh --negative mutates a copy of the header and expects failure.
 cd "$(dirname "$0")/../../.." || exit 2

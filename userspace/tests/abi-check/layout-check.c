@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Compares ax/abi_types.h to the host's Linux uapi headers. Compile failure = mismatch.
  * Only kernel uapi headers are included (not libc <signal.h>/<sys/stat.h>) to avoid clashes. */
 #include <stddef.h>

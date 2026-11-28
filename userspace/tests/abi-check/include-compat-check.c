@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Other headers (e.g. axfs/vfs.h) repeat AX_E*, AX_NAME_MAX and AX_PATH_MAX as plain #defines with
  * identical values. That must compile in either include order. This SIMULATES that with copies of
  * the values; the real axfs/vfs.h lives on another branch (see docs/SYSCALL-ABI.md). */

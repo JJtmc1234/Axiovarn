@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* getdents64 record: no kernel uapi header exists, so compare with glibc's struct dirent64,
  * which is documented to match the kernel's linux_dirent64 record layout. Separate TU: libc headers. */
 #define _GNU_SOURCE
