@@ -1496,3 +1496,65 @@ AXT_TEST(rcvtimeo_blocking_recv_empty_and_after_peer_close) {
     AXT_EXPECT_EQ(axt_syscall6(AXS_NR_recvfrom, s[0], (long)b, 4, 0, 0, 0), 0);               /* stream, peer closed: wakes with EOF at once */
     sys_close(s[0]);
 }
+
+/* ================= sendto with a destination address on a CONNECTED socketpair (asked by W01, rev 2) ================= */
+struct axs_sockaddr_un { unsigned short sun_family; char sun_path[108]; };
+static long sendto_a(int fd, const void *addr, long alen) {
+    return axt_syscall6(AXS_NR_sendto, fd, (long)"a", 1, AXS_MSG_NOSIGNAL, (long)addr, alen);
+}
+// AXT-TEST: sendto_addr_on_connected_stream
+// AXT-COVERS: recvfrom,sendto
+// AXT-ERRNO: recvfrom=EAGAIN; sendto=EFAULT,EINVAL,EISCONN
+// AXT-EVIDENCE: HOST-ORACLE
+AXT_TEST(sendto_addr_on_connected_stream) {
+    int s[2]; char b[4];
+    struct axs_sockaddr_un un, inet;
+    memset(&un, 0, sizeof un); un.sun_family = AXS_AF_UNIX; un.sun_path[0] = '/'; un.sun_path[1] = 'n';
+    memset(&inet, 0, sizeof inet); inet.sun_family = AXS_AF_INET;
+    AXT_ASSERT_EQ(sp(AXS_SOCK_STREAM, 0, s), 0);
+    /* any non-empty destination on a connected stream socket: EISCONN, nothing queued, whatever the address is */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, sizeof un), -AXS_EISCONN);
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, 2), -AXS_EISCONN);       /* AF_UNIX, unnamed length */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &inet, sizeof inet), -AXS_EISCONN);   /* even a wrong family */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, 1), -AXS_EISCONN);       /* even a too-short length */
+    AXT_EXPECT_ERRNO(rcv(s[1], b, 4, 0), -AX_EAGAIN);             /* none of them queued a byte */
+    /* length checks come first / pointer is read: */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], (void *)1, sizeof un), -AX_EFAULT);   /* bad address pointer (passed only to the syscall) */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, -1), -AX_EINVAL);        /* negative length */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, 4096), -AX_EINVAL);      /* longer than sockaddr_storage (128) */
+    /* NULL address, or address with length 0: the address is ignored and the send succeeds */
+    AXT_EXPECT_EQ(sendto_a(s[0], 0, 0), 1);
+    AXT_EXPECT_EQ(sendto_a(s[0], &un, 0), 1);
+    AXT_EXPECT_EQ(sendto_a(s[0], 0, 16), 1);                      /* NULL address with a nonzero length: also ignored */
+    AXT_EXPECT_EQ(rcv(s[1], b, 4, 0), 3);
+    close2(s);
+}
+// AXT-TEST: sendto_addr_on_connected_dgram
+// AXT-COVERS: recvfrom,sendto
+// AXT-ERRNO: recvfrom=EAGAIN; sendto=EFAULT,EINVAL,ENOENT
+// AXT-EVIDENCE: HOST-ORACLE
+AXT_TEST(sendto_addr_on_connected_dgram) {
+    int s[2]; char b[4];
+    struct axs_sockaddr_un un, inet;
+    memset(&un, 0, sizeof un); un.sun_family = AXS_AF_UNIX; un.sun_path[0] = '/'; un.sun_path[1] = 'n';
+    memset(&inet, 0, sizeof inet); inet.sun_family = AXS_AF_INET;
+    AXT_ASSERT_EQ(sp(AXS_SOCK_DGRAM, 0, s), 0);
+    /* NOT EISCONN: on a datagram socket the address overrides the peer, so it is parsed and looked up */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, sizeof un), -AX_ENOENT);       /* a path that does not exist */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, 2), -AX_EINVAL);               /* AF_UNIX but no path (unnamed) */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &inet, sizeof inet), -AX_EINVAL);   /* wrong family */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, 1), -AX_EINVAL);               /* too short to hold a family */
+    AXT_EXPECT_ERRNO(sendto_a(s[0], (void *)1, sizeof un), -AX_EFAULT);
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, -1), -AX_EINVAL);
+    AXT_EXPECT_ERRNO(sendto_a(s[0], &un, 4096), -AX_EINVAL);
+    AXT_EXPECT_ERRNO(rcv(s[1], b, 4, 0), -AX_EAGAIN);                   /* nothing queued by the failures */
+    /* NULL address or length 0: ignored, goes to the connected peer */
+    AXT_EXPECT_EQ(sendto_a(s[0], 0, 0), 1);
+    AXT_EXPECT_EQ(sendto_a(s[0], &un, 0), 1);
+    AXT_EXPECT_EQ(sendto_a(s[0], 0, 16), 1);
+    AXT_EXPECT_EQ(rcv(s[1], b, 4, 0), 1);
+    AXT_EXPECT_EQ(rcv(s[1], b, 4, 0), 1);
+    AXT_EXPECT_EQ(rcv(s[1], b, 4, 0), 1);
+    AXT_EXPECT_ERRNO(rcv(s[1], b, 4, 0), -AX_EAGAIN);
+    close2(s);
+}

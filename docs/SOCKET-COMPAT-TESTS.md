@@ -7,7 +7,7 @@ Scope: `socketpair(AF_UNIX, ...)` stream and datagram, `SCM_RIGHTS`, `sendmsg`/`
 ## Evidence tags
 - **HOST-ORACLE**: a probe in `userspace/tests/syscall-compat/socket/socket.c` ran on host Linux 7.2.15 (x86-64, raw
   syscalls, no libc, `run-host.sh`) and the value in the "Linux result" column is what it returned. The probe is named
-  in the "Probe" column. 80 tests, 3 consecutive clean runs (pass=80 fail=0), no fault, no new coredump entry from them.
+  in the "Probe" column. 82 tests, 3 consecutive clean runs (pass=82 fail=0), no fault, no new coredump entry from them.
 - **SPEC-ONLY**: from man pages (socketpair(2), unix(7), cmsg(3), recvmsg(2)) and not run. Marked per row.
 - Host Linux is the oracle, not a standard. Where Linux has a quirk, "Axiovarn stage 1" proposes keep (EXACT) or
   deviate (DEV). Proposals are for L10/W01 to accept or reject.
@@ -57,6 +57,7 @@ return EFAULT, never dereferenced. SIGPIPE is ignored and every send uses MSG_NO
 | shutdown(SHUT_WR) | peer reads queued data then 0; own send EPIPE; reverse direction open; repeat = 0 | HOST shutdown_wr_gives_peer_eof | EXACT |
 | shutdown(SHUT_RD) | own recv returns 0; PEER's send EPIPE; own send unaffected | HOST shutdown_rd_semantics | EXACT |
 | shutdown(SHUT_RDWR), how = 3 / -1 | 0 / EINVAL; after peer closed still 0 | HOST shutdown_rdwr_and_errors | EXACT |
+| **sendto WITH a destination address on a connected STREAM pair** | any non-empty address (existing path shape, AF_UNIX len 2, AF_INET, len 1): **EISCONN**, nothing queued. Bad address pointer EFAULT; addrlen -1 or 4096 (> 128) EINVAL. NULL address, or addrlen 0 (even with a non-NULL address), or NULL with addrlen 16: **ignored, send succeeds** | HOST sendto_addr_on_connected_stream | EXACT |
 | lseek | ESPIPE | HOST lseek_on_socket_espipe | EXACT |
 | unconnected `socket()` | send ENOTCONN, recv EINVAL, shutdown 0, getpeername ENOTCONN | HOST unconnected_socket_enotconn | only if stage 1 has socket(); ENOTCONN is NOT reachable through socketpair |
 | bind/listen/accept/connect on a pair | listen EINVAL, accept EINVAL, connect EINVAL; **bind with a family-only address succeeds (autobind)** | HOST ops_on_pair_rejected | stage 1 has none of them: ENOSYS. DEV from Linux, documented |
@@ -72,6 +73,7 @@ return EFAULT, never dereferenced. SIGPIPE is ignored and every send uses MSG_NO
 | EMSGSIZE | 4 MiB datagram: EMSGSIZE, nothing queued | HOST dgram_emsgsize | EXACT (limit is sndbuf-derived, 212992 on host; propose a fixed documented max) |
 | queue full | nonblocking 64-byte sends hit EAGAIN after a bounded count; FIFO, nothing lost; writable again after drain | HOST dgram_queue_full_eagain_order | EXACT. net.unix.max_dgram_qlen on this host = 512 (read from /proc/sys/net/unix/max_dgram_qlen); stage 1 picks its own and documents it |
 | **peer closed** | queued datagrams still delivered; then **EAGAIN, NOT 0/EOF**; poll shows nothing (no POLLHUP/POLLIN); **send = ECONNREFUSED** (not EPIPE). With SO_RCVTIMEO 50 ms a BLOCKING recv times out with EAGAIN (a closed dgram peer never wakes the reader) | HOST dgram_peer_close, rcvtimeo_blocking_recv_empty_and_after_peer_close | DEV risk: a blocking reader on a dgram pair would hang forever after peer close. Stage 1 may keep Linux (EXACT) but must document it. Stream pairs DO wake with EOF |
+| **sendto WITH a destination address on a connected DGRAM pair** | **not EISCONN**: the address overrides the peer and is parsed and looked up. Nonexistent path: **ENOENT**; AF_UNIX len 2 (no path), AF_INET, len 1: **EINVAL**; bad pointer EFAULT; addrlen -1 / 4096 EINVAL; nothing queued by any failure. NULL address or addrlen 0 or NULL with len 16: ignored, goes to the connected peer. A SUCCESSFUL override needs a bound destination (bind/connect by name), not probed | HOST sendto_addr_on_connected_dgram | stage 1 has no names: propose EISCONN for ANY non-empty address on both types (DEV from Linux for dgram, simpler, documented); keep the NULL/len 0 = ignore rule EXACT |
 | shutdown on dgram | SHUT_WR: own send EPIPE, other direction works. Peer shutdown(RDWR): still no POLLHUP | HOST shutdown_dgram, poll_dgram_pair | EXACT |
 | poll | empty POLLOUT; with datagram POLLIN|POLLOUT | HOST poll_dgram_pair | SPEC |
 
@@ -121,12 +123,12 @@ return EFAULT, never dereferenced. SIGPIPE is ignored and every send uses MSG_NO
 | msg_flags / msg_controllen outputs | msg_flags overwritten (0 normally), controllen 0 when no control received | HOST msg_flags_output_cleared |
 | MSG_OOB on AF_UNIX stream | accepted by host 7.2 (since 5.15); older kernels EOPNOTSUPP | HOST msg_oob_on_unix_stream_probe | **propose CUT: EOPNOTSUPP** |
 
-## 8. NOT COVERED (read this before treating the 80 tests as complete)
+## 8. NOT COVERED (read this before treating the 82 tests as complete)
 - Blocking `recv`/`send` with NO timeout (would hang the test); only SO_RCVTIMEO and poll/DONTWAIT forms are probed.
 - The default SIGPIPE action (process termination); only EPIPE with the signal ignored or MSG_NOSIGNAL.
 - `socketpair` EMFILE/ENFILE: SPEC-ONLY, never run.
 - Everything in the list below, and anything that needs fork + exec of descriptors (close-on-exec actually closing).
-- No test has run on Axiovarn; all 80 are HOST-ORACLE only.
+- No test has run on Axiovarn; all 82 are HOST-ORACLE only.
 
 ## 8b. Not probed, and why
 - Blocking recv/send with no timeout: would hang the test. Covered by SO_RCVTIMEO and poll where meaningful.
