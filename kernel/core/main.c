@@ -1,4 +1,4 @@
-#include <ax/log.h>
+#include <ax/printk.h>
 #include <ax/serial.h>
 
 void kmain(void)

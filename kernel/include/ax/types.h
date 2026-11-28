@@ -14,11 +14,8 @@ typedef u64 usize;
 typedef s64 ssize;
 typedef u64 uintptr;
 
-#define NULL ((void *)0)
-
-typedef _Bool bool;
-#define true  1
-#define false 0
+#include <stddef.h>
+#include <stdbool.h>
 
 #define AX_NORETURN __attribute__((noreturn))
 #define AX_PRINTF(f, a) __attribute__((format(printf, f, a)))

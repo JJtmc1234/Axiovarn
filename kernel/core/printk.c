@@ -1,5 +1,5 @@
 #include <stdarg.h>
-#include <ax/log.h>
+#include <ax/printk.h>
 #include <ax/serial.h>
 
 static void default_sink(char c)
@@ -39,26 +39,44 @@ static void put_u(u64 v, unsigned base, int min_digits)
 		sink(buf[--n]);
 }
 
-static void vprintk(const char *fmt, va_list ap)
+void ax_vprintk(const char *fmt, va_list ap)
 {
 	for (; *fmt; fmt++) {
 		if (*fmt != '%') {
 			sink(*fmt);
 			continue;
 		}
-		switch (*++fmt) {
+		int lng = 0;
+
+		fmt++;
+		while (*fmt == 'l' && lng < 2) {
+			lng++;
+			fmt++;
+		}
+		switch (*fmt) {
 		case 's': puts_s(va_arg(ap, const char *)); break;
 		case 'c': sink((char)va_arg(ap, int)); break;
-		case 'd': {
-			s32 v = va_arg(ap, s32);
-			u64 u = (u64)(v < 0 ? -(s64)v : v);
-			if (v < 0)
+		case 'd': case 'u': case 'x': {
+			int d = *fmt == 'd';
+			unsigned base = *fmt == 'x' ? 16 : 10;
+			u64 v;
+			int neg = 0;
+
+			if (lng == 2)
+				v = d ? (u64)va_arg(ap, s64) : va_arg(ap, u64);
+			else if (lng == 1)
+				v = d ? (u64)(s64)va_arg(ap, long) : (u64)va_arg(ap, unsigned long);
+			else
+				v = d ? (u64)(s64)va_arg(ap, s32) : (u64)va_arg(ap, u32);
+			if (d && (s64)v < 0) {
+				neg = 1;
+				v = -v;
+			}
+			if (neg)
 				sink('-');
-			put_u(u, 10, 1);
+			put_u(v, base, 1);
 			break;
 		}
-		case 'u': put_u(va_arg(ap, u32), 10, 1); break;
-		case 'x': put_u(va_arg(ap, u32), 16, 1); break;
 		case 'p':
 			puts_s("0x");
 			put_u((u64)(uintptr)va_arg(ap, void *), 16, 16);
@@ -78,12 +96,7 @@ void printk(const char *fmt, ...)
 	va_list ap;
 
 	va_start(ap, fmt);
-	vprintk(fmt, ap);
+	ax_vprintk(fmt, ap);
 	va_end(ap);
 }
 
-/* used by panic.c */
-void ax_vprintk(const char *fmt, va_list ap)
-{
-	vprintk(fmt, ap);
-}

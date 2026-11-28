@@ -1,9 +1,22 @@
-#include <stdarg.h>
 #include <ax/log.h>
+#include <ax/printk.h>
 
-void ax_vprintk(const char *fmt, va_list ap);
+static const char *const level_name[] = { "ERR", "WARN", "INFO", "DEBUG" };
 
-void panic(const char *fmt, ...)
+void ax_log(int level, const char *fmt, ...)
+{
+	va_list ap;
+
+	if (level < AX_LOG_ERR || level > AX_LOG_DEBUG)
+		level = AX_LOG_ERR;
+	printk("[%s] ", level_name[level]);
+	va_start(ap, fmt);
+	ax_vprintk(fmt, ap);
+	va_end(ap);
+	printk("\n");
+}
+
+void ax_panic(const char *fmt, ...)
 {
 	va_list ap;
 
