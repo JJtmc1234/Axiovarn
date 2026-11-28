@@ -51,6 +51,9 @@ void kmain(void)
 	printk("Axiovarn kernel booted\n");
 	arch_init();                    /* GDT/IDT, mm bring-up (AX_ARCH_ENABLE_MM) */
 	random_boot_init();             /* L16 T020: seed the RNG, before anything needs random bytes */
+#ifdef AX_KSTACK_RAND_PROBE   /* test builds only (tests/qemu/kstack-rand.sh): prints the first stack VA, so never in a normal build */
+	{ extern void ax_kstack_rand_probe(void); ax_kstack_rand_probe(); }
+#endif
 #ifdef AX_SYSCALL_BOOT   /* default OFF: boot log is byte-identical to a kernel without this block */
 	printk("syscall: boot ops installed, %u slots\n", ax_syscall_boot_init());
 #endif
