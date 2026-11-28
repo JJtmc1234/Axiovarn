@@ -1,0 +1,406 @@
+{
+ "$comment": "SPDX-License-Identifier: MIT. Shared vectors for the protected-serials list (INV-57), consumed by W05 (plan.py load_protected_file), W08 (wguard.c wg_load_protected_file) and W04. 'content' is the exact file text (JSON escapes), 'repeat' fields expand a character to a length so limits stay readable. accept=false means refuse (fail closed). 'set' is the parsed set of serials, order-insensitive, duplicates collapsed; an empty 'set' on an accepted file means the explicit none form (Python NO_PROTECTED, C explicit-none path), never a plain empty list. In match_vectors 'list' may be the string '!none' = NO_PROTECTED. Limits: line <= 254 bytes before newline; serial <= 95 bytes after trimming space/tab/CR; <= 64 entries. Evidence level: host-tested.",
+ "format": "axiovarn-protected-list-vectors/1",
+ "file_vectors": [
+  {
+   "name": "empty file",
+   "content": "",
+   "accept": false
+  },
+  {
+   "name": "only newlines",
+   "content": "\n\n\n",
+   "accept": false
+  },
+  {
+   "name": "blank with spaces and tabs",
+   "content": "  \t \n\t\n",
+   "accept": false
+  },
+  {
+   "name": "comment only",
+   "content": "# nothing protected\n",
+   "accept": false
+  },
+  {
+   "name": "comment and blank only",
+   "content": "# a\n\n  # b\n",
+   "accept": false
+  },
+  {
+   "name": "explicit none",
+   "content": "!none\n",
+   "accept": true,
+   "set": []
+  },
+  {
+   "name": "explicit none no newline",
+   "content": "!none",
+   "accept": true,
+   "set": []
+  },
+  {
+   "name": "explicit none with comment and CRLF",
+   "content": "# deliberate\r\n!none\r\n",
+   "accept": true,
+   "set": []
+  },
+  {
+   "name": "none with leading and trailing space",
+   "content": "  !none \t\n",
+   "accept": true,
+   "set": []
+  },
+  {
+   "name": "none mixed with serial",
+   "content": "!none\nS1\n",
+   "accept": false
+  },
+  {
+   "name": "serial mixed with none (reverse order)",
+   "content": "S1\n!none\n",
+   "accept": false
+  },
+  {
+   "name": "one serial",
+   "content": "FAKE-DISK-A-0001\n",
+   "accept": true,
+   "set": [
+    "FAKE-DISK-A-0001"
+   ]
+  },
+  {
+   "name": "serial without final newline",
+   "content": "S1",
+   "accept": true,
+   "set": [
+    "S1"
+   ]
+  },
+  {
+   "name": "two serials with comment and blank",
+   "content": "# other OS\nS1\n\nS2\n",
+   "accept": true,
+   "set": [
+    "S1",
+    "S2"
+   ]
+  },
+  {
+   "name": "whitespace around serials trimmed",
+   "content": "  S1 \t\n\tS2\r\n",
+   "accept": true,
+   "set": [
+    "S1",
+    "S2"
+   ]
+  },
+  {
+   "name": "inner space kept",
+   "content": "S 1\n",
+   "accept": true,
+   "set": [
+    "S 1"
+   ]
+  },
+  {
+   "name": "duplicates collapse",
+   "content": "S1\nS1\n S1 \n",
+   "accept": true,
+   "set": [
+    "S1"
+   ]
+  },
+  {
+   "name": "case is significant",
+   "content": "abc\nABC\n",
+   "accept": true,
+   "set": [
+    "abc",
+    "ABC"
+   ]
+  },
+  {
+   "name": "'!none2' is an unknown directive, refused (lines starting with '!' are reserved)",
+   "content": "!none2\n",
+   "accept": false
+  },
+  {
+   "name": "comment marker only at line start after trim",
+   "content": "S1 # trailing\n",
+   "accept": true,
+   "set": [
+    "S1 # trailing"
+   ]
+  },
+  {
+   "name": "line of exactly 254 bytes (comment) ok",
+   "content": {
+    "prefix": "#",
+    "repeat": "c",
+    "times": 253,
+    "suffix": "\n!none\n"
+   },
+   "accept": true,
+   "set": []
+  },
+  {
+   "name": "line of 255 bytes refused",
+   "content": {
+    "prefix": "#",
+    "repeat": "c",
+    "times": 254,
+    "suffix": "\n!none\n"
+   },
+   "accept": false
+  },
+  {
+   "name": "255 bytes without final newline refused",
+   "content": {
+    "prefix": "#",
+    "repeat": "c",
+    "times": 254,
+    "suffix": ""
+   },
+   "accept": false
+  },
+  {
+   "name": "254 bytes without final newline then serial",
+   "content": {
+    "prefix": "#",
+    "repeat": "c",
+    "times": 253,
+    "suffix": "\nS1"
+   },
+   "accept": true,
+   "set": [
+    "S1"
+   ]
+  },
+  {
+   "name": "serial of 95 bytes ok",
+   "content": {
+    "prefix": "",
+    "repeat": "S",
+    "times": 95,
+    "suffix": "\n"
+   },
+   "accept": true,
+   "set_repeat": {
+    "repeat": "S",
+    "times": 95
+   }
+  },
+  {
+   "name": "serial of 96 bytes refused",
+   "content": {
+    "prefix": "",
+    "repeat": "S",
+    "times": 96,
+    "suffix": "\n"
+   },
+   "accept": false
+  },
+  {
+   "name": "serial of 95 bytes padded with spaces ok (trim before check)",
+   "content": {
+    "prefix": "  ",
+    "repeat": "S",
+    "times": 95,
+    "suffix": " \t\r\n"
+   },
+   "accept": true,
+   "set_repeat": {
+    "repeat": "S",
+    "times": 95
+   }
+  },
+  {
+   "name": "64 serials ok",
+   "content": {
+    "lines": "N{i}",
+    "count": 64
+   },
+   "accept": true,
+   "set_count": 64
+  },
+  {
+   "name": "65 serials refused",
+   "content": {
+    "lines": "N{i}",
+    "count": 65
+   },
+   "accept": false
+  },
+  {
+   "name": "65 lines with a duplicate = 64 unique, accepted (dedupe before limit)",
+   "content": {
+    "lines": "N{i}",
+    "count": 64,
+    "extra": "N0\n"
+   },
+   "accept": true,
+   "set_count": 64
+  },
+  {
+   "name": "unknown directive among serials refused",
+   "content": "S1\n!ignore\n",
+   "accept": false
+  },
+  {
+   "name": "'!NONE' is not '!none': refused",
+   "content": "!NONE\n",
+   "accept": false
+  },
+  {
+   "name": "'! none' (space after bang) refused",
+   "content": "! none\n",
+   "accept": false
+  },
+  {
+   "name": "'!none' plus '!none2' refuses the whole list",
+   "content": "!none\n!none2\n",
+   "accept": false
+  }
+ ],
+ "match_vectors": [
+  {
+   "comment": "entries are exact full serials; no substring or prefix matching",
+   "list": [
+    "FAKE-DISK-A-0001"
+   ],
+   "device_serial": "FAKE-DISK-A-0001",
+   "protected": true
+  },
+  {
+   "list": [
+    "FAKE-DISK-A-0001"
+   ],
+   "device_serial": "FAKE-DISK-B-0002",
+   "protected": false
+  },
+  {
+   "list": [
+    "FAKE-DISK-A-0001"
+   ],
+   "device_serial": "FAKE-DISK-A-",
+   "protected": false
+  },
+  {
+   "list": [
+    "FAKE-DISK-A-"
+   ],
+   "device_serial": "FAKE-DISK-A-0001",
+   "protected": false
+  },
+  {
+   "list": [
+    "fake-disk-a-0001"
+   ],
+   "device_serial": "FAKE-DISK-A-0001",
+   "protected": false
+  },
+  {
+   "list": "!none",
+   "device_serial": "S1",
+   "protected": false
+  }
+ ],
+ "api_type_vectors": [
+  {
+   "comment": "a bare string is NOT a list: 'serial in str' would be a substring match. Refuse.",
+   "value": "FAKE-DISK-A-0001",
+   "kind": "str",
+   "accept": false
+  },
+  {
+   "value": [
+    "S1"
+   ],
+   "kind": "list",
+   "accept": true
+  },
+  {
+   "value": [],
+   "kind": "empty list is ambiguous (a failed read could yield one): refuse, use NO_PROTECTED",
+   "accept": false
+  },
+  {
+   "value": [
+    ""
+   ],
+   "kind": "list with empty serial",
+   "accept": false
+  },
+  {
+   "value": [
+    1
+   ],
+   "kind": "list with non-string",
+   "accept": false
+  },
+  {
+   "value": null,
+   "kind": "none supplied: apply must refuse, dry run only warns",
+   "accept": "none"
+  },
+  {
+   "value": "NO_PROTECTED",
+   "kind": "the NO_PROTECTED sentinel (only explicit nothing-protected form)",
+   "accept": true,
+   "sentinel": true
+  },
+  {
+   "value": [],
+   "kind": "empty tuple/set/frozenset also refused",
+   "accept": false,
+   "also_types": [
+    "tuple",
+    "set",
+    "frozenset"
+   ]
+  },
+  {
+   "value": [
+    " S1"
+   ],
+   "kind": "serial with padding",
+   "accept": false
+  },
+  {
+   "value": [
+    "S\n1"
+   ],
+   "kind": "serial with newline",
+   "accept": false
+  },
+  {
+   "value": [
+    "#S1"
+   ],
+   "kind": "serial starting with #",
+   "accept": false
+  },
+  {
+   "value": [
+    "!S1"
+   ],
+   "kind": "serial starting with !",
+   "accept": false
+  },
+  {
+   "value": [
+    "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS"
+   ],
+   "kind": "serial of 96 chars",
+   "accept": false
+  },
+  {
+   "value": [
+    "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS"
+   ],
+   "kind": "serial of 95 chars",
+   "accept": true
+  }
+ ]
+}
