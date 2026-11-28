@@ -2,6 +2,7 @@
 # make -n must show what would run, must not run delegates, must not create build output.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 for t in iso run debug test clean; do
+  mkdir -p "$SB/build"
   : > "$LOG"; mk -n $t
   assert_rc_zero "make -n $t exits 0" $RC
   assert_eq "make -n $t ran no stub" 0 "$(wc -l < "$LOG")"
