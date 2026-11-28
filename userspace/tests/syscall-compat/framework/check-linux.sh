@@ -7,7 +7,7 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 W=$(mktemp -d -p "$AXT_CACHE" chklinux.XXXXXX 2>/dev/null || { mkdir -p "$AXT_CACHE"; mktemp -d -p "$AXT_CACHE" chklinux.XXXXXX; }) || exit 70
-trap 'rm -rf "$W"' EXIT
+case $W in "$AXT_CACHE"/*) trap 'rm -rf "$W"' EXIT ;; *) echo "refusing: $W is not a private mktemp dir under $AXT_CACHE" >&2; exit 70 ;; esac
 run() { # $1 dir with axt_linux.h ; prints failures, returns count
   local H=$1/axt_linux.h c=$W/chk.c ABI=$ROOT/kernel/include/ax/abi_types.h
   [ -f "$1/ax/abi_types.h" ] && ABI=$1/ax/abi_types.h
