@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Validate static x86-64 ELF binaries against docs/ELF-USERSPACE-CONTRACT.md section 1.
+
+Usage: elf-check [-v] [-q] FILE...
+Exit 0 if every FILE passes, 1 if any fails, 2 on usage or tool errors.
+Needs only readelf (binutils). Host-only; reads files, never executes them.
+"""
+import re
+import subprocess
+import sys
+
+PAGE = 4096
+USER_LO = 0x10000
+USER_HI = 0x00007FFFFFFFF000 - (8 << 20)   # below the 8 MiB stack reserve
+MAX_PHDRS = 128
+MAX_LOAD = 16
+
+
+def readelf(args, path):
+    r = subprocess.run(["readelf", "-W"] + args + [path], capture_output=True, text=True,
+                       env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"})
+    if r.returncode != 0:
+        raise ValueError(r.stderr.strip() or "readelf failed")
+    return r.stdout
+
+
+def parse(path):
+    hdr = readelf(["-h"], path)
+    ph = readelf(["-l"], path)
+
+    def field(name):
+        m = re.search(r"^\s*" + re.escape(name) + r":\s*(.*)$", hdr, re.M)
+        return m.group(1).strip() if m else ""
+
+    h = {
+        "class": field("Class"), "data": field("Data"), "osabi": field("OS/ABI"),
+        "type": field("Type").split()[0] if field("Type") else "",
+        "machine": field("Machine"),
+        "entry": int(field("Entry point address") or "0", 0),
+        "phoff": int(field("Start of program headers").split()[0] or "0"),
+        "phentsize": int(field("Size of program headers").split()[0] or "0"),
+        "phnum": int(field("Number of program headers") or "0"),
+    }
+    segs = []
+    for line in ph.splitlines():
+        t = line.split()
+        if len(t) < 7 or not re.match(r"^[A-Z_0-9]+$", t[0]) or not t[1].startswith("0x"):
+            continue
+        seg = {"type": t[0], "off": int(t[1], 16), "vaddr": int(t[2], 16), "paddr": int(t[3], 16),
+               "filesz": int(t[4], 16), "memsz": int(t[5], 16), "flags": "".join(t[6:-1]),
+               "align": int(t[-1], 16)}
+        segs.append(seg)
+    return h, segs
+
+
+def check(path):
+    errs, notes = [], []
+    h, segs = parse(path)
+    if h["class"] != "ELF64":
+        errs.append(f"class {h['class']!r}, need ELF64")
+    if "little endian" not in h["data"]:
+        errs.append(f"data {h['data']!r}, need little endian")
+    if not (h["osabi"].startswith("UNIX - System V") or h["osabi"].startswith("UNIX - GNU")):
+        errs.append(f"OS/ABI {h['osabi']!r}, need SYSV or GNU")
+    if "X86-64" not in h["machine"]:
+        errs.append(f"machine {h['machine']!r}, need x86-64")
+    if h["type"] != "EXEC":
+        errs.append(f"type {h['type']}, need EXEC (static non-PIE); DYN/static-PIE is out of scope")
+    if h["phnum"] > MAX_PHDRS:
+        errs.append(f"{h['phnum']} program headers, limit {MAX_PHDRS}")
+
+    for s in segs:
+        if s["type"] in ("INTERP", "DYNAMIC"):
+            errs.append(f"has PT_{s['type']}: dynamic linking is out of scope")
+
+    loads = [s for s in segs if s["type"] == "LOAD"]
+    if not loads:
+        errs.append("no PT_LOAD segment")
+    pages = []
+    for s in loads:
+        tag = f"LOAD@{s['vaddr']:#x}"
+        if s["filesz"] > s["memsz"]:
+            errs.append(f"{tag}: filesz {s['filesz']:#x} > memsz {s['memsz']:#x}")
+        a = s["align"]
+        if a == 0 or a & (a - 1) or (a % PAGE and a != 1 and a < PAGE):
+            errs.append(f"{tag}: bad p_align {a:#x}")
+        elif a > 1 and s["off"] % a != s["vaddr"] % a:
+            errs.append(f"{tag}: offset {s['off']:#x} and vaddr not congruent mod align {a:#x}")
+        if s["vaddr"] % PAGE != s["off"] % PAGE:
+            errs.append(f"{tag}: offset/vaddr not congruent mod page size")
+        end = s["vaddr"] + s["memsz"]
+        if s["vaddr"] < USER_LO or end > USER_HI:
+            errs.append(f"{tag}: outside user range [{USER_LO:#x}, {USER_HI:#x})")
+        if "W" in s["flags"] and "E" in s["flags"]:
+            errs.append(f"{tag}: writable and executable")
+        lo = s["vaddr"] // PAGE
+        hi = (end + PAGE - 1) // PAGE
+        for (plo, phi, ptag) in pages:
+            if lo < phi and plo < hi:
+                errs.append(f"{tag} shares pages with {ptag}")
+        pages.append((lo, hi, tag))
+
+    if len(loads) > MAX_LOAD:
+        errs.append(f"{len(loads)} PT_LOAD segments, limit {MAX_LOAD}")
+    ex = [s for s in loads if "E" in s["flags"]]
+    if not any(s["vaddr"] <= h["entry"] < s["vaddr"] + s["filesz"] for s in ex):
+        errs.append(f"entry {h['entry']:#x} not inside the file-backed part of an executable PT_LOAD")
+
+    gs = [s for s in segs if s["type"] == "GNU_STACK"]
+    if not gs:
+        errs.append("no PT_GNU_STACK (would imply an executable stack)")
+    elif "E" in gs[0]["flags"]:
+        errs.append("PT_GNU_STACK is executable")
+
+    tls = [s for s in segs if s["type"] == "TLS"]
+    if len(tls) > 1:
+        errs.append("more than one PT_TLS")
+    elif tls:
+        if tls[0]["align"] > PAGE:
+            errs.append(f"PT_TLS align {tls[0]['align']:#x} > page size")
+        if tls[0]["filesz"] and not any(l["vaddr"] <= tls[0]["vaddr"] and
+                                        tls[0]["vaddr"] + tls[0]["filesz"] <= l["vaddr"] + l["filesz"] for l in loads):
+            errs.append("PT_TLS initialisation image is not inside a PT_LOAD file range")
+        notes.append(f"PT_TLS filesz={tls[0]['filesz']:#x} memsz={tls[0]['memsz']:#x} align={tls[0]['align']:#x}")
+    else:
+        notes.append("no PT_TLS (ok if the program has no thread-locals, musl itself normally has one)")
+
+    ph_end = h["phoff"] + h["phnum"] * h["phentsize"]
+    at_phdr = None
+    for s in loads:
+        if s["off"] <= h["phoff"] and ph_end <= s["off"] + s["filesz"]:
+            at_phdr = s["vaddr"] + (h["phoff"] - s["off"])
+    if at_phdr is None:
+        errs.append("program header table is not inside any PT_LOAD (AT_PHDR not computable)")
+    else:
+        notes.append(f"AT_PHDR would be {at_phdr:#x}, AT_PHNUM {h['phnum']}, AT_ENTRY {h['entry']:#x}")
+    return errs, notes, loads
+
+
+def main(argv):
+    verbose = quiet = False
+    files = []
+    for a in argv:
+        if a == "-v":
+            verbose = True
+        elif a == "-q":
+            quiet = True
+        elif a in ("-h", "--help") or a.startswith("-"):
+            print(__doc__)
+            return 2
+        else:
+            files.append(a)
+    if not files:
+        print(__doc__)
+        return 2
+    bad = 0
+    for f in files:
+        try:
+            errs, notes, loads = check(f)
+        except (ValueError, OSError) as e:
+            print(f"elf-check: {f}: cannot read: {e}")
+            bad += 1
+            continue
+        if errs:
+            bad += 1
+        if not quiet or errs:
+            print(f"{'FAIL' if errs else 'PASS'} {f}")
+        for e in errs:
+            print(f"  - {e}")
+        if verbose:
+            for s in loads:
+                print(f"  LOAD vaddr={s['vaddr']:#x} filesz={s['filesz']:#x} memsz={s['memsz']:#x} flags={s['flags']} align={s['align']:#x}")
+            for n in notes:
+                print(f"  . {n}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
