@@ -8,7 +8,7 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T002 | P0 | IN_PROGRESS | L02 | Makefile and Kconfig with defconfig, menuconfig, iso, run, debug, test, clean |
 | T003 | P0 | IN_PROGRESS | L01 | Create the Axiovarn-DEV-001 QEMU VM and disk, after checking free space |
 | T004 | P0 | IN_PROGRESS | L08 | Automated QEMU boot test harness with serial log capture |
-| T005 | P1 | AVAILABLE | | Physical memory manager and page tables (0.0.2) |
+| T005 | P1 | CLAIMED | L04 | Physical memory manager and page tables (0.0.2) |
 | T006 | P1 | IN_PROGRESS | L04 | IDT, exceptions, APIC and timer (0.0.2) |
 | T007 | P1 | CLAIMED | L03 | Interactive serial and framebuffer console (0.0.2) |
 | T008 | P1 | CLAIMED | L05 | Scheduler, threads and ELF loading (0.0.3) |
