@@ -2,8 +2,8 @@
 /* ax/power_button.h - ACPI power button (T031 slice A, L01-W03). power.h should include this.
  *
  * Event path: PM1 status PWRBTN_STS -> SCI (I/O APIC) -> ax_pwrbtn_sci() -> flag + optional callback.
- * The handler runs in interrupt context with IF=0: it never blocks, never loops unboundedly (2 port reads and
- * 2 port writes at most) and does no logging. Policy (clean shutdown) belongs to the registered callback
+ * The handler runs in interrupt context with IF=0: it never blocks, never loops unboundedly (6 port reads and
+ * 4 port writes at most, only on the storm path; normally 2 and 1) and does no logging. Policy (clean shutdown) belongs to the registered callback
  * or to whoever polls ax_power_button_take(). */
 #ifndef AX_POWER_BUTTON_H
 #define AX_POWER_BUTTON_H
@@ -47,7 +47,8 @@ void ax_pwrbtn_core_disable(void);
 
 #define AX_PB_SCI_NONE    0   /* nothing for us: caller counts it */
 #define AX_PB_SCI_HANDLED 1
-#define AX_PB_SCI_STORM   2   /* AX_PB_STORM_LIMIT empty SCIs in a row: the caller must mask the GSI */
+#define AX_PB_SCI_STORM   2   /* AX_PB_STORM_LIMIT empty SCIs, or SCIs whose PWRBTN_STS would not clear, in a row.
+                         PWRBTN_EN is already off; the caller must also mask the GSI */
 /* Interrupt-safe. Clears PWRBTN_STS (write 1 to that bit only, never read-modify-write: other STS bits are
  * write-1-to-clear), counts the press, calls the callback once per handled SCI. */
 int  ax_pwrbtn_sci(void);

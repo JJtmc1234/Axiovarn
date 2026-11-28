@@ -21,6 +21,7 @@ static uint16_t stsA, enA, stsB, enB, cnt;
 static int smi_enables, sci_en_after_smi;   /* sci_en_after_smi: 1 = SMI sets SCI_EN */
 static int delays;
 static int elen = 4;
+static int no_clear;   /* model fault: PWRBTN_STS ignores the write-1-to-clear (stuck source) */
 
 static void logop(char k, uint16_t p, uint16_t v) { if (nlog < 100000) log_[nlog++] = (struct op){k, p, v}; }
 
@@ -45,7 +46,7 @@ static void m_out16(uint16_t port, uint16_t v)
 	int w; uint16_t *r = reg(port, &w);
 	logop('w', port, v);
 	if (!r) return;
-	if (w) *r = (uint16_t)(*r & ~v); else *r = v;
+	if (w) { if (!no_clear) *r = (uint16_t)(*r & ~v); } else *r = v;
 }
 static void m_out8(uint16_t port, uint8_t v)
 {
@@ -63,7 +64,7 @@ static struct ax_pwrbtn_cfg cfg_(void)
 }
 static void reset_model(void)
 {
-	nlog = 0; stsA = enA = stsB = enB = 0; cnt = 1; smi_enables = 0; sci_en_after_smi = 1; delays = 0; elen = 4;
+	nlog = 0; stsA = enA = stsB = enB = 0; cnt = 1; smi_enables = 0; sci_en_after_smi = 1; delays = 0; elen = 4; no_clear = 0;
 }
 static int count_w_to(uint16_t port, uint16_t val)
 {
@@ -163,7 +164,7 @@ static void t_sci(void)
 	CHECK(cb_calls == 1 && ax_power_button_pending() == 1 && ax_power_button_total() == 1);
 	CHECK(stsA == 0x0001);                         /* TMR still pending: we did not clear it */
 	CHECK(writes_to_sts_other() == 0 && count_w_to(A, AX_PB_PWRBTN_BIT) == 1);
-	CHECK(nlog <= 2);                              /* 1 read + 1 write for PM1a only */
+	CHECK(nlog <= 3);                              /* read, clear, read back for PM1a only */
 	/* a second press before the first was taken */
 	stsA |= AX_PB_PWRBTN_BIT;
 	CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED && ax_power_button_pending() == 2 && cb_calls == 2);
@@ -177,9 +178,9 @@ static void t_sci(void)
 	reset_model(); c.pm1b_evt = B; CHECK(ready_core(&c));
 	ax_power_button_set_handler(cb); cb_calls = 0;
 	stsB = AX_PB_PWRBTN_BIT; nlog = 0;
-	CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED && stsB == 0 && cb_calls == 1 && nlog <= 4);
+	CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED && stsB == 0 && cb_calls == 1 && nlog <= 6);
 	stsA = stsB = AX_PB_PWRBTN_BIT; nlog = 0;
-	CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED && stsA == 0 && stsB == 0 && cb_calls == 2 && nlog <= 4);
+	CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED && stsA == 0 && stsB == 0 && cb_calls == 2 && nlog <= 6);
 	CHECK(ax_power_button_pending() == 2);
 	ax_power_button_set_handler(0);
 }
@@ -205,6 +206,39 @@ static void t_storm(void)
 	reset_model(); CHECK(ready_core(&c) && ax_power_button_storm() == 0 && ax_power_button_total() == 0);
 }
 
+static void t_stuck_sts(void)
+{
+	/* PWRBTN_STS cannot be cleared: every SCI looks like a press, so the guard must count read-back failures. */
+	struct ax_pwrbtn_cfg c = cfg_();
+	reset_model(); CHECK(ready_core(&c));
+	no_clear = 1; stsA = AX_PB_PWRBTN_BIT; enA |= AX_PB_PWRBTN_BIT;
+	int r = 0, n = 0;
+	while (n < 5 * (int)AX_PB_STORM_LIMIT && r != AX_PB_SCI_STORM) { r = ax_pwrbtn_sci(); n++; }
+	CHECK(r == AX_PB_SCI_STORM);
+	CHECK(n == (int)AX_PB_STORM_LIMIT);          /* trips exactly at the limit, not later */
+	CHECK(ax_power_button_storm() == 1);
+	CHECK((enA & AX_PB_PWRBTN_BIT) == 0);        /* the source was switched off (PWRBTN_EN) */
+	CHECK(writes_to_sts_other() == 0);
+	/* the (modelled) level line is now deasserted: STS & EN == 0 */
+	CHECK((stsA & enA) == 0);
+	/* a one-off stuck read-back does not trip: 999 stuck, then the clear works, then 999 more stuck */
+	reset_model(); CHECK(ready_core(&c));
+	no_clear = 1; stsA = AX_PB_PWRBTN_BIT;
+	for (int i = 0; i < (int)AX_PB_STORM_LIMIT - 1; i++) CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED);
+	no_clear = 0;
+	CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED && stsA == 0);   /* clears this time, stuck counter resets */
+	no_clear = 1; stsA = AX_PB_PWRBTN_BIT;
+	for (int i = 0; i < (int)AX_PB_STORM_LIMIT - 1; i++) CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED);
+	CHECK(ax_power_button_storm() == 0);
+	/* stuck on PM1b only */
+	reset_model(); c.pm1b_evt = B; CHECK(ready_core(&c));
+	no_clear = 1; stsB = AX_PB_PWRBTN_BIT; enB |= AX_PB_PWRBTN_BIT;
+	r = 0; n = 0;
+	while (n < 5 * (int)AX_PB_STORM_LIMIT && r != AX_PB_SCI_STORM) { r = ax_pwrbtn_sci(); n++; }
+	CHECK(r == AX_PB_SCI_STORM && n == (int)AX_PB_STORM_LIMIT && (enB & AX_PB_PWRBTN_BIT) == 0
+	      && (enA & AX_PB_PWRBTN_BIT) == 0);
+}
+
 int main(void)
 {
 	t_init_rejects();
@@ -212,6 +246,7 @@ int main(void)
 	t_enable_disable();
 	t_sci();
 	t_storm();
+	t_stuck_sts();
 	printf("MOCK power_button: %d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

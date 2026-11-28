@@ -7,7 +7,7 @@ static struct ax_pwrbtn_cfg cfg;
 static struct ax_pwrbtn_io io;
 static int ready;
 static void (*volatile handler)(void);
-static volatile uint32_t pending, total, streak;
+static volatile uint32_t pending, total, streak, stuck;
 static volatile int storm;
 
 /* STS of block x is at base, EN at base + len/2. */
@@ -16,7 +16,7 @@ static uint16_t en_port(uint32_t base) { return (uint16_t)(base + cfg.pm1_evt_le
 
 int ax_pwrbtn_core_init(const struct ax_pwrbtn_cfg *c, const struct ax_pwrbtn_io *p)
 {
-	ready = 0; pending = total = streak = 0; storm = 0;
+	ready = 0; pending = total = streak = stuck = 0; storm = 0;
 	if (!c || !p || !p->in16 || !p->out16)
 		return AX_PB_E_ARGS;
 	if (c->hw_reduced || !c->pm1a_evt || c->pm1_evt_len < 4)
@@ -93,19 +93,31 @@ int ax_pwrbtn_sci(void)
 		}
 	}
 	if (!hit) {
-		if (++streak >= AX_PB_STORM_LIMIT) {
-			storm = 1;
-			return AX_PB_SCI_STORM;
-		}
+		if (++streak >= AX_PB_STORM_LIMIT)
+			goto storm_out;
 		return AX_PB_SCI_NONE;
 	}
 	streak = 0;
+	/* Read back: a PWRBTN_STS that ignores the clear (broken chipset, wrong port) keeps the level SCI asserted
+	 * although every SCI "handled" a press. Count that too, or the storm guard would never trip. */
+	int still = 0;
+	for (int i = 0; i < 2; i++)
+		if (blk[i] && (io.in16(sts_port(blk[i])) & AX_PB_PWRBTN_BIT))
+			still = 1;
+	if (!still)
+		stuck = 0;
+	else if (++stuck >= AX_PB_STORM_LIMIT)
+		goto storm_out;
 	__atomic_fetch_add(&pending, 1, __ATOMIC_RELAXED);
 	total++;
 	void (*fn)(void) = handler;
 	if (fn)
 		fn();
 	return AX_PB_SCI_HANDLED;
+storm_out:
+	storm = 1;
+	ax_pwrbtn_core_disable();   /* stop the source too: PWRBTN_EN off (2 reads, 2 writes at most) */
+	return AX_PB_SCI_STORM;
 }
 
 void ax_power_button_set_handler(void (*fn)(void)) { handler = fn; }
