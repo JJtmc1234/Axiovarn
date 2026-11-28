@@ -137,6 +137,7 @@ struct ax_dirent64 {
 #define AX_MAP_PRIVATE   0x02
 #define AX_MAP_FIXED     0x10
 #define AX_MAP_ANONYMOUS 0x20
+#define AX_MAP_FIXED_NOREPLACE 0x100000
 #define AX_WNOHANG     1
 #define AX_WUNTRACED   2
 
@@ -433,5 +434,56 @@ struct ax_statfs {
  * _IOR('f', 1, long) and _IOW('f', 2, long). FS_IOC_FSGETXATTR/struct fsxattr are NOT defined (not requested). */
 #define AX_FS_IOC_GETFLAGS 0x80086601
 #define AX_FS_IOC_SETFLAGS 0x40086602
+
+/* poll(2)/ppoll(2). struct pollfd is 8 bytes. */
+struct ax_pollfd {
+    int32_t fd;
+    int16_t events;
+    int16_t revents;
+};
+#define AX_POLLIN 0x0001
+#define AX_POLLPRI 0x0002
+#define AX_POLLOUT 0x0004
+#define AX_POLLERR 0x0008
+#define AX_POLLHUP 0x0010
+#define AX_POLLNVAL 0x0020
+#define AX_POLLRDNORM 0x0040
+#define AX_POLLRDBAND 0x0080
+#define AX_POLLWRNORM 0x0100
+#define AX_POLLWRBAND 0x0200
+#define AX_POLLRDHUP 0x2000
+
+/* select(2)/pselect6(2): fd_set is a 1024-bit set, 128 bytes (array of 16 64-bit words). */
+#define AX_FD_SETSIZE 1024
+typedef struct { uint64_t fds_bits[AX_FD_SETSIZE / 64]; } ax_fd_set;
+
+/* getrusage(2) / wait4 rusage: 144 bytes. */
+struct ax_rusage {
+    struct ax_timeval ru_utime;
+    struct ax_timeval ru_stime;
+    int64_t ru_maxrss, ru_ixrss, ru_idrss, ru_isrss, ru_minflt, ru_majflt, ru_nswap,
+            ru_inblock, ru_oublock, ru_msgsnd, ru_msgrcv, ru_nsignals, ru_nvcsw, ru_nivcsw;
+};
+#define AX_RUSAGE_SELF     0
+#define AX_RUSAGE_CHILDREN (-1)
+#define AX_RUSAGE_THREAD   1
+
+/* gettimeofday(2) second argument. */
+struct ax_timezone { int32_t tz_minuteswest; int32_t tz_dsttime; };
+
+/* clock ids for clock_gettime/clock_getres/clock_nanosleep. */
+#define AX_CLOCK_REALTIME 0
+#define AX_CLOCK_MONOTONIC 1
+#define AX_CLOCK_PROCESS_CPUTIME_ID 2
+#define AX_CLOCK_THREAD_CPUTIME_ID 3
+#define AX_CLOCK_MONOTONIC_RAW 4
+#define AX_CLOCK_REALTIME_COARSE 5
+#define AX_CLOCK_MONOTONIC_COARSE 6
+#define AX_CLOCK_BOOTTIME 7
+
+/* getrandom(2) flags. */
+#define AX_GRND_NONBLOCK 0x0001
+#define AX_GRND_RANDOM   0x0002
+#define AX_GRND_INSECURE 0x0004
 
 #endif /* AX_ABI_TYPES_H */

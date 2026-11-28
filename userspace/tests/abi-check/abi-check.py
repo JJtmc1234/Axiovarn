@@ -113,6 +113,24 @@ fat_attr = {n: int(v, 0) for n, v in re.findall(r"^#define AX_FAT_ATTR_(\w+)\s+(
 host_attr = {n: int(v) for n, v in re.findall(r"^#define\s+ATTR_(RO|HIDDEN|SYS|VOLUME|DIR|ARCH)\s+(\d+)", read("/usr/include/linux/msdos_fs.h"), re.M)} if os.path.exists("/usr/include/linux/msdos_fs.h") else {}
 case("fat_attr_bits_match_msdos_fs_h", len(fat_attr) == 6 and fat_attr == host_attr, f"ours {fat_attr} host {host_attr}")
 
+# poll / clock / getrandom / rusage / mmap constants, compared by name against the host header text.
+def hostdefs(path, prefix):
+    out = {}
+    if os.path.exists(path):
+        for n, v in re.findall(r"^#define\s+(" + prefix + r"\w*)\s+\(?\s*(-?(?:0x[0-9A-Fa-f]+|\d+))\s*\)?", read(path), re.M):
+            out[n] = int(v, 0)
+    return out
+def ours(prefix):
+    return {n: int(v, 0) for n, v in re.findall(r"^#define AX_(" + prefix + r"\w*)\s+\(?(-?(?:0x[0-9A-Fa-f]+|\d+))\)?\s*$", htext, re.M)}
+for name, prefix, path, expect in [("poll", "POLL", "/usr/include/asm-generic/poll.h", 11),
+                                    ("clock", "CLOCK_", "/usr/include/linux/time.h", 8),
+                                    ("grnd", "GRND_", "/usr/include/linux/random.h", 3),
+                                    ("rusage", "RUSAGE_", "/usr/include/linux/resource.h", 3),
+                                    ("map_fixed_noreplace", "MAP_FIXED_NOREPLACE", "/usr/include/asm-generic/mman-common.h", 1)]:
+    o, h = ours(prefix), hostdefs(path, prefix)
+    bad = [(n, v, h.get(n)) for n, v in o.items() if h.get(n) != v]
+    case(f"{name}_constants_match_host", len(o) == expect and not bad, f"ours {len(o)} (want {expect}); mismatches (name, ours, host): {bad}")
+
 # W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
 TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
          "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "

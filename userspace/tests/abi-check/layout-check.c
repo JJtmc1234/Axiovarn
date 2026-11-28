@@ -14,6 +14,11 @@
 #include <linux/mount.h>
 #include <linux/msdos_fs.h>
 #include <linux/fs.h>
+#include <linux/time.h>
+#include <linux/resource.h>
+#include <linux/random.h>
+#include <linux/posix_types.h>
+#include <asm/poll.h>
 #include <asm/statfs.h>
 #include <asm/stat.h>
 #include <asm/termbits.h>
@@ -309,6 +314,47 @@ VAL(AX_FS_IOC_GETFLAGS, FS_IOC_GETFLAGS); VAL(AX_FS_IOC_SETFLAGS, FS_IOC_SETFLAG
 /* the argument size encoded in the request must match the type the handler copies */
 _Static_assert(_IOC_SIZE(AX_FAT_IOCTL_GET_ATTRIBUTES) == sizeof(uint32_t), "FAT attr arg is u32");
 _Static_assert(_IOC_SIZE(AX_FS_IOC_GETFLAGS) == sizeof(long), "FS flags arg is long");
+
+
+SZ(struct ax_pollfd, struct pollfd);
+OFF(struct ax_pollfd, struct pollfd, fd, fd); OFF(struct ax_pollfd, struct pollfd, events, events); OFF(struct ax_pollfd, struct pollfd, revents, revents);
+_Static_assert(sizeof(struct ax_pollfd) == 8, "pollfd is 8 bytes");
+SZ(ax_fd_set, __kernel_fd_set);
+_Static_assert(sizeof(ax_fd_set) == 128 && AX_FD_SETSIZE == __FD_SETSIZE, "fd_set 128 bytes / 1024 bits");
+SZ(struct ax_rusage, struct rusage);
+_Static_assert(sizeof(struct ax_rusage) == 144, "rusage is 144 bytes");
+OFF(struct ax_rusage, struct rusage, ru_utime, ru_utime); OFF(struct ax_rusage, struct rusage, ru_stime, ru_stime);
+OFF(struct ax_rusage, struct rusage, ru_maxrss, ru_maxrss); OFF(struct ax_rusage, struct rusage, ru_ixrss, ru_ixrss);
+OFF(struct ax_rusage, struct rusage, ru_idrss, ru_idrss); OFF(struct ax_rusage, struct rusage, ru_isrss, ru_isrss);
+OFF(struct ax_rusage, struct rusage, ru_minflt, ru_minflt); OFF(struct ax_rusage, struct rusage, ru_majflt, ru_majflt);
+OFF(struct ax_rusage, struct rusage, ru_nswap, ru_nswap); OFF(struct ax_rusage, struct rusage, ru_inblock, ru_inblock);
+OFF(struct ax_rusage, struct rusage, ru_oublock, ru_oublock); OFF(struct ax_rusage, struct rusage, ru_msgsnd, ru_msgsnd);
+OFF(struct ax_rusage, struct rusage, ru_msgrcv, ru_msgrcv); OFF(struct ax_rusage, struct rusage, ru_nsignals, ru_nsignals);
+OFF(struct ax_rusage, struct rusage, ru_nvcsw, ru_nvcsw); OFF(struct ax_rusage, struct rusage, ru_nivcsw, ru_nivcsw);
+SZ(struct ax_timezone, struct timezone);
+OFF(struct ax_timezone, struct timezone, tz_minuteswest, tz_minuteswest); OFF(struct ax_timezone, struct timezone, tz_dsttime, tz_dsttime);
+VAL(AX_POLLIN, POLLIN);
+VAL(AX_POLLPRI, POLLPRI);
+VAL(AX_POLLOUT, POLLOUT);
+VAL(AX_POLLERR, POLLERR);
+VAL(AX_POLLHUP, POLLHUP);
+VAL(AX_POLLNVAL, POLLNVAL);
+VAL(AX_POLLRDNORM, POLLRDNORM);
+VAL(AX_POLLRDBAND, POLLRDBAND);
+VAL(AX_POLLWRNORM, POLLWRNORM);
+VAL(AX_POLLWRBAND, POLLWRBAND);
+VAL(AX_POLLRDHUP, POLLRDHUP);
+VAL(AX_CLOCK_REALTIME, CLOCK_REALTIME);
+VAL(AX_CLOCK_MONOTONIC, CLOCK_MONOTONIC);
+VAL(AX_CLOCK_PROCESS_CPUTIME_ID, CLOCK_PROCESS_CPUTIME_ID);
+VAL(AX_CLOCK_THREAD_CPUTIME_ID, CLOCK_THREAD_CPUTIME_ID);
+VAL(AX_CLOCK_MONOTONIC_RAW, CLOCK_MONOTONIC_RAW);
+VAL(AX_CLOCK_REALTIME_COARSE, CLOCK_REALTIME_COARSE);
+VAL(AX_CLOCK_MONOTONIC_COARSE, CLOCK_MONOTONIC_COARSE);
+VAL(AX_CLOCK_BOOTTIME, CLOCK_BOOTTIME);
+VAL(AX_RUSAGE_SELF, RUSAGE_SELF); VAL(AX_RUSAGE_CHILDREN, RUSAGE_CHILDREN); VAL(AX_RUSAGE_THREAD, RUSAGE_THREAD);
+VAL(AX_GRND_NONBLOCK, GRND_NONBLOCK); VAL(AX_GRND_RANDOM, GRND_RANDOM); VAL(AX_GRND_INSECURE, GRND_INSECURE);
+VAL(AX_MAP_FIXED_NOREPLACE, MAP_FIXED_NOREPLACE);
 
 /* DRAFT ax_procinfo: no Linux counterpart, so fixed expected values. */
 _Static_assert(sizeof(struct ax_procinfo) == 80, "ax_procinfo size");

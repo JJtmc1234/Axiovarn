@@ -10,6 +10,13 @@
 #include <sys/mount.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <poll.h>
+#include <sys/select.h>
+#include <sys/resource.h>
+#include <sys/time.h>
+#include <time.h>
+#include <sys/random.h>
+#include <sys/mman.h>
 #include <termios.h>
 #include <sys/ioctl.h>
 #include <signal.h>
@@ -204,6 +211,38 @@ _Static_assert(offsetof(struct ax_statfs, f_namelen) == offsetof(struct statfs, 
 _Static_assert(offsetof(struct ax_statfs, f_frsize) == offsetof(struct statfs, f_frsize) && sizeof(((struct ax_statfs *)0)->f_frsize) == sizeof(((struct statfs *)0)->f_frsize), "ax_statfs.f_frsize vs glibc");
 _Static_assert(offsetof(struct ax_statfs, f_flags) == offsetof(struct statfs, f_flags) && sizeof(((struct ax_statfs *)0)->f_flags) == sizeof(((struct statfs *)0)->f_flags), "ax_statfs.f_flags vs glibc");
 _Static_assert(offsetof(struct ax_statfs, f_spare) == offsetof(struct statfs, f_spare) && sizeof(((struct ax_statfs *)0)->f_spare) == sizeof(((struct statfs *)0)->f_spare), "ax_statfs.f_spare vs glibc");
+
+/* poll / select / rusage / clocks / getrandom vs glibc */
+_Static_assert(sizeof(struct ax_pollfd) == sizeof(struct pollfd), "pollfd size vs glibc");
+_Static_assert(offsetof(struct ax_pollfd, fd) == offsetof(struct pollfd, fd) && offsetof(struct ax_pollfd, events) == offsetof(struct pollfd, events) &&
+               offsetof(struct ax_pollfd, revents) == offsetof(struct pollfd, revents), "ax_pollfd offsets vs glibc");
+_Static_assert(sizeof(ax_fd_set) == sizeof(fd_set) && AX_FD_SETSIZE == FD_SETSIZE, "fd_set vs glibc");
+_Static_assert(sizeof(struct ax_rusage) == sizeof(struct rusage), "rusage size vs glibc");
+_Static_assert(offsetof(struct ax_rusage, ru_stime) == offsetof(struct rusage, ru_stime) && offsetof(struct ax_rusage, ru_maxrss) == offsetof(struct rusage, ru_maxrss) &&
+               offsetof(struct ax_rusage, ru_minflt) == offsetof(struct rusage, ru_minflt) && offsetof(struct ax_rusage, ru_nivcsw) == offsetof(struct rusage, ru_nivcsw), "ax_rusage offsets vs glibc");
+_Static_assert(sizeof(struct ax_timezone) == sizeof(struct timezone), "timezone vs glibc");
+_Static_assert(AX_POLLIN == POLLIN, "AX_POLLIN vs glibc");
+_Static_assert(AX_POLLPRI == POLLPRI, "AX_POLLPRI vs glibc");
+_Static_assert(AX_POLLOUT == POLLOUT, "AX_POLLOUT vs glibc");
+_Static_assert(AX_POLLERR == POLLERR, "AX_POLLERR vs glibc");
+_Static_assert(AX_POLLHUP == POLLHUP, "AX_POLLHUP vs glibc");
+_Static_assert(AX_POLLNVAL == POLLNVAL, "AX_POLLNVAL vs glibc");
+_Static_assert(AX_POLLRDNORM == POLLRDNORM, "AX_POLLRDNORM vs glibc");
+_Static_assert(AX_POLLRDBAND == POLLRDBAND, "AX_POLLRDBAND vs glibc");
+_Static_assert(AX_POLLWRNORM == POLLWRNORM, "AX_POLLWRNORM vs glibc");
+_Static_assert(AX_POLLWRBAND == POLLWRBAND, "AX_POLLWRBAND vs glibc");
+_Static_assert(AX_POLLRDHUP == POLLRDHUP, "AX_POLLRDHUP vs glibc");
+_Static_assert(AX_CLOCK_REALTIME == CLOCK_REALTIME, "AX_CLOCK_REALTIME vs glibc");
+_Static_assert(AX_CLOCK_MONOTONIC == CLOCK_MONOTONIC, "AX_CLOCK_MONOTONIC vs glibc");
+_Static_assert(AX_CLOCK_PROCESS_CPUTIME_ID == CLOCK_PROCESS_CPUTIME_ID, "AX_CLOCK_PROCESS_CPUTIME_ID vs glibc");
+_Static_assert(AX_CLOCK_THREAD_CPUTIME_ID == CLOCK_THREAD_CPUTIME_ID, "AX_CLOCK_THREAD_CPUTIME_ID vs glibc");
+_Static_assert(AX_CLOCK_MONOTONIC_RAW == CLOCK_MONOTONIC_RAW, "AX_CLOCK_MONOTONIC_RAW vs glibc");
+_Static_assert(AX_CLOCK_REALTIME_COARSE == CLOCK_REALTIME_COARSE, "AX_CLOCK_REALTIME_COARSE vs glibc");
+_Static_assert(AX_CLOCK_MONOTONIC_COARSE == CLOCK_MONOTONIC_COARSE, "AX_CLOCK_MONOTONIC_COARSE vs glibc");
+_Static_assert(AX_CLOCK_BOOTTIME == CLOCK_BOOTTIME, "AX_CLOCK_BOOTTIME vs glibc");
+_Static_assert(AX_RUSAGE_SELF == (int)RUSAGE_SELF && AX_RUSAGE_CHILDREN == (int)RUSAGE_CHILDREN && AX_RUSAGE_THREAD == (int)RUSAGE_THREAD, "AX_RUSAGE vs glibc");
+_Static_assert(AX_GRND_NONBLOCK == GRND_NONBLOCK && AX_GRND_RANDOM == GRND_RANDOM && AX_GRND_INSECURE == GRND_INSECURE, "AX_GRND vs glibc");
+_Static_assert(AX_MAP_FIXED_NOREPLACE == MAP_FIXED_NOREPLACE, "AX_MAP_FIXED_NOREPLACE vs glibc");
 
 static int pass, fail;
 static void t(const char *n, int ok) { printf("AXV-TEST %s abi_libc.%s\n", ok ? "PASS" : "FAIL", n); ok ? pass++ : fail++; }
