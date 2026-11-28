@@ -66,7 +66,9 @@ uint32_t ax_power_button_take(void);                   /* returns and clears the
 uint32_t ax_power_button_total(void);                  /* presses since init */
 int  ax_power_button_storm(void);                      /* 1 if the SCI was masked by the storm guard */
 
-/* Kernel glue (power_button.c). Needs ax_fadt_load() info, the IRQ layer up (arch_init done) and thread context.
+/* Kernel glue (power_button.c). Needs ax_fadt_load() info, the IRQ layer up (arch_init done, kernel built with
+ * -DAX_ARCH_ENABLE_INTERRUPTS=1, else there is no I/O APIC) and thread context. ax_power_init() MUST run first:
+ * without it ax_power_acpi_enable() fails and this returns AX_PB_E_ACPI_MODE (seen on QEMU q35).
  * Returns 0 in SCI mode, 1 in POLL mode (IRQ route failed: call ax_power_button_poll() periodically),
  * negative AX_PB_E_* on failure. */
 int  ax_power_button_init(const struct ax_pwrbtn_cfg *cfg);
