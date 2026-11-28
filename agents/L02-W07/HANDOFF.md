@@ -1,4 +1,3 @@
 # L02-W07 HANDOFF
-
-Nothing in progress. No work done beyond reading the ground rules.
-Awaiting task assignment from L02. Anything for Archie goes through L02.
+Run: `make check-make` (once W01 includes tests/make/check-make.mk) or `bash tests/make/run.sh`; `AX_ROOT=<dir>` points at another tree.
+Not yet run against real Makefile/make/targets.mk. Not testable: real mkiso/run-qemu/axv-test, QEMU.

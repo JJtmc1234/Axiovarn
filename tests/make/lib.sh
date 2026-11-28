@@ -1,0 +1,56 @@
+# Shared helpers for tests/make. Sourced, not executed.
+# Every test builds a throwaway sandbox: a copy of the real top-level Makefile and make/*.mk
+# plus STUB delegate scripts that log what they were called with. Nothing here touches the real tree.
+AX_ROOT=${AX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+T_PASS=0; T_FAIL=0
+
+pass() { T_PASS=$((T_PASS+1)); echo "  ok   - $1"; }
+fail() { T_FAIL=$((T_FAIL+1)); echo "  FAIL - $1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/         | /'; return 0; }
+
+# assert_eq NAME EXPECTED ACTUAL
+assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected: $2
+actual:   $3"; fi; }
+# assert_rc_zero NAME RC / assert_rc_nonzero NAME RC
+assert_rc_zero() { [ "$2" -eq 0 ] && pass "$1" || fail "$1" "exit code was $2, wanted 0"; }
+assert_rc_nonzero() { [ "$2" -ne 0 ] && pass "$1" || fail "$1" "exit code was 0, wanted non-zero"; }
+# assert_contains NAME HAYSTACK NEEDLE (fixed string)
+assert_contains() { case $2 in *"$3"*) pass "$1";; *) fail "$1" "missing '$3' in output:
+$2";; esac; }
+assert_not_contains() { case $2 in *"$3"*) fail "$1" "unexpected '$3' in output:
+$2";; *) pass "$1";; esac; }
+
+# new_sandbox: creates $SB with the real Makefile + make/, stubs for the delegates, empty $LOG.
+new_sandbox() {
+  SB=$(mktemp -d "${TMPDIR:-/tmp}/axmaketest.XXXXXX")
+  LOG=$SB/stub.log; : > "$LOG"
+  if [ ! -f "$AX_ROOT/Makefile" ]; then
+    fail "top-level Makefile exists at $AX_ROOT/Makefile (owner L02-W01)"; return 1
+  fi
+  cp "$AX_ROOT/Makefile" "$SB/"
+  [ -d "$AX_ROOT/make" ] && cp -r "$AX_ROOT/make" "$SB/make"
+  mkdir -p "$SB/scripts" "$SB/tests/boot"
+  make_stub "$SB/scripts/mkiso.sh" mkiso
+  make_stub "$SB/scripts/run-qemu.sh" run-qemu
+  make_stub "$SB/tests/boot/axv-test" axv-test
+  echo 'CONFIG_STUB=y' > "$SB/.config"
+  echo 'int main(void){return 0;}' > "$SB/keep_source.c"
+  trap 'rm -rf "$SB"' EXIT
+}
+# make_stub PATH NAME: logs "NAME args | env" (one atomic line), sleeps $STUB_SLEEP, exits $STUB_RC (default 0).
+make_stub() {
+  cat > "$1" <<STUB
+#!/bin/sh
+printf '%s args=[%s] AXV_ISO=%s AXV_BUILD=%s AXV_CONFIG=%s ISO=%s KERNEL=%s BUILD=%s\n' \
+  "$2" "\$*" "\$AXV_ISO" "\$AXV_BUILD" "\$AXV_CONFIG" "\$ISO" "\$KERNEL" "\$BUILD" >> "\$STUB_LOG"
+[ -n "\$STUB_SLEEP" ] && sleep "\$STUB_SLEEP"
+exit \${STUB_RC:-0}
+STUB
+  chmod +x "$1"
+}
+# mk ARGS...: run real make in the sandbox; sets OUT (stdout+stderr) and RC.
+mk() { OUT=$(cd "$SB" && STUB_LOG=$LOG make "$@" 2>&1); RC=$?; }
+# run_mk_env VAR=VAL ... -- make ARGS: same with extra env
+mk_env() { local envs=(); while [ "$1" != "--" ]; do envs+=("$1"); shift; done; shift
+  OUT=$(cd "$SB" && env STUB_LOG=$LOG "${envs[@]}" make "$@" 2>&1); RC=$?; }
+calls() { grep -c "^$1 " "$LOG"; }
+finish() { echo "  -- $T_PASS passed, $T_FAIL failed"; [ "$T_FAIL" -eq 0 ]; }
