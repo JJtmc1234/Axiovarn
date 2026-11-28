@@ -15,6 +15,8 @@
 #   BOOT_TIMEOUT Limine menu timeout in seconds, 0..9999, applied to the staged config
 #                only (boot/limine.conf is never modified). Default: keep the
 #                value in the config. Use BOOT_TIMEOUT=0 for fast test ISOs.
+#   INITRAMFS    optional initramfs file, staged as /boot/initramfs.cpio.gz and added
+#                as a Limine module to the staged config only
 #   ISO_ROOT     staging directory    (default $BUILD/iso_root). OUT and ISO_ROOT must
 #                resolve inside $BUILD. ISO_ROOT is deleted only if it holds the
 #                marker file written by this script.
@@ -52,6 +54,19 @@ if [ -n "${BOOT_TIMEOUT+set}" ]; then
     [[ "$BOOT_TIMEOUT" =~ ^[0-9]{1,4}$ ]] || die "BOOT_TIMEOUT must be 1 to 4 digits (0..9999), got '$BOOT_TIMEOUT'"
     BOOT_TIMEOUT=$((10#$BOOT_TIMEOUT))
     grep -q '^timeout:' "$LIMINE_CONF" || die "no 'timeout:' line in $LIMINE_CONF to rewrite"
+fi
+
+# Optional initramfs module: INITRAMFS=<file>. Checked here, before anything is
+# deleted, because Limine panics at boot if a module_path file is missing.
+if [ -n "${INITRAMFS+set}" ]; then
+    [ -n "$INITRAMFS" ] || die "INITRAMFS is set but empty"
+    case "$INITRAMFS" in
+        *,*) die "INITRAMFS path must not contain a comma" ;;
+        *$'\n'*|*$'\r'*) die "INITRAMFS path must not contain a newline" ;;
+    esac
+    [ -e "$INITRAMFS" ] || die "INITRAMFS not found: $INITRAMFS"
+    [ -f "$INITRAMFS" ] || die "INITRAMFS is not a regular file: $INITRAMFS"
+    [ -r "$INITRAMFS" ] || die "INITRAMFS is not readable: $INITRAMFS"
 fi
 
 # Safety. Everything this script writes or deletes must be inside the build
@@ -118,6 +133,16 @@ cp "$LIMINE_CONF" "$ISO_ROOT/boot/limine/limine.conf"
 if [ -n "${BOOT_TIMEOUT:-}" ]; then
     conf="$ISO_ROOT/boot/limine/limine.conf"
     sed -i "s/^timeout:.*/timeout: $BOOT_TIMEOUT/" "$conf"
+fi
+# Stage the initramfs as /boot/initramfs.cpio.gz (fixed name) and add a module_path
+# line to the STAGED config only; boot/limine.conf is never changed. The line goes
+# at the end, so it belongs to the last entry in the config.
+if [ -n "${INITRAMFS:-}" ]; then
+    cp -- "$INITRAMFS" "$ISO_ROOT/boot/initramfs.cpio.gz"
+    conf="$ISO_ROOT/boot/limine/limine.conf"
+    [ -z "$(tail -c1 "$conf")" ] || printf '\n' >> "$conf"
+    printf '    module_path: boot():/boot/initramfs.cpio.gz\n' >> "$conf"
+    echo "mkiso.sh: staged config line: $(tail -n1 "$conf" | sed 's/^ *//') (from $INITRAMFS)" >&2
 fi
 cp "$LIMINE_DIR/limine-bios.sys" "$LIMINE_DIR/limine-bios-cd.bin" \
    "$LIMINE_DIR/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine/"
