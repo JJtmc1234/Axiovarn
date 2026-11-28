@@ -1,0 +1,2 @@
+#!/bin/sh
+find "$X" -mindepth 1 -delete

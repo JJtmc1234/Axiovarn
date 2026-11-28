@@ -51,11 +51,34 @@ hits=$(for f in $files; do
 	function nz(x) { gsub(/[ \t]+/, " ", x); return trim(x) }
 	function varsof(tok,   t, v, out) {        # list of variable names in a token, in order, space separated
 		out = ""; t = tok
-		while (match(t, /\$\{?[A-Za-z_][A-Za-z0-9_]*|\$\([A-Za-z_][A-Za-z0-9_]*\)|\$[0-9@*#]/)) {
+		while (match(t, /\$\{[0-9@*#]+\}|\$\{?[A-Za-z_][A-Za-z0-9_]*|\$\([A-Za-z_][A-Za-z0-9_]*\)|\$[0-9@*#]/)) {
 			v = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
 			gsub(/[\$\{\}\(\)]/, "", v); out = out " " v
 		}
 		return trim(out)
+	}
+	function badvars(cut,   n, tk, k, tok, vs, nv, va, first, last, ok, bad) {
+		n = split(cut, tk, /[ \t]+/); bad = ""
+		for (k = 1; k <= n; k++) {
+			tok = tk[k]; if (tok == "" || tok == "--" || tok ~ /^-/) continue
+			gsub(/["\x27]/, "", tok)
+			if (tok ~ /(^|\/)\.\.(\/|$)/) { bad = bad (bad == "" ? "" : ",") ".."; continue }
+			if (tok !~ /\$/) continue                       # literal path: not a variable
+			vs = varsof(tok); nv = split(vs, va, " ")
+			first = va[1]; last = va[nv]; if (first == "") first = "?"      # $(cmd ...) / unparsable: never provable
+			if (tok ~ /^\$\(mktemp/) continue
+			ok = 0
+			if (first ~ /^[0-9@*#]+$/ || first == "?") ok = 0
+			else if (prov[first] && !loopv[first]) ok = 1
+			else if (uniq[last] && tok !~ /\/$/) ok = 1
+			if (ok && isempty[first] && tok !~ /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/) ok = 0   # may be empty: only the bare variable is safe, not a subpath
+			if (!ok) bad = bad (bad == "" ? "" : ",") first
+		}
+		return bad
+	}
+	function flagok(bad, fl,   n, a, k) {          # every non-mktemp assignment of the guarded variables must come BEFORE the flag is set
+		n = split(bad, a, ","); for (k = 1; k <= n; k++) if (maxbad[a[k]] > flagseq[fl]) return 0
+		return 1
 	}
 	{ line[NR] = $0 }
 	END {
@@ -63,12 +86,13 @@ hits=$(for f in $files; do
 		for (i = 1; i <= NR; i++) {
 			s = line[i]
 			if (s ~ /^[ \t]*#/) continue
+			if (s ~ /(^|[;&| \t])mkdir[ \t]/) { ms = s; sub(/^.*mkdir[ \t]/, "", ms); while (match(ms, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) { mv = substr(ms, RSTART, RLENGTH); ms = substr(ms, RSTART + RLENGTH); gsub(/[\$\{]/, "", mv); mk[mv] = 1 } }
 			# ownership flag idiom: FLAG=1 must directly follow a mktemp assignment (B=$(mktemp ...); own=1) EVERYWHERE it is set to 1
 			prevname = ""; prevrhs = ""
 			nseg = split(s, seg, /;|&&|\|\|/)       # several assignments may share a line
 			for (q = 1; q <= nseg; q++) {
 				t0 = seg[q]; sub(/^[ \t]*((then|else|do|elif)[ \t]+|[{(][ \t]*)+/, "", t0)
-				if (t0 ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*=1[ \t]*$/) { fn = t0; gsub(/[ \t]|=1$/, "", fn); if (prevrhs ~ /mktemp/ && prevname != "") okflag[fn] = 1; else badflag[fn] = 1 }
+				if (t0 ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*=1[ \t]*$/) { fn = t0; gsub(/[ \t]|=1$/, "", fn); sq++; if (prevrhs ~ /mktemp/ && prevname != "") { okflag[fn] = 1; if (!(fn in flagseq)) flagseq[fn] = sq } else badflag[fn] = 1 }
 				if (!(t0 ~ /^[ \t]*(export[ \t]+|local[ \t]+|readonly[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*(:=|\?=|\+=|=)/) && t0 !~ /^[ \t]*$/) { prevname = ""; prevrhs = "" }
 				if (match(t0, /^[ \t]*(export[ \t]+|local[ \t]+|readonly[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*(:=|\?=|\+=|=)/)) {
 					a = substr(t0, RSTART, RLENGTH); rhs = substr(t0, RSTART + RLENGTH)
@@ -76,6 +100,7 @@ hits=$(for f in $files; do
 					# idiom  B=$(mktemp ...); OWN=$B  on one line: OWN is the mktemp dir too (path-sensitive, the other branch never sets OWN to it)
 					if (prevname != "" && prevrhs ~ /mktemp/ && rhs ~ ("^[ \t]*\"?\\$\\{?" prevname "\\}?\"?[ \t]*$")) rhs = "$(mktemp derived-from-" prevname ")"
 					prevname = name; prevrhs = rhs
+					sq++; if (rhs !~ /^[ \t]*["\x27]?(\$\(|`)[ \t]*mktemp[ \t]/) maxbad[name] = sq
 					ass[name] = ass[name] "\n" rhs; nass[name]++
 				}
 			}
@@ -96,7 +121,7 @@ hits=$(for f in $files; do
 					cnt++; r = trim(rs[k]); good = 0
 					if (r == "" || r ~ /^(""|\x27\x27)[ \t]*$/) { good = 1; isempty[name] = 1 }   # empty: rm -rf "$V" is then a no-op (guarded) but "$V/x" would be /x
 					else if (r ~ /^["\x27]?(\$\(|`)[ \t]*mktemp[ \t]/) good = 1
-					else if (r ~ /\$\$/ && r !~ /^["\x27]?\$\{?[A-Za-z_]+:[-=]/) good = 1
+					else if (r ~ /\$\$/ && mk[name] && r !~ /^["\x27]?\$\{?[A-Za-z_]+:[-=]/) good = 1
 					else if (match(r, /^["\x27]?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\/?/)) {
 						rv = substr(r, RSTART, RLENGTH); gsub(/[\$\{\}"\x27\/]/, "", rv)
 						if (prov[rv] && r !~ /:-|:=/) { good = 1; if (isempty[rv]) isempty[name] = 1 }
@@ -109,7 +134,7 @@ hits=$(for f in $files; do
 		# provable unique NAMES (assigned from a value containing $$): safe as the last path component anywhere
 		for (name in ass) { u = 1; nn = split(ass[name], rs, "\n"); c2 = 0
 			for (k = 1; k <= nn; k++) { if (rs[k] == "" && k == 1) continue; c2++; if (rs[k] !~ /\$\$/ || rs[k] ~ /:-|:=/) u = 0 }
-			if (u && c2 > 0 && !loopv[name]) uniq[name] = 1 }
+			if (u && c2 > 0 && !loopv[name] && mk[name]) uniq[name] = 1 }
 		# pass 2: rm -r... and trap lines, agent defaults
 		for (i = 1; i <= NR; i++) {
 			s = line[i]
@@ -124,29 +149,25 @@ hits=$(for f in $files; do
 				t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
 				print F "\t" i "\tT\t" t "\t" nz(s)
 			}
+			if (DIS !~ /A/ && s !~ /^[ \t]*#/) {
+				if (s ~ /(^|[;&|(` \t])find[ \t]/ && (s ~ /[ \t]-delete([ \t;)]|$)/ || s ~ /-exec(dir)?[ \t]+(\/[a-z\/]*\/)?rm[ \t]/)) {
+					fc = s; sub(/^.*find[ \t]+/, "", fc); nfc = split(fc, ft, /[ \t]+/); fp = ""
+					for (q = 1; q <= nfc; q++) { if (ft[q] ~ /^[-(!]/) break; fp = fp " " ft[q] }
+					fb = badvars(fp); if (fb != "") print F "\t" i "\tA\tfind:" fb "\t" nz(s)
+				}
+				if (s ~ /xargs[ \t]+([^|;&]*[ \t])?(\/[a-z\/]*\/)?rm[ \t]+-[-A-Za-z]*[rR]/) print F "\t" i "\tA\txargs-rm\t" nz(s)
+				if (s ~ /rsync[ \t][^;&|]*--delete/) { rc = s; sub(/[ \t]*[;&|].*$/, "", rc); nrc = split(rc, rt, /[ \t]+/); rb = badvars(rt[nrc]); if (rb != "") print F "\t" i "\tA\trsync-delete:" rb "\t" nz(s) }
+				if (s ~ /(^|[;& \t])RM[ \t]*[:?]?=[ \t]*["\x27]?(\/bin\/|\/usr\/bin\/)?rm[ \t]+-[-A-Za-z]*[rR]/ || s ~ /(^|[;& \t])alias[ \t]+rm=/) print F "\t" i "\tA\tRM-indirect\t" nz(s)
+				if (s ~ /rmtree[ \t]*\(/) print F "\t" i "\tA\trmtree\t" nz(s)
+			}
 			rest = s; off = 0
-			while (match(rest, /(^|[;&|(`\x27" \t])(\/usr\/bin\/|\/bin\/)?rm[ \t]+(-[-A-Za-z]*[rR][-A-Za-z]*|--recursive)([ \t]|$)/)) {
+			while (match(rest, /(^|[;&|(`\x27" \t\\])(\/usr\/bin\/|\/bin\/)?rm[ \t]+(-[-A-Za-z]*[rR][-A-Za-z]*|--recursive)([ \t]|$)/)) {
 				cmd = substr(rest, RSTART + RLENGTH); rest = cmd
 				cls = (s ~ /(^|[ \t;&])trap[ \t]/) ? "C" : "A"
 				if (DIS ~ cls) continue
 				cut = cmd; gsub(/\$\(([A-Za-z_][A-Za-z0-9_]*)\)/, "${&}", cut); gsub(/\$\{\$\(/, "${", cut); gsub(/\)\}/, "}", cut); if (match(cut, /[;&|)`\x27]|\n/)) cut = substr(cut, 1, RSTART - 1)
-				n = split(cut, tk, /[ \t]+/); bad = ""
-				for (k = 1; k <= n; k++) {
-					tok = tk[k]; if (tok == "" || tok == "--" || tok ~ /^-/) continue
-					gsub(/["\x27]/, "", tok)
-					if (tok ~ /(^|\/)\.\.(\/|$)/) { bad = bad (bad == "" ? "" : ",") ".."; continue }
-					if (tok !~ /\$/) continue                       # literal path: not a variable
-					vs = varsof(tok); nv = split(vs, va, " ")
-					first = va[1]; last = va[nv]
-					if (tok ~ /\$\(mktemp/ ) continue
-					ok = 0
-					if (first ~ /^[0-9@*#]$/) ok = 0
-					else if (prov[first] && !loopv[first]) ok = 1
-					else if (uniq[last] && tok !~ /\/$/) ok = 1
-					if (ok && isempty[first] && tok !~ /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/) ok = 0   # may be empty: only the bare variable is safe, not a subpath
-					if (!ok) bad = bad (bad == "" ? "" : ",") first
-				}
-				if (bad != "") { for (fl in okflag) if (!badflag[fl] && s ~ ("\\[[ \t]+\"?\\$\\{?" fl "\\}?\"?[ \t]+=[ \t]+\"?1\"?[ \t]+\\]")) bad = "" }
+				bad = badvars(cut)
+				if (bad != "") { for (fl in okflag) if (!badflag[fl] && flagok(bad, fl) && s ~ ("\\[[ \t]+\"?\\$\\{?" fl "\\}?\"?[ \t]+=[ \t]+\"?1\"?[ \t]+\\]")) bad = "" }
 				if (bad != "") print F "\t" i "\t" cls "\t" bad "\t" nz(s)
 			}
 		}

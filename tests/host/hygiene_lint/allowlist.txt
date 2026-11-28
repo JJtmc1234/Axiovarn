@@ -86,3 +86,4 @@ tests/boot/run.sh:T:d500ceddf8:SAFE:L02:-:guard: `case "$qmpbase" in /tmp|/tmp/*
 tests/make/lib.sh:A:255a0689a4:SAFE:L02:-:rm -rf of $p only after ax_owned_check (marker file created by lib.sh itself); reviewed on main e1ae6459 (bff53d86) ~44
 tests/make/test_cleanup_hygiene.sh:A:a6ad339fa0:SAFE:L02:-:rm only of sentinel paths matching "$HOME/.cache/axiovarn"/.axhyg-sentinel-* (case guard), which the test planted itself; reviewed ~26
 tests/make/test_cleanup_hygiene.sh:T:9798498d39:SAFE:L02:-:message text in a check() label, not a path; reviewed ~120
+scripts/run-qemu.sh:A:92a527b4a1:SAFE:L06:-:find limited to -maxdepth 1 -type f -name 'ovmf-vars.*' -mtime +0 inside AX_CACHE, which the script itself refuses unless it resolves under ~/.cache/axiovarn; deletes stale temp OVMF var copies only; reviewed ~194

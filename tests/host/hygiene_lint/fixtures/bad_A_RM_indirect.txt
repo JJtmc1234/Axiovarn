@@ -1,0 +1,3 @@
+#!/bin/sh
+RM="rm -rf"
+$RM "$X"
