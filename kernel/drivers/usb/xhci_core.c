@@ -60,6 +60,7 @@ __attribute__((weak)) int xhci_rings_init(struct ax_xhci *x, u32 cmd_trbs, u32 e
 }
 __attribute__((weak)) void xhci_rings_free(struct ax_xhci *x) { (void)x; }
 __attribute__((weak)) void xhci_enumerate_ports(struct ax_xhci *x) { (void)x; }
+__attribute__((weak)) void xhci_ports_free(struct ax_xhci *x) { (void)x; }
 
 /* ---- find ---- */
 int xhci_find(struct ax_xhci *x)
@@ -363,6 +364,16 @@ int xhci_start(struct ax_xhci *x)
     return 0;
 }
 
+void xhci_shutdown(struct ax_xhci *x)
+{
+    if (x->state == XHCI_ST_NONE)
+        return;
+    xhci_ports_free(x);        /* may send commands, so the rings must still exist */
+    (void)xhci_halt(x);
+    xhci_rings_free(x);
+    xhci_core_teardown(x);
+}
+
 int xhci_bringup(struct ax_xhci *x)
 {
     int r = xhci_core_setup(x);
@@ -375,9 +386,7 @@ int xhci_bringup(struct ax_xhci *x)
         return -1;
     }
     if (xhci_start(x) != 0) {
-        (void)xhci_halt(x);
-        xhci_rings_free(x);
-        xhci_core_teardown(x);
+        xhci_shutdown(x);
         x->state = XHCI_ST_FAILED;
         return -1;
     }

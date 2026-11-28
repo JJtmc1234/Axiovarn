@@ -172,6 +172,14 @@ static void arena_reset(void)
     memset(blks, 0, sizeof blks); nblk = alloc_calls = fail_at = bad_free = any_non32 = misalign_at = 0; arena_used = 0; phys_base_hi = 0;
 }
 
+/* strong stand-ins for the W06/W07 hooks: record call order and the RS state at call time */
+static char order[32]; static int rings_fail;
+static void rec(char c) { size_t n = strlen(order); if (n < sizeof order - 1) { order[n] = c; order[n + 1] = 0; } }
+int xhci_rings_init(struct ax_xhci *x, u32 a, u32 b) { (void)x; (void)a; (void)b; rec((M.cmd & XHCI_CMD_RS) ? '!' : 'I'); return rings_fail ? -1 : 0; }
+void xhci_rings_free(struct ax_xhci *x) { (void)x; rec('F'); }
+void xhci_enumerate_ports(struct ax_xhci *x) { (void)x; rec((M.cmd & XHCI_CMD_RS) ? 'E' : '?'); }
+void xhci_ports_free(struct ax_xhci *x) { (void)x; rec('P'); }
+
 static struct ax_xhci X;
 static int run_setup(const struct cfg *c)
 {
@@ -321,6 +329,20 @@ int main(void)
     CHECK(r == 0 && xhci_start(&X) == 0 && X.state == XHCI_ST_RUNNING && M.hch == 0);
     CHECK(xhci_halt(&X) == 0 && M.hch == 1); xhci_core_teardown(&X);
     c = C(); c.run = -1; r = run_setup(&c); CHECK(r == 0 && xhci_start(&X) < 0 && log_lines == 2); xhci_core_teardown(&X);
+
+    /* 14. bring-up and shutdown order: rings before RS, enumerate after RS, ports freed before rings */
+    c = C(); model_init(&c); arena_reset(); order[0] = 0; log_lines = 0; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len;
+    CHECK(xhci_bringup(&X) == 0 && strcmp(order, "IE") == 0 && X.state == XHCI_ST_RUNNING && M.hch == 0);
+    order[0] = 0; xhci_shutdown(&X);
+    CHECK(strcmp(order, "PF") == 0 && live_blocks() == 0 && bad_free == 0 && X.state == XHCI_ST_NONE && M.hch == 1);
+    order[0] = 0; xhci_shutdown(&X); CHECK(order[0] == 0);                    /* idempotent, nothing called twice */
+    c = C(); c.run = -1; model_init(&c); arena_reset(); order[0] = 0; log_lines = 0; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len;
+    CHECK(xhci_bringup(&X) < 0 && strcmp(order, "IPF") == 0 && live_blocks() == 0 && X.state == XHCI_ST_FAILED);
+    c = C(); model_init(&c); arena_reset(); order[0] = 0; rings_fail = 1; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len;
+    CHECK(xhci_bringup(&X) < 0 && strcmp(order, "I") == 0 && live_blocks() == 0); rings_fail = 0;
 
     free(arena);
     printf("test_xhci_core: %d checks, %d failures (MOCK)\n", checks, fails);

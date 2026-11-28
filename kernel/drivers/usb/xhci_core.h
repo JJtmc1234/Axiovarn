@@ -109,6 +109,9 @@ int xhci_start(struct ax_xhci *x);
 int xhci_halt(struct ax_xhci *x);
 /* Halt, then free what xhci_core_setup allocated and unmap BAR0. Call xhci_rings_free first. Idempotent. */
 void xhci_core_teardown(struct ax_xhci *x);
+/* Full teardown in the only safe order: xhci_ports_free (needs the rings, so before them), halt, xhci_rings_free,
+ * xhci_core_teardown. Idempotent. */
+void xhci_shutdown(struct ax_xhci *x);
 /* setup, rings, start, enumerate, with cleanup on failure. x must have been through xhci_find (or have hw and
  * mmio_len set by a test). 0 or negative. */
 int xhci_bringup(struct ax_xhci *x);
@@ -117,4 +120,5 @@ int xhci_bringup(struct ax_xhci *x);
 int  xhci_rings_init(struct ax_xhci *x, u32 cmd_trbs, u32 ev_trbs);   /* W06: 0 or negative, one log line */
 void xhci_rings_free(struct ax_xhci *x);                              /* W06: x->rings = NULL afterwards */
 void xhci_enumerate_ports(struct ax_xhci *x);                         /* W07: never fails the init */
+void xhci_ports_free(struct ax_xhci *x);                              /* W07: Disable Slot (best effort), free per-device memory; safe twice */
 #endif
