@@ -61,7 +61,7 @@ define ax_delegate
 	elif [ ! -x $(call ax_sq,$(2)) ]; then \
 		printf 'make %s: not yet available: %s is not executable (owner %s)\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) $(call ax_sq,$(3)) >&2; exit $(AX_MISSING_RC); \
 	fi; \
-	$(or $(AX_ENV_$(1)),$(AX_DELEGATE_ENV)) $(call ax_sq,$(2)) $(4); rc=$$?; \
+	$(or $(AX_ENV_$(or $(6),$(1))),$(AX_DELEGATE_ENV)) $(call ax_sq,$(2)) $(4); rc=$$?; \
 	if [ -n $(call ax_sq,$(5)) ] && [ "$$rc" -eq $(call ax_sq,$(5)) ]; then \
 		printf 'guest reported pass (isa-debug-exit %s)\n' $(call ax_sq,$(5)); exit 0; \
 	fi; \
@@ -89,6 +89,19 @@ run: iso
 debug: iso
 	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_abs,$(ISO)) --debug --headless,33)
 
+# Fallback while L08's harness is not merged: when $(AXV_TEST) does not exist, `make test` builds the normal
+# ISO and runs L06's smoke test (banner check only; exit 0 pass, 1 fail, 2 timeout). If $(AXV_TEST) exists
+# (even if not executable) the full flow below is used, so a broken harness is reported, never silently skipped.
+SMOKE_SH    ?= tests/boot/smoke.sh
+SMOKE_OWNER ?= L06
+SMOKE_TIMEOUT ?= 60
+ifeq ($(wildcard $(AXV_TEST)),)
+test: iso
+	$(call ax_check_script,test,$(SMOKE_SH),$(SMOKE_OWNER))
+	@mkdir -p $(call ax_abs,$(BUILD)/test-run)
+	@echo "make test: axv-test not available, using smoke.sh (banner check only)"
+	$(call ax_delegate,test,$(SMOKE_SH),$(SMOKE_OWNER),-i $(call ax_abs,$(ISO)) -t $(call ax_sq,$(SMOKE_TIMEOUT)) -l $(call ax_abs,$(BUILD)/test-run/smoke.log),,smoke)
+else
 # Sub-make builds the boot-test kernel+ISO in TEST_BUILD (own objects, same .config); a failure there is a
 # failure of `make test` (make exits 2; the real status is on the "exited with status N" line).
 test:
@@ -99,6 +112,7 @@ test:
 		printf 'make test: building the boot-test ISO in %s failed (sub-make exited with status %s)\n' $(call ax_sq,$(TEST_BUILD)) "$$rc" >&2; exit 1; \
 	fi
 	$(call ax_delegate,test,$(AXV_TEST),$(AXV_OWNER),)
+endif
 
 # APPROVED STUB (L02): there are no loadable modules yet.
 modules:
