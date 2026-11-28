@@ -18,7 +18,7 @@ Every cell is derived by reading files; nothing is typed by hand:
 """
 import re, subprocess, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gate_scan
+import gate_scan, wirefiles
 R = lambda p: open(p).read()
 def table(txt):
     m = re.search(r'#define AX_LINUX_SYSCALLS\(X\)(.*?)\n\n', txt, re.S)
@@ -55,7 +55,7 @@ def ops_of(fn, seen=None):
     if fn in seen or fn not in funcs: return set()
     seen.add(fn)
     body = funcs[fn]
-    out = set(re.findall(r'OPS->(\w+)', body))
+    out = set(m[0] + ('.' + m[1] if m[1] else '') for m in re.findall(r'OPS->(\w+)(?:->(\w+))?', body))
     for callee in re.findall(r'\b(\w+)\(', body):
         if callee in funcs and callee != fn: out |= ops_of(callee, seen)
     return out
@@ -64,17 +64,16 @@ for i, l in enumerate(lines, 1):
     m = re.search(r'REG\(AX_SYS_(\w+),\s*(\w+)', l)
     if m: reg[m.group(1)] = (m.group(2), i)
 # which ops are assigned in kernel (outside handlers/tests)
-wire = R('kernel/syscall/ops_wire.c') if os.path.exists('kernel/syscall/ops_wire.c') else ''
-wired = set(re.findall(r'\.(\w+)\s*=\s*ax_proc_sys', wire)) if os.path.exists('kernel/include/ax/proc.h') else set()
-# is the wiring file part of the default image? read every kernel/**/Makefile.inc for KSRC_EXCLUDE (nothing hard-coded to proc)
-WIRE = 'kernel/syscall/ops_wire.c'
+# wiring files: kernel/syscall/ops_wire.c (W11 proc adapter) and any ops_<name>_wire.c (e.g. L10's net wiring); each gated separately
 mk = sorted((os.path.join(d, f), R(os.path.join(d, f))) for d, _, fs in os.walk('kernel') for f in fs if f == 'Makefile.inc')
-gscan = gate_scan.scan(WIRE, mk)
-if gscan['kind'] == 'unknown':          # never fall back to "in main" when the gate cannot be read
-    print(f'cannot determine gating for {WIRE}:')
-    for fn, line, why in gscan['unknown'][:5]: print(f'  {fn}: {line}   ({why})')
-    sys.exit(1)
-wire_gate = None if gscan['kind'] == 'none' else (('unconditional',) if gscan['kind'] == 'unconditional' else gscan['gates'])
+wires = []
+for wname in wirefiles.discover(os.listdir('kernel/syscall') if os.path.isdir('kernel/syscall') else []):
+    wpath = 'kernel/syscall/' + wname
+    try: st, gates = wirefiles.wire_state(gate_scan.scan(wpath, mk))      # never fall back to "in main" when the gate cannot be read
+    except ValueError as e:
+        print(f'cannot determine gating for {wpath}: {e}'); sys.exit(1)
+    wires.append({'file': wpath, 'ops': wirefiles.wired_ops(wname, R(wpath), os.path.exists('kernel/include/ax/proc.h')), 'state': st, 'gates': gates})
+wired = set().union(*[w['ops'] for w in wires]) if wires else set()
 owner = {}
 for o in 'getpid getppid exit fork clone execve wait4 fd_close dup dup2 set_tid_address procinfo dup3 fcntl getid umask setuid setgid setpgid getpgid getpgrp setsid getsid kill tkill tgkill rt_sigaction rt_sigprocmask rt_sigsuspend'.split(): owner[o] = 'W11 adapter ax_proc_sys_*'
 for o in 'open openat fstat fstatat lseek getdents64 mkdir unlink readlinkat fd_read fd_write chdir getcwd pipe2'.split(): owner[o] = 'L07 vfs'
@@ -87,11 +86,8 @@ owner['random_fill'] = 'L16 T020 ax_rng_getrandom in kernel/core/random.c; assig
 owner['shutdown'] = 'test only (ops_test_shutdown.c, -DAX_TEST_BUILD)'
 def backend(o):
     w = owner.get(o, 'unknown owner')
-    if o in wired:
-        if wire_gate:
-            g = ', '.join(wire_gate)
-            return f'{o}: ' + ('excluded from the default image (KSRC_EXCLUDE)' if g == 'unconditional' else f'gated ({g}), not in the default image') + f' ({w})'
-        return f'{o}: in main ({w})'
+    c = wirefiles.cell(o, w, wires)
+    if c: return c
     if o == 'shutdown' and os.path.exists('kernel/syscall/ops_test_shutdown.c'): return f'{o}: test build only ({w})'
     if o == 'random_fill' and os.path.exists('kernel/core/random.c') and os.path.exists('kernel/include/ax/random.h'):
         return f'{o}: implemented in main, not installed ({w})'
@@ -138,7 +134,8 @@ gated = [l for l in registered if 'not in the default image' in cell(l, 5) or 'e
 notinst = [l for l in registered if 'implemented in main, not installed' in cell(l, 5)]
 nobackend = [l for l in nobackend if l not in notinst and l not in gated]
 internal = [l for l in registered if cell(l, 5).startswith('none needed')]
-gatedtxt = (f" {len(gated)} registered rows name a backend op that `{WIRE}` assigns but only behind a build gate (`{', '.join(wire_gate)}`, read from kernel/*/Makefile.inc KSRC_EXCLUDE): it is NOT in the default image, counted in none of the groups above." if gated else '')
+gw = [w for w in wires if w['state'] != 'in main' and any(wirefiles.lookup(o, [w]) for o in {c.split(':')[0] for l in gated for c in cell(l, 5).split('; ')})]
+gatedtxt = (' ' + ' '.join(f"{sum(1 for l in gated if any(wirefiles.lookup(c.split(':')[0], [w]) for c in cell(l, 5).split('; ')))} registered rows name a backend op that `{w['file']}` assigns but only behind a build gate (`{', '.join(w['gates'])}`, read from kernel/*/Makefile.inc KSRC_EXCLUDE): it is NOT in the default image, counted in none of the groups above." for w in gw)) if gated else ''
 commit = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
 section = f"""{HEAD}
 Generated from tree state `{commit}` by `tests/host/syscall/status_table.py{' --abi-ref ' + sys.argv[sys.argv.index('--abi-ref') + 1] if '--abi-ref' in sys.argv else ''}`; `status_table.py --check` fails if this section differs from a fresh generation (that line is ignored), `--write` regenerates it. Every cell is read from files, so each is checkable by grep.
@@ -179,10 +176,10 @@ if '--check' in sys.argv or '--write' in sys.argv:
     if cur is None:
         print('status table section is missing; run: tests/host/syscall/status_table.py --write')
         sys.exit(1)
-    bad = [l for l in cur.split('\n') if re.match(r'\| \d+ ', l) and ': in main (' in l and wire_gate and os.path.exists(WIRE)
-           and any(f'.{m} ' in R(WIRE) or f'.{m}=' in R(WIRE) for m in re.findall(r'(\w+): in main \(', l))]
+    bad = [l for l in cur.split('\n') if re.match(r'\| \d+ ', l)
+           and any(wirefiles.lookup(m, [w]) and w['state'] != 'in main' for w in wires for m in re.findall(r'(\S+): in main \(', l))]
     if bad:
-        print('status table says "in main" for a backend whose wiring file is excluded from the default image (' + ', '.join(wire_gate) + '):')
+        print('status table says "in main" for a backend whose wiring file is excluded from the default image (' + ', '.join(sorted({g for w in wires if w['state'] != 'in main' for g in w['gates']})) + '):')
         for x in bad[:4]: print('  ', x[:150])
         sys.exit(1)
     sc, sf = structure(cur), structure(section)
