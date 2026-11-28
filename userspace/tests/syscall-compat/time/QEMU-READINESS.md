@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # QEMU readiness of the time group (L10-W14, T014)
 
 Evidence label: SOURCE-READING. Nothing here was run in QEMU. Read against `main` at 3020094e
