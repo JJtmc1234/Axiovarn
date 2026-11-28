@@ -18,7 +18,7 @@ Every cell is derived by reading files; nothing is typed by hand:
 """
 import re, subprocess, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gate_scan import exclusion_gate
+import gate_scan
 R = lambda p: open(p).read()
 def table(txt):
     m = re.search(r'#define AX_LINUX_SYSCALLS\(X\)(.*?)\n\n', txt, re.S)
@@ -68,8 +68,13 @@ wire = R('kernel/syscall/ops_wire.c') if os.path.exists('kernel/syscall/ops_wire
 wired = set(re.findall(r'\.(\w+)\s*=\s*ax_proc_sys', wire)) if os.path.exists('kernel/include/ax/proc.h') else set()
 # is the wiring file part of the default image? read every kernel/**/Makefile.inc for KSRC_EXCLUDE (nothing hard-coded to proc)
 WIRE = 'kernel/syscall/ops_wire.c'
-mk = [R(os.path.join(d, f)) for d, _, fs in os.walk('kernel') for f in fs if f == 'Makefile.inc']
-wire_gate = exclusion_gate(WIRE, mk) if wired else None
+mk = sorted((os.path.join(d, f), R(os.path.join(d, f))) for d, _, fs in os.walk('kernel') for f in fs if f == 'Makefile.inc')
+gscan = gate_scan.scan(WIRE, mk)
+if gscan['kind'] == 'unknown':          # never fall back to "in main" when the gate cannot be read
+    print(f'cannot determine gating for {WIRE}:')
+    for fn, line, why in gscan['unknown'][:5]: print(f'  {fn}: {line}   ({why})')
+    sys.exit(1)
+wire_gate = None if gscan['kind'] == 'none' else (('unconditional',) if gscan['kind'] == 'unconditional' else gscan['gates'])
 owner = {}
 for o in 'getpid getppid exit fork clone execve wait4 fd_close dup dup2 set_tid_address procinfo dup3 fcntl getid umask setuid setgid setpgid getpgid getpgrp setsid getsid kill tkill tgkill rt_sigaction rt_sigprocmask rt_sigsuspend'.split(): owner[o] = 'W11 adapter ax_proc_sys_*'
 for o in 'open openat fstat fstatat lseek getdents64 mkdir unlink readlinkat fd_read fd_write chdir getcwd pipe2'.split(): owner[o] = 'L07 vfs'
