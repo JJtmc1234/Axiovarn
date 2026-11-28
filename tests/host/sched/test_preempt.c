@@ -27,12 +27,14 @@ struct ax_thread *ax_sched_idle_thread(void) { return &idle_t; }
 size_t ax_sched_ready_count(void) { return ready_n; }
 uint64_t ax_sched_switch_count(void) { return switches; }
 void ax_sched_yield(void) { yields++; switches++; }
-int ax_sched_wake(struct ax_thread *t) { wakes++; (void)t; return 1; }
 /* Runaway guard: a wait that re-blocks again and again (its on_block script runs each time, so nothing ever ends
  * it) used to hang the test until the script's timeout. guarded() gives each section a block budget; when it is
  * spent the stub longjmps back and the section FAILS by name, quickly, as a CHECK. */
 static jmp_buf *runaway_jmp; static int budget_left;
 static void budget_tick(void) { if (runaway_jmp && --budget_left < 0) longjmp(*runaway_jmp, 1); }
+/* A wake in a loop is a runaway too (e.g. ax_waitq_expire re-finishing a timed node that was never unlinked: it never
+ * returns to the test, so only the stub can stop it). Wakes are charged to the same section budget. */
+int ax_sched_wake(struct ax_thread *t) { wakes++; (void)t; budget_tick(); return 1; }
 void ax_sched_block(void) { block_calls++; budget_tick(); if (on_block) { void (*f)(void) = on_block; f(); } }
 /* Stub of W08's ax_sched_block_intr: -ERESTARTSYS at once if sig_pending (no sleep, no on_block), else sleeps
  * like block; -ERESTARTSYS if wake_intr was called on us meanwhile. The real one runs in tests/host/sched. */
@@ -46,7 +48,7 @@ int ax_sched_block_intr(void)
 	current->intr_hit = 0;
 	return rc;
 }
-int ax_sched_wake_intr(struct ax_thread *t) { intr_wakes++; t->intr_hit = 1; return 1; }
+int ax_sched_wake_intr(struct ax_thread *t) { intr_wakes++; t->intr_hit = 1; budget_tick(); return 1; }
 uint64_t ax_ticks(void) { return ticks_now; }
 uint32_t ax_timer_hz(void) { return hz; }
 static void *hook_installed;
@@ -62,6 +64,7 @@ static void tick(int n) { while (n--) { ticks_now++; ax_sched_tick((struct ax_re
 static struct ax_waitq q = AX_WAITQ_INIT;
 static int r_a, r_b;
 
+static void bail_if_failed(void);
 static void blk_wake_one(void) { CHECK("wake_one_sees_waiter", !ax_waitq_empty(&q)); ax_waitq_wake_one(&q); }
 static void t_wake_one(void)
 {
@@ -70,6 +73,7 @@ static void t_wake_one(void)
 	CHECK("wake_one_returns_0", ax_waitq_wait(&q, AX_WAIT_FOREVER) == 0);
 	CHECK("wake_one_calls_sched_wake_once", wakes == w0 + 1);
 	CHECK("wake_one_queue_empty_after", ax_waitq_empty(&q));
+	bail_if_failed();   /* a stale node on a dead stack: the next call would walk it (ASan abort instead of a CHECK) */
 	CHECK("wake_one_noop_on_empty", ax_waitq_wake_one(&q) == 0);
 }
 
