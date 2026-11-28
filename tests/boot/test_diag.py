@@ -85,7 +85,7 @@ class DiagTest(unittest.TestCase):
 
     def launch(self, argv):
         """Own process group + hard `timeout -k` as a second line of defence."""
-        p = subprocess.Popen(["timeout", "-k", "3", "30", *argv], start_new_session=True)
+        p = subprocess.Popen(["timeout", "-k", "3", "120", *argv], start_new_session=True)
         _LIVE.add(p.pid)  # session leader: pgid == pid
         self.addCleanup(_reap, p.pid, p)
         return p
@@ -103,28 +103,49 @@ class DiagTest(unittest.TestCase):
              "-qmp", "unix:" + self.d + "/qmp.sock,server=on,wait=off",
              "-D", self.d + "/qemu.log", *extra])
 
+    def wait_serial(self, text, cap=60.0):
+        """Event-based wait: poll serial.log until text appears (guest has run)."""
+        end = time.time() + cap
+        while time.time() < end:
+            try:
+                if text in open(self.d + "/serial.log", errors="replace").read():
+                    return
+            except OSError:
+                pass
+            time.sleep(0.1)
+        self.fail("guest never printed %r within %ss" % (text, cap))
+
+    def dump_until_eip(self, eip, cap=60.0):
+        """Dump repeatedly until the guest sits at its jmp $ (EIP=eip), no fixed sleeps."""
+        end = time.time() + cap
+        while True:
+            rc, info = self.diag("dump")
+            regs = open(self.d + "/regs.txt").read() if rc == 0 else ""
+            if eip in regs or time.time() > end:
+                return rc, info, regs
+            time.sleep(0.2)
+
     def diag(self, *a):
         r = subprocess.run([sys.executable, DIAG, *a, "--run-dir", self.d],
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=90)
         return r.returncode, json.loads(r.stdout)
 
     def test_dump_on_hang(self):
         self.start(HANG, "-no-reboot")
-        time.sleep(1.5)
-        rc, info = self.diag("dump")
+        self.wait_serial("AXV-TEST BEGIN x\n")
+        rc, info, regs = self.dump_until_eip("EIP=00007c0e")
         self.assertEqual((rc, info["verdict"]), (0, "ok"))
         self.assertIn("AXV-TEST BEGIN x", open(self.d + "/serial-tail.txt").read())
-        regs = open(self.d + "/regs.txt").read()
-        self.assertIn("EIP=00007c0e", regs)  # the jmp $ in the hang fixture
+        self.assertIn("EIP=00007c0e", regs)  # the jmp $ in the hang fixture  # the jmp $ in the hang fixture
 
     def test_triple_fault(self):
         self.start(TRIPLE, "-no-reboot", "-d", "cpu_reset,guest_errors")
-        rc, info = self.diag("watch")
+        rc, info = self.diag("watch", "--wait", "60")
         self.assertEqual((rc, info["verdict"]), (126, "triple-fault"))
 
     def test_reset_loop(self):
         p = self.start(TRIPLE, "-d", "cpu_reset")
-        rc, info = self.diag("watch", "--kill")
+        rc, info = self.diag("watch", "--wait", "60", "--kill")
         self.assertEqual((rc, info["verdict"]), (126, "reset-loop"))
         self.assertEqual(p.wait(10), 0)  # timeout passes QEMU's own exit status (0 after quit)
 
@@ -140,7 +161,7 @@ class DiagTest(unittest.TestCase):
                      "-serial", "file:" + self.d + "/serial.log",
                      "-qmp", "unix:" + sock + ",server=on,wait=off"])
         open(os.path.join(self.d, "qmp.path"), "w").write(sock + "\n")
-        time.sleep(1.5)
+        self.wait_serial("AXV-TEST BEGIN x\n")
         rc, info = self.diag("dump")
         self.assertEqual((rc, info["verdict"]), (0, "ok"))
 
