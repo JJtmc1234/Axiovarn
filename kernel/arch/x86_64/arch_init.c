@@ -130,7 +130,10 @@ static int arch_mm_init(void)
 	rc = ax_paging_init(hhdm);
 	if (rc != 0)
 		MM_FAIL("ax_paging_init", rc);
-	/* T034 F1: Limine maps the whole HHDM read/write/execute; data frames never need X through it. */
+	/* T034 F1: Limine maps the whole HHDM read/write/execute; data frames never need X through it.
+	 * MUST run on the BSP before any AP is started: there is no TLB shootdown, so other CPUs would
+	 * keep executable translations. UNTESTED: 1 GiB leaves and RAM above 256 MiB (QEMU only had
+	 * 2 MiB and 4 KiB leaves), and real hardware. */
 	{
 		uint64_t had_nx = 0;
 		int64_t n = ax_hhdm_enforce_nx(hhdm, &had_nx);
