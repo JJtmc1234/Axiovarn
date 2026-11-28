@@ -269,5 +269,28 @@ class Diag(unittest.TestCase):
         self.assertEqual(p.returncode, 0)
 
 
+class QmpPath(unittest.TestCase):
+    def test_qmp_path_file_used(self):
+        d = tempfile.mkdtemp()
+        sock = os.path.join(tempfile.mkdtemp(), "q")
+        open(sock, "w").close()
+        with open(os.path.join(d, "qmp.path"), "w") as f:
+            f.write(sock + "\n")
+        diag = os.path.join(d, "fakediag.py")
+        with open(diag, "w") as f:
+            f.write("import sys,os\nopen(os.path.join(sys.argv[3],'dump.ran'),'w')\n")
+        p, s, _ = run_in(d, 1, ["sleep", "60"], ["--diag", diag])
+        self.assertEqual(p.returncode, 124)
+        self.assertTrue(os.path.exists(os.path.join(d, "dump.ran")))
+
+    def test_qmp_path_pointing_nowhere_skips(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "qmp.path"), "w") as f:
+            f.write("/nonexistent/q\n")
+        p, s, _ = run_in(d, 1, ["sleep", "60"], [])
+        self.assertEqual(p.returncode, 124)
+        self.assertIn("skipped", s["diag"])
+
+
 if __name__ == "__main__":
     unittest.main()

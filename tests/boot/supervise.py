@@ -6,7 +6,7 @@ Usage: supervise.py --timeout S --run-dir D [--grace S] [--ok-codes 0,33]
                     [--diag-watch] [--diag PATH] -- <cmd...>
 
 Diagnostics (W13's diag.py, next to this file unless --diag is given): on
-timeout, BEFORE teardown, `diag.py dump --run-dir D` runs if D/qmp.sock exists
+timeout, BEFORE teardown, `diag.py dump --run-dir D` runs if the QMP socket exists (path in D/qmp.path, else D/qmp.sock)
 (10s cap; any failure is logged and never changes the 124). With --diag-watch,
 `diag.py watch --run-dir D` runs as a sidecar; if it exits 126 (reset loop,
 triple fault, panic) while the command is still running, the command is torn
@@ -133,10 +133,23 @@ class Watcher:
         return self.seen >= self.need
 
 
+def qmp_present(run_dir):
+    """QMP socket exists: path named in D/qmp.path (short path, see run.sh),
+    else D/qmp.sock."""
+    try:
+        with open(os.path.join(run_dir, "qmp.path")) as f:
+            path = f.read().strip()
+        if path:
+            return os.path.exists(path)
+    except OSError:
+        pass
+    return os.path.exists(os.path.join(run_dir, "qmp.sock"))
+
+
 def diag_dump(diag, run_dir):
     """Best effort: never raises, never alters the caller's result."""
-    if not os.path.exists(os.path.join(run_dir, "qmp.sock")):
-        return "skipped (no qmp.sock)"
+    if not qmp_present(run_dir):
+        return "skipped (no QMP socket)"
     if not os.path.isfile(diag):
         return "skipped (no diag.py)"
     try:
