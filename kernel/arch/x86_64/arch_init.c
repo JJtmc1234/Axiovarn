@@ -58,6 +58,7 @@
 #include <ax/time.h>
 #include "madt_glue.h"   /* W06: ax_acpi_madt_init, ax_acpi_apply_nmi */
 #include "lapic.h"       /* W05 (arch-private) */
+#include <ax/ipi.h>      /* W05 T034 */
 #include "pic.h"         /* W04 */
 #ifdef AXV_SELFTEST
 #include "test_axv.h"    /* W13: ax_arch_selftest */
@@ -200,6 +201,8 @@ static void arch_irq_init(void)
 	ax_irq_register_noeoi(39, ax_pic_spurious_irq, 0);
 	ax_irq_register_noeoi(47, ax_pic_spurious_irq, 0);
 	ax_irq_register_noeoi(0xFF, lapic_spurious_irq, 0);   /* LAPIC spurious: no EOI */
+	if (ax_ipi_init() != 0)   /* T034: reserve the IPI vectors 0xF0..0xF3; silent on success */
+		ax_log(AX_LOG_WARN, "arch: IPI vectors unavailable");
 	/* TODO(HPET): not wired. HPET is MMIO (needs ax_mmio_map) and needs an ACPI table lookup.
 	 * ax_hpet_init() must NOT be called until then; the PIT is the reference clock. */
 	if (ax_clock_init() != 0)

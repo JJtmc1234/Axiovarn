@@ -11,6 +11,7 @@ unsigned ax_arch_selftest(void)
 	f += axv_test_exceptions();
 	f += axv_test_fpu();
 	f += axv_test_lapic();
+	f += axv_test_ipi();
 	f += axv_test_spurious();
 	f += axv_test_timer();
 	f += axv_test_delay();

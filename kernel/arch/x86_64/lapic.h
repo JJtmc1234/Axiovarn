@@ -66,6 +66,12 @@ uint64_t lapic_phys_base(void);           /* physical base in use (0 in x2APIC m
 uint32_t lapic_read(uint32_t off);
 void     lapic_write(uint32_t off, uint32_t val);
 
+/* Send an IPI (T034). mode = AX_ICR_MODE_*, flags = AX_ICR_* (lapic_icr.h; a plain fixed IPI
+ * is AX_ICR_LEVEL_ASSERT). 0 ok, -1 invalid request, -2 LAPIC not ready, -3 xAPIC busy timeout.
+ * Use this, not lapic_write(), for the ICR: in x2APIC mode the ICR is one 64-bit MSR and
+ * lapic_write(LAPIC_REG_ICR_HI) would address a nonexistent MSR (#GP). */
+int ax_lapic_ipi(uint32_t dest_apic_id, uint8_t vector, unsigned mode, uint32_t flags);
+
 /* Program LINT0/LINT1 as NMI; flags are the MADT NMI flags (bit1 active low, bit3 level). */
 void lapic_set_nmi(uint8_t lint, uint16_t madt_flags);
 

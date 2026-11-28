@@ -7,6 +7,7 @@
  * ax_irq_eoi() is defined here (the LAPIC is the only EOI target on the APIC path).
  */
 #include "lapic.h"
+#include "lapic_icr.h"
 #include <stddef.h>
 #include <ax/mmio.h>
 #include <ax/log.h>   /* ax_log, ax_panic (L06) */
@@ -33,6 +34,22 @@ static bool     x2apic;
 static bool     ready;
 static volatile uint64_t spurious_count;
 
+#ifdef AX_HOST_TEST
+/* Host unit tests (tests/host/test_ipi.c) include this file with a fake LAPIC: MSRs go to
+ * ax_host_rdmsr/ax_host_wrmsr, MMIO is a plain buffer, no privileged instruction runs. */
+extern uint64_t ax_host_rdmsr(uint32_t msr);
+extern void ax_host_wrmsr(uint32_t msr, uint64_t v);
+static inline uint64_t rdmsr_(uint32_t msr) { return ax_host_rdmsr(msr); }
+static inline void wrmsr_(uint32_t msr, uint64_t v) { ax_host_wrmsr(msr, v); }
+static inline void cpuid_(uint32_t leaf, uint32_t *a, uint32_t *b, uint32_t *c, uint32_t *d)
+{
+    (void)leaf; *a = *b = *c = *d = 0;
+}
+static inline uint64_t irq_save_(void) { return 0; }
+static inline void irq_restore_(uint64_t f) { (void)f; }
+static inline void cpu_relax_(void) { }
+static inline void mfence_(void) { }
+#else
 static inline uint64_t rdmsr_(uint32_t msr)
 {
     uint32_t lo, hi;
@@ -49,6 +66,21 @@ static inline void cpuid_(uint32_t leaf, uint32_t *a, uint32_t *b, uint32_t *c, 
 {
     __asm__ volatile("cpuid" : "=a"(*a), "=b"(*b), "=c"(*c), "=d"(*d) : "a"(leaf), "c"(0));
 }
+
+static inline uint64_t irq_save_(void)
+{
+    uint64_t f;
+    __asm__ volatile("pushfq; popq %0; cli" : "=r"(f) :: "memory");
+    return f;
+}
+static inline void irq_restore_(uint64_t f)
+{
+    if (f & (1u << 9))
+        __asm__ volatile("sti" ::: "memory");
+}
+static inline void cpu_relax_(void) { __asm__ volatile("pause" ::: "memory"); }
+static inline void mfence_(void) { __asm__ volatile("mfence" ::: "memory"); }
+#endif
 
 uint32_t lapic_read(uint32_t off)
 {
@@ -182,6 +214,65 @@ int lapic_init(uint64_t hhdm_offset, uint64_t madt_phys, uint32_t flags)
     lapic_enable_this_cpu();
     return 0;
 }
+
+/*
+ * Send an IPI (T034). Returns 0, -1 invalid request (see ax_icr_encode), -2 LAPIC not
+ * initialised, -3 xAPIC delivery status stuck busy (timeout; nothing, or possibly the
+ * IPI itself, was sent: the caller must treat the target as unreachable).
+ *
+ * xAPIC: wait for the previous send to finish, write ICR_HI then ICR_LO with interrupts off
+ * (an IPI sent from an interrupt handler between the two writes would otherwise change the
+ * destination), then wait for delivery status to clear. Both waits are bounded.
+ * x2APIC: one 64-bit wrmsr to 0x830; no delivery status exists. An mfence goes first so
+ * earlier stores (e.g. a queued work item) are visible before the IPI, because WRMSR to the
+ * ICR is not serialising. That ordering rule, the ICR layout and the xAPIC "write ICR_HI then
+ * ICR_LO" order are FROM MEMORY of the SDM, UNVERIFIED AGAINST THE MANUAL.
+ */
+#define ICR_SPIN_MAX 1000000u
+
+static int icr_wait_idle(void)
+{
+    for (unsigned n = 0; n < ICR_SPIN_MAX; n++) {
+        if (!(lapic_read(LAPIC_REG_ICR_LO) & AX_ICR_DELIVS))
+            return 0;
+        cpu_relax_();
+    }
+    return -1;
+}
+
+int ax_lapic_ipi(uint32_t dest_apic_id, uint8_t vector, unsigned mode, uint32_t flags)
+{
+    struct ax_icr icr;
+    if (!ready)
+        return -2;
+    if (ax_icr_encode(&icr, x2apic, dest_apic_id, vector, mode, flags))
+        return -1;
+    int rc = 0;
+    uint64_t f = irq_save_();
+    if (x2apic) {
+        mfence_();
+        wrmsr_(MSR_X2APIC_BASE + (LAPIC_REG_ICR_LO >> 4), ax_icr_x2apic_value(&icr));
+    } else if (icr_wait_idle()) {
+        rc = -3;
+    } else {
+        lapic_write(LAPIC_REG_ICR_HI, icr.hi);
+        lapic_write(LAPIC_REG_ICR_LO, icr.lo);
+        if (icr_wait_idle())
+            rc = -3;
+    }
+    irq_restore_(f);
+    return rc;
+}
+
+#ifdef AX_HOST_TEST
+/* Put the driver into a settled state without touching MSRs/CPUID (host tests only). */
+void lapic_host_attach(int x2, void *mmio)
+{
+    x2apic = x2 != 0;
+    lapic_mmio = (volatile uint8_t *)mmio;
+    ready = true;
+}
+#endif
 
 /* ---- Entry points used by arch_init (arch_internal.h) and ax/irq.h ---- */
 
