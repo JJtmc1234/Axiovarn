@@ -121,7 +121,7 @@ class T(unittest.TestCase):
 class EndToEnd(unittest.TestCase):
     """Real supervise.py + axv-test with a fake guest that prints ESC + banner, then idles."""
 
-    def run_guest(self, script, banner, timeout):
+    def run_guest(self, script, banner, timeout, suites=()):
         import json
         import subprocess
         import sys
@@ -137,7 +137,8 @@ class EndToEnd(unittest.TestCase):
             t0 = time.monotonic()
             p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--json",
                                 "--image", img, "--name", "g", "--timeout", str(timeout),
-                                "--expect-banner", banner], env=env,
+                                ] + (["--expect-banner", banner] if banner else [])
+                               + [a for s in suites for a in ("--expect-suite", s)], env=env,
                                capture_output=True, text=True)
             return p.returncode, json.loads(p.stdout)["cases"][0], time.monotonic() - t0
 
@@ -147,6 +148,23 @@ class EndToEnd(unittest.TestCase):
             "Axiovarn kernel booted", 30)
         self.assertEqual((rc, c["outcome"]), (0, "pass"), c)
         self.assertLess(dt, 15)
+
+    CUT_END = ("#!/bin/sh\nprintf '\\033[2J\\033[1;1HAxiovarn kernel booted\\r\\n"
+               "AXV-TEST BEGIN boot\\nAXV-TEST PASS boot.a\\nAXV-TEST END boot pass=7 fa' > @LOG@\n"
+               "sleep 60\n")
+    CUT_BEGIN = ("#!/bin/sh\nprintf 'Axiovarn kernel booted\\nAXV-TEST BEGIN boot\\nAXV-TEST PA' > @LOG@\n"
+                 "sleep 60\n")
+
+    def test_banner_only_ignores_cut_end(self):  # deterministic L02-W15 race
+        for script in (self.CUT_END, self.CUT_BEGIN):
+            rc, c, _ = self.run_guest(script, "Axiovarn kernel booted", 20)
+            self.assertEqual((rc, c["outcome"]), (0, "pass"), c)
+            self.assertEqual(c["suites"], {})
+
+    def test_same_cut_log_with_expect_suite_never_passes(self):
+        for script in (self.CUT_END, self.CUT_BEGIN):
+            rc, c, _ = self.run_guest(script, None, 3, suites=("boot",))
+            self.assertEqual((rc, c["outcome"]), (2, "timeout"), c)  # END incomplete
 
     def test_no_banner_times_out(self):
         rc, c, _ = self.run_guest("#!/bin/sh\necho nothing > @LOG@\nsleep 60\n",
