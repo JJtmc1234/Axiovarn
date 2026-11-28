@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test for preempt.c / waitq.c (pure logic). L05-W09.
  * The scheduler core and timer are stubbed: ax_sched_block() does not switch,
  * it runs `on_block`, a script standing in for "other contexts run while this

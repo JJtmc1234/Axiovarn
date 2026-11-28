@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test for kernel/core/printk.c (W06). Fake serial captures output.
  * Build and run: clang -std=gnu11 -Ikernel/include tests/host/printk/test_printk.c kernel/core/printk.c -o /tmp/test_printk && /tmp/test_printk */
 #include <stdio.h>

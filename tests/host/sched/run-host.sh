@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Host test for kernel/sched. Usage: sh tests/host/sched/run-host.sh  (from repo root)
 # SCHED_DEFS="-DAX_SCHED_TEST_NO_FPU_SAVE" builds a negative control (expected to FAIL fpu cases).
 set -e

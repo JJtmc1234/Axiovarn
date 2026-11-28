@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test: fixup table lookup and user range check (HOST, not QEMU). */
 #include <stdio.h>
 #include <ax/fixup.h>

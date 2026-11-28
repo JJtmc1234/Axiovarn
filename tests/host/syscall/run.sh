@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Host unit test of kernel/syscall (dispatcher, usercopy, handlers) with ASan+UBSan. Owner: L05-W10.
 # Scratch under $AX_TMP (set by tests/host/run-all.sh), else $AX_CACHE, else ~/.cache/axiovarn/L05-W10 (never /tmp), deleted on exit.
 # Exit codes: 0 pass, 77 skip (no C compiler; reason on the last line), anything else fail. Output uses AXV-TEST markers; exit 0 only if fail=0.

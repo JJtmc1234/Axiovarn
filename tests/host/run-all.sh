@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Run all host tests (string, printk, serial) and report pass/fail for each.
 # Scratch goes under ~/.cache/axiovarn/L06-W05/ (override: AX_CACHE), deleted on exit. Never /tmp.
 # Exit 0 only if every test passed.

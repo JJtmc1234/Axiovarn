@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test only: rename our functions so they don't clash with libc. */
 #define memcpy ax_memcpy
 #define memmove ax_memmove
