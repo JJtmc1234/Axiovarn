@@ -5,7 +5,9 @@
 
 #include <stdint.h>
 
-/* Segment selectors. User order (data before code) matches SYSRET with STAR[63:48] = 0x10. */
+/* Segment selectors. User order (data before code) is what SYSRET needs: STAR[63:48] = 0x13 (user base 0x10 with RPL 3),
+ * so SYSRET yields SS = 0x1b and CS = 0x23. With base 0x10, SS came back 0x18 (RPL 0) and the next ring-3 iretq
+ * faulted #GP(0x18); observed in QEMU by L05-W12. The vendor RPL behaviour is from memory, unverified against the manuals. */
 #define AX_SEL_NULL    0x00
 #define AX_SEL_KCODE   0x08
 #define AX_SEL_KDATA   0x10
