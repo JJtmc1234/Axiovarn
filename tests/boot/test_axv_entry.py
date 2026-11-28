@@ -71,6 +71,31 @@ class T(unittest.TestCase):
             self.assertEqual(r["outcome"], "pass", r)
         self.assertEqual(r["suites"], {})
 
+    def test_suspected_firmware_hang_flag(self):
+        esc = "\x1b[2J\x1b[001;001H\x1b[=3h" * 3      # 113-ish bytes of escapes only
+        kw = dict(expect_suites=[], expect_banner="Axiovarn kernel booted", firmware="uefi")
+        r = judge(esc, 124, **kw)
+        self.assertEqual((r["outcome"], r["note"]), ("timeout", "suspected_firmware_hang"))
+        self.assertIn("suspected_firmware_hang", E.text_report([r]))
+        # Limine text present: not flagged
+        self.assertIsNone(judge(esc + "limine: Loading kernel\n", 124, **kw)["note"])
+        # banner seen is not a timeout at all
+        self.assertEqual(judge(esc + "Axiovarn kernel booted\n", 124, **kw)["note"],
+                         "completed_before_timeout_kill")
+        # BIOS: not flagged
+        r = judge(esc, 124, **dict(kw, firmware="bios"))
+        self.assertEqual((r["outcome"], r["note"]), ("timeout", None))
+        # plenty of non-Limine text (>= 200 bytes): not flagged
+        self.assertIsNone(judge("x" * 300, 124, **kw)["note"])
+
+    def test_suspected_firmware_hang_reports_rip(self):
+        case = types.SimpleNamespace(firmware="uefi", expect_banner="b")
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "regs.txt"), "w") as f:
+                f.write("CPU#0\nRAX=1 RIP=000000000ef57a03 RFL=00000293\n")
+            self.assertEqual(E.suspected_firmware_hang(case, "", d),
+                             "suspected_firmware_hang rip=0xef57a03")
+
     def test_no_expectations_is_harness_error(self):
         case = types.SimpleNamespace(name="c", timeout=5, expect_suites=[], expect_banner=None,
                                      image="x", accel="auto", memory="256M", smp=1)
@@ -173,6 +198,12 @@ class EndToEnd(unittest.TestCase):
             None, 20, suites=("fx",))
         self.assertEqual((rc, c["outcome"]), (1, "fail"), c)
         self.assertIn("35", c["reason"])
+
+    def test_e2e_uefi_escape_only_guest_is_flagged_not_passed(self):
+        esc = "\\033[2J\\033[001;001H\\033[=3h\\033[2J\\033[8;042;160t"
+        rc, c, _ = self.run_guest("#!/bin/sh\nprintf '%s' '" + esc + "' > @LOG@\nsleep 60\n",
+                                  "Axiovarn kernel booted", 3)
+        self.assertEqual((rc, c["outcome"], c["note"]), (2, "timeout", "suspected_firmware_hang"), c)
 
     def test_no_banner_times_out(self):
         rc, c, _ = self.run_guest("#!/bin/sh\necho nothing > @LOG@\nsleep 60\n",
