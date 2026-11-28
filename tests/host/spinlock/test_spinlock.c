@@ -115,6 +115,11 @@ __attribute__((unused)) static void *handoff_thread(void *arg)
 
 int main(void)
 {
+    struct rlimit rl;
+    int dump = prctl(PR_GET_DUMPABLE, 0, 0, 0, 0);
+    getrlimit(RLIMIT_CORE, &rl);
+    printf("nocore: PR_GET_DUMPABLE=%d RLIMIT_CORE=%lu\n", dump, (unsigned long)rl.rlim_cur);
+    if (dump != 0 || rl.rlim_cur != 0) { printf("AXV-TEST FAIL nocore.constructor-not-active\n"); return 1; }
 #if defined(T_SMP)
     suite_ = "spinlock_smp";
     printf("AXV-TEST BEGIN %s\n", suite_);
@@ -191,6 +196,24 @@ int main(void)
         ax_spin_unlock_keep_irq(&rq);
         ax_spin_irq_restore(f);                               /* A resumes: restore only */
         CHECK(fake_if == 0x200 && rq.next == rq.owner);
+    }
+
+    /* two-lock hand-off (block path): waitq (irqsave) + rq (plain), new context releases rq
+     * then waitq with handoff_release only; sleeper restores IF once, with irq_restore only */
+    {
+        struct ax_spinlock wq = AX_SPINLOCK_INIT, rq = AX_SPINLOCK_INIT; uint64_t f; pthread_t b;
+        fake_if = 0x200;
+        ax_spin_lock_irqsave(&wq, &f);
+        ax_spin_lock(&rq);                                    /* IF already 0: plain lock */
+        struct { struct ax_spinlock *l; } r1 = { &rq }, r2 = { &wq };
+        pthread_create(&b, NULL, handoff_thread, &r1); pthread_join(b, NULL);   /* rq first */
+        CHECK(ax_spin_trylock(&rq) == 1);                     /* rq free, waitq still held */
+        ax_spin_unlock(&rq);
+        CHECK(ax_spin_trylock(&wq) == 0);
+        pthread_create(&b, NULL, handoff_thread, &r2); pthread_join(b, NULL);   /* then waitq */
+        CHECK(fake_if == 0);
+        ax_spin_irq_restore(f);
+        CHECK(fake_if == 0x200 && rq.next == rq.owner && wq.next == wq.owner);
     }
 
 #elif defined(T_UP)

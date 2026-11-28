@@ -44,19 +44,33 @@
  *      does not re-enable interrupts that the outer one disabled. Restore in reverse
  *      order (LIFO) of acquisition.
  *   4. Never sleep, yield, or call anything that can schedule while holding a lock,
- *      EXCEPT the run-queue lock handed over by schedule() (see HAND-OFF).
+ *      EXCEPT the run-queue lock handed over by schedule() AND the one lock a caller
+ *      passes to ax_sched_block_unlock() (the global waitq lock); see HAND-OFF.
  *   5. Code that is today protected only by "disable interrupts" (ax_sched_irq_save)
  *      is correct on one CPU; on SMP it also needs a lock. Replace it with
  *      ax_spin_lock_irqsave(&lock, &f) where it guards shared data. The audit (W07)
  *      decides where.
  *
- * HAND-OFF (scheduler). The run-queue lock is held ACROSS ax_ctx_switch(): the old context
- * takes it, switches, and the NEW context releases it on the same CPU. The ticket state
- * {next, owner} does not care who unlocks, so this is legal with exactly this pairing:
+ * HAND-OFF (scheduler). The run-queue lock (1b) is held ACROSS ax_ctx_switch(): the old
+ * context takes it, switches, and the NEW context releases it on the same CPU. The ticket
+ * state {next, owner} does not care who unlocks, so this is legal with exactly this pairing.
+ * Yield path:
  *     old context A:  ax_spin_lock_irqsave(&rq, &f);   ... ax_ctx_switch(...)
  *     new context B:  ax_spin_handoff_release(&rq);     (IF stays 0; no irq restore here)
  *     A, when resumed: ax_spin_irq_restore(f);          (ONLY this, NEVER unlock_irqrestore:
  *                                                        that would unlock a second time)
+ * Block path (ax_sched_block_unlock): ONE more lock, the global waitq lock (1a), is handed
+ * over across the same switch via the scheduler's pending_unlock slot:
+ *     sleeper:  ax_spin_lock_irqsave(&waitq, &f);  ... ax_sched_block_unlock(&waitq)
+ *               inside it rq is taken with PLAIN ax_spin_lock (IF is already 0); only the
+ *               waitq lock carries the caller's flags f
+ *     new context: releases rq (1b) FIRST, then the waitq lock (1a), both with
+ *               ax_spin_handoff_release (never unlock_irqrestore)
+ *     sleeper, when resumed: ax_spin_irq_restore(f) only; unlock_irqrestore on NEITHER lock.
+ * Exactly ONE non-rq lock can be handed over (one pending_unlock slot).
+ * NO-SWITCH RETURNS: if schedule() decides not to switch (nothing else to run, or next ==
+ * prev, e.g. idle calling block/yield), the SAME context releases the lock(s) itself, in the
+ * same order (rq, then waitq), and then restores interrupts with ax_spin_irq_restore(f).
  * A brand-new thread's entry must unlock FIRST and only then enable interrupts (restore
  * 0x200), never the other way round. ax_spin_handoff_release == ax_spin_unlock_keep_irq ==
  * plain ax_spin_unlock (they never touch the interrupt flag); the names exist so the
@@ -117,6 +131,10 @@ struct ax_spinlock {
 #define AX_SPINLOCK_INIT { 0, 0, 0 }
 /* Provided by the kernel when AX_SPIN_DEBUG is set. Does not return. */
 void ax_spin_deadlock(const struct ax_spinlock *lock) __attribute__((noreturn));
+/* TEST ONLY: if non-NULL, ax_spin_deadlock() calls it after printing the report and BEFORE
+ * panicking. The hook must not return normally (a test jumps out of it); if it does return,
+ * the kernel panics as usual. Never set in production code. */
+extern void (*ax_spin_test_hook)(const struct ax_spinlock *lock);
 #else
 #define AX_SPINLOCK_INIT { 0, 0 }
 #endif

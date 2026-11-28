@@ -22,4 +22,4 @@ Fair ticket lock: `next` (ticket dispenser) and `owner` (ticket being served), b
 Level 1 scheduler runqueue/waitq, 2 memory manager (pmm, heap, aspace), 3 device and irq tables, 4 log/console. Take lower levels first, release in reverse. Same-level locks together only in address order.
 
 ## Test evidence (host, this machine)
-See the commit message of the T034 commit for counts and the negative-control rate.
+Host: SMP 24 checks, UP 9, debug 10+10, ASan/UBSan/TSan. Negative control (lock compiled out) usually loses increments: 19 to 20 of 20 trials per run (once 19, usually 20), never 0. Kernel QEMU evidence: see the commit message of the suite commit (tests/qemu/spinlock.sh).
