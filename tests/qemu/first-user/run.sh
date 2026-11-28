@@ -4,6 +4,7 @@
 #   CASE: ok | exit7 | fault | bad_magic | et_dyn | entry_kernel | entry_noncanon | truncated | no_load | null_image | no_thread | default_policy_unseeded
 # Builds the committed HEAD of THIS checkout (git archive) with kernel/core/main.c replaced by tests/qemu/first-user/main.c, flags
 # -DAX_FIRST_USER_BOOT -DAX_SCHED_BOOT -DAX_EXEC_ENABLE -DAX_EXEC_INSECURE_AT_RANDOM -DAX_BOOT_TEST=1, mutates the ELF per CASE,
+# DEFAULT = REAL mode (dispatcher + W10 boot exit slot, -DAX_SYSCALL_BOOT -DAX_TEST_BUILD, no test hook); AX_FU_REAL=0 = secondary test-hook set.
 # boots QEMU/KVM headless (UEFI; AX_QEMU_BIOS=1 for plain BIOS), 30 s timeout. rc 124 is a FAILURE (hang). Prints `case rc`.
 # Verdict per case = expected rc (ok 33, all others 35) AND a case-specific serial line. exit 1 on mismatch. fault = "kernel panics on a user fault, does not survive".
 # Hygiene: private mktemp -d under ${AX_QEMU_WORK:-~/.cache/axiovarn/first-user}, removed on exit (AX_QEMU_KEEP=1 keeps it).
@@ -45,7 +46,7 @@ cflags="-DAX_FIRST_USER_BOOT -DAX_SCHED_BOOT -DAX_EXEC_ENABLE -DAX_EXEC_INSECURE
 [ "$case" = null_image ] && cflags="$cflags -DAX_FU_TEST_NULL_IMAGE"
 [ "$case" = no_thread ] && cflags="$cflags -DAX_FIRST_USER_TEST_FAIL_THREAD"
 if [ "$case" = default_policy_unseeded ]; then cflags=${cflags/-DAX_EXEC_INSECURE_AT_RANDOM/}; cflags="$cflags -DAX_FU_TEST_NO_RNG_BOOT"; fi
-real=${AX_FU_REAL:-0}   # 1 = REAL dispatcher + W10 boot ops (needs W10's boot-exit slot in HEAD), no test hook
+real=${AX_FU_REAL:-1}   # DEFAULT 1 = REAL dispatcher + W10 boot ops (boot exit slot is in main), no test hook; AX_FU_REAL=0 = secondary hook set
 [ "$real" = 1 ] && cflags="$cflags -DAX_SYSCALL_BOOT -DAX_TEST_BUILD -DAX_FU_REAL_BOOT_OPS"
 cflags="$cflags ${AX_QEMU_EXTRA_CFLAGS:-}"
 cd "$work"
