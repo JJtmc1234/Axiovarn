@@ -30,7 +30,8 @@ static ax_sysret_t write_fd(uint64_t fd, uint64_t ubuf, uint64_t n)
     if (!OPS) return ENOSYS_R;
     if (!ax_user_range_ok(ubuf, n)) return AX_ERR(AX_EFAULT);
     if (n == 0) { /* still validates the fd, as Linux */
-        int64_t r = be_write(fd, kbuf, 0);
+        static const char probe = 0;           /* zero-length write: never dereferenced, but defined */
+        int64_t r = be_write(fd, &probe, 0);
         return r < 0 ? r : 0;
     }
     while (n) {
