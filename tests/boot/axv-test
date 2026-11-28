@@ -71,7 +71,8 @@ def _result(case, outcome, reason, exit_code=None, dur=0.0, run_dir="",
     return {"name": case.name, "outcome": outcome, "reason": reason,
             "exit_code": exit_code, "duration_s": round(dur, 3),
             "run_dir": run_dir, "suites": suites or {},
-            "problems": problems or [], "note": note}
+            "problems": problems or [], "note": note,
+            "devices": list(getattr(case, "devices", None) or [])}
 
 
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
@@ -166,6 +167,8 @@ def prepare_job(case):
         argv += ["--until-contains", case.expect_banner]
     env["AXV_DEBUG_EXIT"] = "1"
     argv += ["--", _run_sh()]
+    for dev in (getattr(case, "devices", None) or []):
+        argv += ["--device", dev]
     return {"name": case.name, "argv": argv, "env": env}
 
 
@@ -344,6 +347,7 @@ class AdHoc:
         self.expect_banner = a.expect_banner
         self.accel, self.memory, self.smp = a.accel, a.memory, a.smp
         self.firmware = a.firmware
+        self.devices = []
 
 
 def main(argv=None):

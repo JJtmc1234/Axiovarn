@@ -29,6 +29,18 @@ class T(unittest.TestCase):
         for c in A.load_cases(os.path.join(HERE, "cases", "fixtures")):
             self.assertEqual(c.firmware, "bios", c.name)
 
+    def test_devices(self):
+        base = "name=x\nimage=a.iso\n"
+        self.assertEqual(A.parse_case(base).devices, [])
+        self.assertEqual(A.parse_case(base + "devices=virtio-blk\n").devices, ["virtio-blk"])
+        self.assertEqual(A.parse_case(base + "devices= virtio-blk \n").devices, ["virtio-blk"])
+        self.bad(base + "devices=virtio-net\n", "unknown device 'virtio-net'; allowed: virtio-blk")
+        self.bad(base + "devices=virtio-blk,virtio-blk\n", "duplicate virtio-blk")
+        self.bad(base + "devices=\n", "empty entry")
+        self.bad(base + "devices=virtio-blk,\n", "empty entry")
+        self.bad(base + "devices=-drive file=/dev/sda\n", "unknown device")
+        self.assertEqual(A.parse_case(base + "devices=virtio-blk\n").to_dict()["devices"], ["virtio-blk"])
+
     def test_full(self):
         c = A.parse_case("# c\n\nname=x\nimage=/tmp/a\ntimeout=5\nexpect_suites=a, b\naccel=tcg\nmemory=2G\nsmp=2\n")
         self.assertEqual((c.timeout, c.memory_mib, c.smp, c.expect_suites), (5, 2048, 2, ["a", "b"]))
