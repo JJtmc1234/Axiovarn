@@ -32,7 +32,7 @@ void ax_udelay(uint32_t us) { (void)us; }
 static uint8_t *arena; static size_t arena_used;
 struct blk { void *v; size_t size; uint64_t phys; int live; };
 static struct blk blks[64]; static int nblk, alloc_calls, fail_at, last_flags, any_non32;
-static uint64_t phys_base_hi;   /* 0: below 4 GiB, else above */
+static uint64_t phys_base_hi; static int misalign_at; static uint64_t misalign_by;   /* 0: below 4 GiB, else above */
 void *ax_dma_alloc_flags(size_t size, size_t align, uint32_t flags, uint64_t *phys)
 {
     size_t a = align ? align : 1, off;
@@ -45,6 +45,7 @@ void *ax_dma_alloc_flags(size_t size, size_t align, uint32_t flags, uint64_t *ph
     memset(arena + off, 0, size);
     blks[nblk++] = (struct blk){ arena + off, size, (phys_base_hi ? phys_base_hi : 0x10000000ull) + off, 1 };
     if (!(flags & AX_DMA_32BIT) && !phys_base_hi) { /* a 64-bit-capable allocation may land above 4 GiB */ }
+    if (misalign_at && alloc_calls == misalign_at) blks[nblk - 1].phys += misalign_by;
     *phys = blks[nblk - 1].phys;
     if (flags & AX_DMA_32BIT) { if (*phys + size > (1ull << 32)) any_non32++; }
     return arena + off;
@@ -80,7 +81,7 @@ struct model {
     uint32_t xecp_dw;                     /* first extended capability, in dwords from BAR base */
     int ticks;
     uint32_t last_dcbaap_lo, last_dcbaap_hi; int dcbaap_hi_after_lo;
-    int bad_width;
+    int bad_width, hch_stuck, cnr_at_hcrst;
 };
 static struct model M;
 #define OPR(r) (M.op + (r))
@@ -99,7 +100,7 @@ static void m_write(void *c, uint32_t off, uint8_t w, uint64_t v)
     if (w != 4 || (off & 3) || off >= M.len) { M.bad_width++; return; }
     if (off == OPR(XHCI_OP_USBCMD)) {
         uint32_t nv = (uint32_t)v;
-        if (nv & XHCI_CMD_HCRST) { if (M.hcrst_steps >= 0) M.hcrst_left = M.hcrst_steps + 1; M.cmd = nv; return; }
+        if (nv & XHCI_CMD_HCRST) { M.cnr_at_hcrst = (int)M.cnr; if (M.hcrst_steps >= 0) M.hcrst_left = M.hcrst_steps + 1; M.cmd = nv; return; }
         if ((nv & XHCI_CMD_RS) && !(M.cmd & XHCI_CMD_RS)) { if (M.run_steps >= 0) M.run_left = M.run_steps + 1; if (M.run_steps == 0) M.hch = 0; }
         if (!(nv & XHCI_CMD_RS) && (M.cmd & XHCI_CMD_RS)) { if (M.halt_steps >= 0) M.halt_left = M.halt_steps + 1; if (M.halt_steps == 0) M.hch = 1; }
         M.cmd = nv; return;
@@ -122,7 +123,7 @@ static void m_write(void *c, uint32_t off, uint8_t w, uint64_t v)
 static void m_delay(void *c, uint32_t us)
 {
     (void)c; (void)us; M.ticks++;
-    if (M.hcrst_left > 0 && --M.hcrst_left == 0) { M.cmd = 0; M.hch = 1; M.cnr = 1; M.cnr_left = M.cnr_steps >= 0 ? M.cnr_steps + 1 : 0; }
+    if (M.hcrst_left > 0 && --M.hcrst_left == 0) { M.cmd = 0; M.hch = M.hch_stuck ? 0 : 1; M.cnr = 1; M.cnr_left = M.cnr_steps >= 0 ? M.cnr_steps + 1 : 0; }
     if (M.cnr && M.cnr_left > 0 && --M.cnr_left == 0) M.cnr = 0;
     if (M.halt_left > 0 && --M.halt_left == 0) M.hch = 1;
     if (M.run_left > 0 && --M.run_left == 0) M.hch = 0;
@@ -131,10 +132,11 @@ static void m_delay(void *c, uint32_t us)
 static const struct ax_xhci_hw HW = { m_read, m_write, m_delay, NULL, NULL };
 
 struct cfg { int slots, ports, intrs, scratch_hi, scratch_lo, ac64, csz, bios_owned, legacy, pagesize_4k, cap_len, running;
-             int len, hcrst, cnr, halt, run, bios, xecp_loop, xecp_wild; };
+             int len, hcrst, cnr, halt, run, bios, xecp_loop, xecp_wild;
+             int cnr0, hch_stuck; };   /* cnr0: CNR set at start for N steps (-1 never clears); hch_stuck: HCH never set after reset */
 static struct cfg C(void)
 {
-    struct cfg c = { 8, 4, 2, 0, 0, 1, 0, 0, 0, 1, 0x20, 0, 0x10000, 2, 3, 2, 2, 3, 0, 0 };
+    struct cfg c = { 8, 4, 2, 0, 0, 1, 0, 0, 0, 1, 0x20, 0, 0x10000, 2, 3, 2, 2, 3, 0, 0, 0, 0 };
     return c;
 }
 static void model_init(const struct cfg *c)
@@ -162,11 +164,12 @@ static void model_init(const struct cfg *c)
         for (k = 0; k < 100; k++) M.reg[M.xecp_dw + k] = 5u | (1u << 8);
     }
     if (c->xecp_wild) { M.reg[4] = (M.reg[4] & 0xFFFF) | (0xFFF0u << 16); }
-    M.cnr = 0;
+    M.hch_stuck = c->hch_stuck;
+    M.cnr = c->cnr0 != 0; M.cnr_left = c->cnr0 > 0 ? c->cnr0 : 0;
 }
 static void arena_reset(void)
 {
-    memset(blks, 0, sizeof blks); nblk = alloc_calls = fail_at = bad_free = any_non32 = 0; arena_used = 0; phys_base_hi = 0;
+    memset(blks, 0, sizeof blks); nblk = alloc_calls = fail_at = bad_free = any_non32 = misalign_at = 0; arena_used = 0; phys_base_hi = 0;
 }
 
 static struct ax_xhci X;
@@ -234,6 +237,30 @@ int main(void)
     c = C(); c.running = 1; r = run_setup(&c);                    /* running controller is halted first, then reset */
     CHECK(r == 0 && M.hch == 1); xhci_core_teardown(&X);
     CHECK(M.ticks > 0);
+
+    /* 5b. CNR is waited for BEFORE the reset is written, and HCH is waited for after it */
+    c = C(); c.cnr0 = 6; r = run_setup(&c); CHECK(r == 0 && M.cnr_at_hcrst == 0); xhci_core_teardown(&X);
+    c = C(); c.cnr0 = -1; r = run_setup(&c);
+    CHECK(r < 0 && log_lines == 1 && strstr(log_last, "before reset") && live_blocks() == 0 && M.cnr_at_hcrst == 0 && !(M.cmd & XHCI_CMD_HCRST));
+    c = C(); c.hch_stuck = 1; r = run_setup(&c);
+    CHECK(r < 0 && log_lines == 1 && strstr(log_last, "after reset") && live_blocks() == 0);
+
+    /* 5c. a 64-bit controller gets the full 64-bit DCBAAP (low dword first, then high) */
+    c = C(); model_init(&c); arena_reset(); phys_base_hi = 0x100000000ull; log_lines = 0; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len; r = xhci_core_setup(&X);
+    CHECK(r == 0 && X.dcbaa_phys >> 32 == 1 && M.reg[OPR(XHCI_OP_DCBAAP) / 4 + 1] == 1 && M.reg[OPR(XHCI_OP_DCBAAP) / 4] == (uint32_t)X.dcbaa_phys);
+    xhci_core_teardown(&X);
+
+    /* 5d. the core checks the allocator's alignment contract instead of trusting it */
+    c = C(); model_init(&c); arena_reset(); misalign_at = 1; misalign_by = 32; log_lines = 0; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len; r = xhci_core_setup(&X);
+    CHECK(r < 0 && log_lines == 1 && live_blocks() == 0 && bad_free == 0);
+    c = C(); c.scratch_lo = 2; model_init(&c); arena_reset(); misalign_at = 3; misalign_by = 64; log_lines = 0; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len; r = xhci_core_setup(&X);
+    CHECK(r < 0 && log_lines == 1 && live_blocks() == 0 && bad_free == 0);
+    c = C(); c.scratch_lo = 2; model_init(&c); arena_reset(); misalign_at = 2; misalign_by = 32; log_lines = 0; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len; r = xhci_core_setup(&X);
+    CHECK(r < 0 && log_lines == 1 && live_blocks() == 0 && bad_free == 0);
 
     /* 6. BIOS handoff */
     c = C(); c.legacy = 1; c.bios_owned = 1; c.bios = 5; r = run_setup(&c);
