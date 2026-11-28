@@ -196,6 +196,27 @@ def parse(text, expect_suites=None):
     return res
 
 
+def judge(text, expect_suites=None, expect_banner=None):
+    """One-call verdict for the entry point.
+
+    expect_banner: optional substring that must appear somewhere in the serial
+    output (e.g. a kernel boot banner). Returns a JSON-serialisable dict:
+    {"ok": bool, "reasons": [str], "banner_seen": bool|None, "result": Result.to_dict()}.
+    ok is True only if every suite passes, all expect_suites appeared, and the banner (if any) was seen.
+    """
+    if isinstance(text, (bytes, bytearray)):
+        text = bytes(text).decode("utf-8", errors="replace")
+    res = parse(text, expect_suites)
+    reasons = res.all_problems()
+    banner_seen = None
+    if expect_banner:
+        banner_seen = expect_banner in text
+        if not banner_seen:
+            reasons.append(f"expected banner {expect_banner!r} not found")
+    ok = res.ok and banner_seen is not False
+    return {"ok": ok, "reasons": reasons, "banner_seen": banner_seen, "result": res.to_dict()}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Judge an Axiovarn serial log from AXV-TEST markers.")
     ap.add_argument("log")

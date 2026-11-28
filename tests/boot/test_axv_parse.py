@@ -118,6 +118,23 @@ class T(unittest.TestCase):
         self.assertTrue(d["ok"])
 
 
+class Judge(unittest.TestCase):
+    def test_ok(self):
+        v = P.judge("kernel v1\n" + GOOD, ["fs"], "kernel v1")
+        self.assertTrue(v["ok"]); self.assertTrue(v["banner_seen"]); self.assertEqual(v["reasons"], [])
+
+    def test_banner_missing(self):
+        v = P.judge(GOOD, expect_banner="kernel v1")
+        self.assertFalse(v["ok"]); self.assertFalse(v["banner_seen"])
+
+    def test_no_banner_expected(self):
+        v = P.judge(GOOD); self.assertTrue(v["ok"]); self.assertIsNone(v["banner_seen"])
+
+    def test_missing_suite_and_failure_reasons(self):
+        v = P.judge("AXV-TEST BEGIN s\n", ["zzz"])
+        self.assertFalse(v["ok"]); self.assertTrue(v["reasons"]); json.dumps(v)
+
+
 class CLI(unittest.TestCase):
     def run_cli(self, text, *args):
         with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
