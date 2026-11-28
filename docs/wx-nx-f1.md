@@ -46,3 +46,18 @@ The 7 remaining FAILs are: `cpu_smep_on` and `cpu_smap_on` (both phases), `text_
 UNVERIFIED: real hardware, SMP (other CPUs, no TLB shootdown yet: the change must run before APs start, which it does today
 since there is no SMP bring-up), behaviour of XD on 1 GiB leaves (none exist in this QEMU configuration, 1G=0), and RAM above
 256 MiB. Only 2 MiB and 4 KiB leaves were exercised.
+
+## Verification of THIS fix-only branch (agent/L04-W03-f1-hhdm-nx2, no audit code)
+
+Measured on this branch's tip, QEMU q35 256M 1 CPU UEFI, KVM `-cpu host` and TCG `-cpu max`:
+- `make iso` default and with `-DAX_BOOT_TEST=1`: rc 0, 0 warnings.
+- Default boot (25 s, no markers so axv-test times out by design, exit 2): log identical to main a1851973 (addresses
+  masked) except the one added line `arch: HHDM made non-executable (2621 leaves changed, 0 already NX)`; same on TCG.
+- Boot suite (`-DAX_BOOT_TEST=1`): exit 0, 19 PASS 0 FAIL 8 SKIP on KVM and on TCG, same as main.
+- `coredumpctl list --since -1min`: no entries from these runs.
+Full-flag, usermode and wxaudit numbers above come from the stacked audit+fix tree (agent/L04-W03-f1-hhdm-nx); the fix
+code is byte-identical between the two branches except the explanatory comment in `arch_init.c`.
+
+Residual risks (UNVERIFIED): 1 GiB leaves and RAM above 256 MiB were not exercised (this QEMU setup has only 2 MiB and
+4 KiB leaves, 256 MiB); real hardware; SMP: the call must stay before any AP is started (no TLB shootdown), now noted in
+`arch_init.c`.
