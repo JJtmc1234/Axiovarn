@@ -111,12 +111,27 @@ def judge_log(case, text, parse):
     return (not reasons), "; ".join(reasons) or "ok", suites, problems
 
 
+def _image_problem(case):
+    """W04's check: message with a build hint if the image is missing, else None."""
+    fn = getattr(case, "image_problem", None)
+    if fn:
+        return fn()
+    try:
+        import axv_case
+        return axv_case.image_problem(case.image, getattr(case, "unresolved", ()))
+    except (ImportError, AttributeError):
+        return None if os.path.exists(case.image) else "image not found: %s" % case.image
+
+
 def prepare_job(case):
     """Return (job dict for axv_parallel) or a harness_error result."""
     unresolved = getattr(case, "unresolved", None)
     if unresolved:
         return _result(case, "harness_error",
                        "unresolved variable(s) in case: %s" % ", ".join(unresolved))
+    prob = _image_problem(case)
+    if prob:
+        return _result(case, "harness_error", prob)
     if not (getattr(case, "expect_suites", None) or getattr(case, "expect_banner", None)):
         return _result(case, "harness_error",
                        "case has neither expect_suites nor expect_banner (nothing to judge)")

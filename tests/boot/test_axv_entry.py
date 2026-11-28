@@ -122,11 +122,13 @@ class EndToEnd(unittest.TestCase):
             sh = os.path.join(d, "guest.sh")
             with open(sh, "w") as f:
                 f.write(script.replace("@LOG@", "$AXV_SERIAL_LOG"))
+            img = os.path.join(d, "x.img")
+            open(img, "wb").close()
             os.chmod(sh, 0o755)
             env = dict(os.environ, AXV_RUN_SH=sh, AXV_BUILD=d)
             t0 = time.monotonic()
             p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--json",
-                                "--image", "x.img", "--name", "g", "--timeout", str(timeout),
+                                "--image", img, "--name", "g", "--timeout", str(timeout),
                                 "--expect-banner", banner], env=env,
                                capture_output=True, text=True)
             return p.returncode, json.loads(p.stdout)["cases"][0], time.monotonic() - t0
@@ -146,21 +148,59 @@ class EndToEnd(unittest.TestCase):
     def test_unusable_run_dir_is_exit_3_not_1(self):
         import subprocess
         import sys
-        p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--run-dir",
-                            "/proc/self", "--image", "x.img", "--expect-banner", "b"],
-                           capture_output=True, text=True)
+        with tempfile.NamedTemporaryFile(suffix=".img") as img:
+            p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--run-dir",
+                                "/proc/self", "--image", img.name, "--expect-banner", "b"],
+                               capture_output=True, text=True)
         self.assertEqual(p.returncode, 3, p.stderr)
+        self.assertIn("harness error", p.stderr)
         self.assertNotIn("Traceback", p.stderr)
 
     def test_override_warns_loudly(self):
         import subprocess
         import sys
         with tempfile.TemporaryDirectory() as d:
-            p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--image", "x.img",
+            img = os.path.join(d, "x.img")
+            open(img, "wb").close()
+            p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--image", img,
                                 "--expect-banner", "b", "--timeout", "1"],
                                env=dict(os.environ, AXV_RUN_SH="/bin/true", AXV_BUILD=d),
                                capture_output=True, text=True)
         self.assertIn("BYPASSES guard.py", p.stderr)
+
+    def test_missing_image_is_harness_error_with_hint(self):
+        case = types.SimpleNamespace(name="c", timeout=5, expect_suites=[], expect_banner="b",
+                                     image="/nonexistent/axiovarn.iso", accel="auto",
+                                     memory="256M", smp=1)
+        r = E.prepare_job(case)
+        self.assertEqual(r["outcome"], "harness_error")
+        self.assertIn("not found", r["reason"])
+
+
+class NoLeak(unittest.TestCase):
+    """After a TIMEOUT verdict no qemu may still reference the run dir (real QEMU, hang fixture)."""
+
+    def test_hang_fixture_leaves_no_qemu(self):
+        import json
+        import shutil
+        import subprocess
+        import sys
+        if not (shutil.which("qemu-system-x86_64") and shutil.which("as")
+                and shutil.which("ld") and shutil.which("objcopy")):
+            self.skipTest("needs qemu-system-x86_64 and binutils")
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run([os.path.join(HERE, "fixtures", "build.sh"), d], check=True,
+                           capture_output=True)
+            env = dict(os.environ, AXV_BUILD=d, AXV_FIRMWARE="bios")
+            p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--json",
+                                "--image", os.path.join(d, "hang.img"), "--accel", "tcg",
+                                "--expect-suite", "fx", "--timeout", "3"],
+                               env=env, capture_output=True, text=True)
+            c = json.loads(p.stdout)["cases"][0]
+            self.assertEqual((p.returncode, c["outcome"]), (2, "timeout"), p.stderr)
+            ps = subprocess.run(["pgrep", "-af", "qemu"], capture_output=True, text=True).stdout
+            left = [ln for ln in ps.splitlines() if c["run_dir"] in ln or d in ln]
+            self.assertEqual(left, [], "leaked qemu: %s" % left)
 
 
 if __name__ == "__main__":
