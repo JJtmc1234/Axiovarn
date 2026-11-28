@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+# Extra console cases for a REAL booted kernel (run 4): history, long line, UTF-8, Ctrl-D.
+# Serial plus keyboard (needs --monitor --vga). Observed results are reported as they are.
+timeout 8
+case "prompt"
+expect "axv> "
+
+case "history_up_serial"
+send "echo h1\r"
+expect_re r"\r\nh1\r\naxv> "
+send "echo h2\r"
+expect_re r"\r\nh2\r\naxv> "
+send "\x1b[A\r"
+expect_re r"\r\nh2\r\naxv> "
+send "\x1b[A\x1b[A\r"
+expect_re r"\r\nh1\r\naxv> "
+
+case "history_down_serial"
+send "\x1b[A\x1b[A\x1b[B\r"
+expect_re r"\r\nh1\r\naxv> "
+
+case "history_up_keyboard"
+keys "echo k1\n"
+expect_re r"\r\nk1\r\naxv> "
+keys "{up}{ret}"
+expect_re r"\r\nk1\r\naxv> "
+
+case "long_line_wrap_serial"
+send "echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r"
+expect_re r"\r\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\naxv> "
+screendump "long-line"
+
+case "utf8_serial"
+send "echo \xc3\xa9\r"
+expect_re r"\r\né\r\naxv> "
+
+case "utf8_backspace_serial"
+send "echo \xc3\xa9\x7fX\r"
+expect_re r"\r\nX\r\naxv> "
+
+case "ctrl_d_shell_survives"
+send "\x04"
+sleep 1
+send "echo alive\r"
+expect_re r"\r\nalive\r\naxv> "

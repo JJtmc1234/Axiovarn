@@ -9,6 +9,7 @@ Archie keeps this list. Leads send entries with name, exact version, source URL,
 | musl libc | 1.2.6 (pinned, pending import) | MIT | userspace, not yet on main | sha256 to be recorded by L05 |
 | dash | pending | BSD and GPL parts, check mksignames | userspace, not yet on main | L05 avoids GPL generated files |
 | toybox | pending | 0BSD | userspace, not yet on main | L05 |
+| ter-116n 8x16 bitmap font data (Dimitar Toshkov Zhekov), converted to a C table | 4.49.1-8 (Arch package) | OFL-1.1 | kernel/console/font8x16.c; notices in kernel/console/OFL.txt and kernel/console/FONT-LICENSE.md | sha256 of the source PSF in FONT-LICENSE.md. The font declares a Reserved Font Name, so the derived data is not called by that name. LICENSES/ has no OFL-1.1 text yet (JJ to confirm) |
 
 ## Host-only tools used by Axiovarn tooling (not bundled)
 - openssl CLI (Apache-2.0 for OpenSSL 3.x): used by tools/ax (`axtrust`) for Ed25519 signatures on the build host. Not shipped in any image.
@@ -33,7 +34,7 @@ Source: `spdx-add.py --dry-run` run per top-level dir on main fe416cfa (2026-11-
 | `LICENSE`, `LICENSES/*` | 5 | License texts. No header. `LICENSES/` holds GPL-3.0-only, LGPL-3.0-only, MIT and the DRAFT exception. | JJ |
 | `agents/` | 106 | Per-agent STATE and HANDOFF records, by ruling no header. | Archie (ruled) |
 
-Not on main, so not listed: `kernel/console/font8x16.c` (OFL-1.1 data, owner L03). Add it here when it lands.
+`kernel/console/font8x16.c` (OFL-1.1 data, owner L03) is listed in the table above, not as a source-header file.
 
 Already tagged but still SKIPped by the helper (not gaps, 14 files): `kernel/include/ax/limine.h` (0BSD) and 13 under `userspace/{musl,rootfs,shell}/` (`musl/{build.sh,check-abi.sh,fetch.sh,README.md}`, `rootfs/{build.sh,mkrootfs.py,verify.sh,notices/gen-notices.py}`, `shell/{build.sh,fetch.sh,README.md,signames.c,test-host.sh}`).
 

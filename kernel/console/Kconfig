@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Console options (T007, L03-W13). Picked up by the root Kconfig glob kernel/*/Kconfig.
+# SERIAL_CONSOLE is L02's symbol (root Kconfig); CONSOLE_SERIAL depends on it. L02's root Kconfig
+# sources kernel/*/Kconfig by glob, so no root edit is needed. Parser subset only: config, bool,
+# int, string, default, depends on, select, help, menu, source.
+
+menu "Interactive console (T007)"
+
+config CONSOLE_SERIAL
+	bool "Serial console backend (interactive)"
+	depends on SERIAL_CONSOLE
+	default y
+	help
+	  Interactive console on the first serial port: CRLF output and
+	  receive-side input. The automated QEMU tests rely on this.
+	  If unsure, say Y.
+
+config CONSOLE_FB
+	bool "Framebuffer text console"
+	default y
+	help
+	  Text console drawn on the boot framebuffer: bitmap font, terminal
+	  cells, cursor, scrolling, ANSI colour and PS/2 keyboard input.
+	  Needs the framebuffer handed over by the bootloader. If unsure, say Y.
+
+config CONSOLE_SHELL
+	bool "Minimal debug shell on the console"
+	depends on CONSOLE_SERIAL || CONSOLE_FB
+	default y
+	help
+	  Tiny built-in shell (help, echo, clear, version) running on the
+	  console. A debugging aid, not a userspace shell. If unsure, say Y.
+
+config CONSOLE_IRQ
+	bool "Interrupt-driven console input (needs ax/irq.h)"
+	depends on CONSOLE_SERIAL || CONSOLE_FB
+	default n
+	help
+	  Build kbd_irq.c and serial_irq.c, which use ax/irq.h from the
+	  interrupt work (L04). Without it the console polls. Leave off
+	  until ax/irq.h exists in the tree. If unsure, say N.
+
+config CONSOLE_SELFTEST
+	bool "Build in-kernel console selftest suite (AXV-TEST)"
+	depends on CONSOLE_SERIAL && CONSOLE_SHELL
+	default n
+	help
+	  Compile kernel/console/selftest/*_suite.c into the kernel. The suite
+	  prints AXV-TEST markers on the serial console at boot. Test builds
+	  only. If unsure, say N.
+
+endmenu
