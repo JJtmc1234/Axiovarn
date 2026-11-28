@@ -167,6 +167,27 @@ class Hardening(unittest.TestCase):
         self.assertEqual(self.gen('CONFIG_A=n\n', '--check').returncode, 1)
         self.assertEqual(self.gen('CONFIG_A=010\n', '--check').returncode, 2)
 
+    def test_m7_control_char_before_hex_digit(self):
+        # "\x09b" in C would be the single byte 0x9b; octal escapes must not swallow the next char
+        vals = ['\tb', '\x01a', '\x7fF', 'a\x1fe9', '\t\t0']
+        lines = ''.join('CONFIG_V%d="%s"\n' % (i, v) for i, v in enumerate(vals))
+        self.assertEqual(self.gen(lines).returncode, 0)
+        src = os.path.join(self.d, 't.c')
+        chk = ' || '.join('strcmp(CONFIG_V%d, "%s") != 0' % (i, ''.join('\\%03o' % ord(c) if ord(c) < 32 or ord(c) == 127 else c for c in v))
+                          for i, v in enumerate(vals))
+        with open(src, 'w') as f:
+            f.write('#include <string.h>\n#include "c.h"\nint main(void){return %s;}\n' % chk)
+        r = subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', self.d, src, '-o', os.path.join(self.d, 't')],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(subprocess.run([os.path.join(self.d, 't')]).returncode, 0)
+        # also check byte-exactly via the real header: print the lengths
+        p = os.path.join(self.d, 'l.c')
+        with open(p, 'w') as f:
+            f.write('#include <string.h>\n#include "c.h"\nint main(void){return !(sizeof(CONFIG_V0)==3 && CONFIG_V0[0]==9 && CONFIG_V0[1]==98 && (unsigned char)CONFIG_V2[0]==127 && CONFIG_V2[1]==70);}\n')
+        subprocess.run(['cc', '-I', self.d, p, '-o', os.path.join(self.d, 'l')], check=True)
+        self.assertEqual(subprocess.run([os.path.join(self.d, 'l')]).returncode, 0)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -101,7 +101,7 @@ def parse_config(path):
 def c_string(s):
     def esc(c):
         if ord(c) < 32 or ord(c) == 127:
-            return '\\x%02x' % ord(c)
+            return '\\%03o' % ord(c)  # 3-digit octal: unlike \x it cannot swallow a following hex digit
         if c in '"\\?':  # '\?' is a valid C escape and never forms a trigraph under -std=c11
             return '\\' + c
         return c
