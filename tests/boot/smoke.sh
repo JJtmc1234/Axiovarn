@@ -71,6 +71,7 @@ fi
 # shellcheck disable=SC2086
 setsid "$RUN_QEMU" --iso "$ISO" --headless --serial-file "$LOG" $RUN_QEMU_ARGS >"$LOG.runner" 2>&1 &
 PID=$!
+# shellcheck disable=SC2329  # invoked through the EXIT trap below
 cleanup() { kill -TERM -- "-$PID" 2>/dev/null; sleep 0.3; kill -KILL -- "-$PID" 2>/dev/null; }
 trap cleanup EXIT
 
