@@ -484,8 +484,8 @@ static long rng_backend(void *b, size_t n, unsigned fl) { (void)fl; char *c = b;
 
 void ax_syscall_ring3_selftest(void)
 {
-	ax_exception_set_hook(14, pf_hook);
 #ifndef AX_SYSCALL_BOOT
+	ax_exception_set_hook(14, pf_hook);   /* pf_hook lives in the stub-guest block; the boot guest never faults on purpose */
 	static const ax_syscall_ops_t ops = {
 		.arch_copy_from_user = cp_from, .arch_copy_to_user = cp_to,
 		.console_write = con_write, .console_read = con_read, .getpid = stub_getpid, .exit = stub_exit,
