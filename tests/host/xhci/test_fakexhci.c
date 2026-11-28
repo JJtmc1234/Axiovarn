@@ -59,6 +59,7 @@ static void setup(const struct fx_cfg *cfg, struct env *e)
 	e->slots = RD(4) & 0xFF;
 }
 
+static void (*g_prerun)(struct env *);
 static int bringup(struct env *e)
 {
 	WR(OP + FX_USBCMD, FX_CMD_HCRST);
@@ -76,6 +77,7 @@ static int bringup(struct env *e)
 	wr64(RT + FX_ERDP(0), e->ev_p);
 	wr64(RT + FX_ERSTBA(0), erst_p);
 	e->cmd_cyc = 1; e->ev_cyc = 1;
+	if (g_prerun) g_prerun(e);
 	WR(OP + FX_USBCMD, FX_CMD_RS | FX_CMD_INTE);
 	return wait_clear(OP + FX_USBSTS, FX_STS_HCH, 0) ? 0 : -3;
 }
@@ -440,6 +442,136 @@ static void reset_variants(void)
 	done();
 }
 
+
+/* ---- strictness added after W13's review of the xHCI core (finding 5) ---- */
+static uint64_t scratch_arr_p;
+static uint64_t *scratch_arr;
+static int scratch_mode;
+static void prerun_scratch(struct env *e)
+{
+	uint64_t pg_p; (void)dma(8192, &pg_p);
+	uint64_t pages[4];
+	for (int i = 0; i < 4; i++) { void *pg = dma(4096, &pages[i]); (void)pg; }
+	scratch_arr = dma(64, &scratch_arr_p);
+	switch (scratch_mode) {
+	case 0: for (int i = 0; i < 3; i++) scratch_arr[i] = pages[i]; e->dcbaa[0] = scratch_arr_p; break;   /* correct */
+	case 1: e->dcbaa[0] = 0; break;                                                                    /* no array */
+	case 2: for (int i = 0; i < 3; i++) scratch_arr[i] = pages[i]; e->dcbaa[0] = scratch_arr_p + 8; break;   /* array unaligned */
+	case 3: for (int i = 0; i < 3; i++) scratch_arr[i] = pages[i]; scratch_arr[1] += 0x200; e->dcbaa[0] = scratch_arr_p; break; /* page unaligned */
+	case 4: scratch_arr[0] = pages[0]; scratch_arr[1] = pages[1]; e->dcbaa[0] = scratch_arr_p; break;        /* only 2 of 3 */
+	case 5: scratch_arr[0] = pages[0]; scratch_arr[1] = pages[0]; scratch_arr[2] = pages[1]; e->dcbaa[0] = scratch_arr_p; break; /* duplicate */
+	}
+}
+
+static uint32_t find_cap(uint32_t id, int *steps)
+{
+	uint32_t off = (RD(0x10) >> 16) * 4;
+	for (int i = 0; i < 16 && off; i++) {
+		uint32_t h = RD(off);
+		if ((h & 0xFF) == id) { *steps = i; return off; }
+		uint32_t nx = (h >> 8) & 0xFF;
+		if (!nx) return 0;
+		off += nx * 4;
+	}
+	return 0;
+}
+
+static void strictness(void)
+{
+	struct fx_cfg c; struct env e;
+	/* scratchpad validation */
+	for (scratch_mode = 0; scratch_mode <= 5; scratch_mode++) {
+		fx_cfg_default(&c); c.scratchpads = 3; setup(&c, &e);
+		g_prerun = prerun_scratch;
+		CHECK_EQ(bringup(&e), 0);
+		g_prerun = NULL;
+		uint64_t v = fx_get_stats(FX)->violations;
+		if (scratch_mode == 0) CHECK_EQ(v, 0u); else CHECK(v >= 1);
+		done();
+	}
+	/* alignment of 64-bit register values */
+	fx_cfg_default(&c); setup(&c, &e);
+	WR(OP + FX_DCBAAP, 0x1000);
+	CHECK_EQ(fx_get_stats(FX)->violations, 0u);
+	WR(OP + FX_DCBAAP, 0x1020);
+	CHECK_EQ(fx_get_stats(FX)->violations, 1u);
+	WR(OP + FX_CRCR, 0x2000 | 1);
+	CHECK_EQ(fx_get_stats(FX)->violations, 1u);
+	WR(OP + FX_CRCR, 0x2010 | 1);
+	CHECK_EQ(fx_get_stats(FX)->violations, 2u);
+	WR(RT + FX_ERSTBA(0), 0x3000);
+	CHECK_EQ(fx_get_stats(FX)->violations, 2u);
+	WR(RT + FX_ERSTBA(0), 0x3010);
+	CHECK_EQ(fx_get_stats(FX)->violations, 3u);
+	done();
+	/* ERST entry that is unaligned or too small is flagged when the controller reads it */
+	fx_cfg_default(&c); setup(&c, &e); CHECK_EQ(bringup(&e), 0);
+	{
+		uint64_t erst_p, seg_p; uint64_t *erst = dma(64, &erst_p); uint32_t *seg = dma(64 * 16, &seg_p);
+		(void)seg;
+		erst[0] = seg_p + 16; erst[1] = 8;
+		WR(RT + FX_ERSTSZ(0), 1); wr64(RT + FX_ERDP(0), seg_p); wr64(RT + FX_ERSTBA(0), erst_p);
+		uint64_t before = fx_get_stats(FX)->violations;
+		cmd_submit(&e, 0, 0, 0, FX_TRB_CMD_NOOP << 10); ring_cmd();
+		CHECK(fx_get_stats(FX)->violations >= before + 2);
+	}
+	done();
+	/* AC64 = 0 with enforcement: heap pointers above 4 GiB are violations */
+	fx_cfg_default(&c); c.enforce_ac64 = 1; c.ac64 = 0; setup(&c, &e);
+	CHECK_EQ(bringup(&e), 0);
+	{
+		uint64_t before = fx_get_stats(FX)->violations;
+		WR(OP + FX_DCBAAP + 4, 1);                             /* a pointer at 4 GiB + something */
+		CHECK_EQ(fx_get_stats(FX)->violations, before + 1);
+	}
+	done();
+	fx_cfg_default(&c); c.enforce_ac64 = 1; c.ac64 = 1; setup(&c, &e);
+	CHECK_EQ(bringup(&e), 0);
+	WR(OP + FX_DCBAAP + 4, 1);
+	CHECK_EQ(fx_get_stats(FX)->violations, 0u);
+	done();
+	fx_cfg_default(&c); c.enforce_ac64 = 0; c.ac64 = 0; setup(&c, &e);
+	CHECK_EQ(bringup(&e), 0);
+	WR(OP + FX_DCBAAP + 4, 1);
+	CHECK_EQ(fx_get_stats(FX)->violations, 0u);
+	done();
+	/* write order of 64-bit registers (strict mode only) */
+	fx_cfg_default(&c); c.strict_order = 1; setup(&c, &e);
+	CHECK_EQ(bringup(&e), 0);                                  /* low then high everywhere: clean */
+	CHECK_EQ(fx_get_stats(FX)->violations, 0u);
+	WR(OP + FX_DCBAAP + 4, 0);                                 /* high without low */
+	CHECK_EQ(fx_get_stats(FX)->violations, 1u);
+	WR(OP + FX_DCBAAP, e.dcbaa_p); WR(OP + FX_DCBAAP + 4, (uint32_t)(e.dcbaa_p >> 32));
+	CHECK_EQ(fx_get_stats(FX)->violations, 1u);
+	WR(RT + FX_ERSTBA(0) + 4, 0);
+	CHECK_EQ(fx_get_stats(FX)->violations, 2u);
+	WR(RT + FX_ERDP(0) + 4, 0);
+	CHECK_EQ(fx_get_stats(FX)->violations, 3u);
+	done();
+	fx_cfg_default(&c); c.strict_order = 0; setup(&c, &e);
+	WR(OP + FX_DCBAAP + 4, 0);
+	CHECK_EQ(fx_get_stats(FX)->violations, 0u);               /* off by default */
+	done();
+	/* xECP layouts */
+	int steps = -1;
+	fx_cfg_default(&c); c.legacy_handoff = 1; c.xecp_layout = 1; c.bios_release_us = 100; setup(&c, &e);
+	CHECK_EQ(RD(0x3000) & 0xFF, 2u);                           /* unrelated cap first */
+	uint32_t lg = find_cap(1, &steps);
+	CHECK_EQ(lg, 0x3010u); CHECK_EQ(steps, 1);
+	WR(lg, RD(lg) | (1u << 24));
+	CHECK(wait_clear(lg, 1u << 16, 0));
+	CHECK_EQ(RD(0x3004), 0x20425355u);
+	done();
+	fx_cfg_default(&c); c.xecp_layout = 2; setup(&c, &e);
+	CHECK_EQ(RD(0x10) >> 16, 0x3000u / 4);
+	CHECK_EQ(find_cap(1, &steps), 0u);                         /* no legacy capability at all */
+	CHECK_EQ(find_cap(2, &steps), 0x3000u);
+	done();
+	fx_cfg_default(&c); c.legacy_handoff = 1; setup(&c, &e);
+	CHECK_EQ(find_cap(1, &steps), 0x3000u); CHECK_EQ(steps, 0);
+	done();
+}
+
 static void access_rules(void)
 {
 	struct fx_cfg c; struct env e;
@@ -485,6 +617,7 @@ int main(void)
 	commands_and_rings();
 	port_cases();
 	reset_variants();
+	strictness();
 	access_rules();
 	enum_device(0, FX_SPEED_HIGH, 64);
 	enum_device(1, FX_SPEED_SUPER, 512);

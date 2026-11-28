@@ -137,6 +137,12 @@ struct fx_cfg {
 	int      port_events;         /* post Port Status Change events (default 1) */
 	uint32_t pagesize;            /* PAGESIZE register (bit n = 2^(12+n) bytes); default 1 = 4 KiB. 0 or 2 = no 4K support */
 	int      hch_stuck;           /* fault: HCH never sets after R/S is cleared */
+	int      xecp_layout;         /* 0 legacy-support cap first (needs legacy_handoff); 1 an unrelated Supported Protocol cap
+	                               * first, legacy second (needs legacy_handoff); 2 only the Supported Protocol cap, no legacy */
+	int      enforce_ac64;        /* with ac64 == 0 every DMA pointer above 4 GiB is a violation (off by default: identity-mapped
+	                               * host tests have 64-bit "physical" addresses) */
+	int      strict_order;        /* a 64-bit register written as two dwords must be written low then high; the spec text was
+	                               * not checked offline, so this is a configurable strict mode, off by default */
 	int      xecp_mode;           /* 0 normal; 1 endless xECP chain (no terminator); 2 xECP pointer beyond the MMIO window */
 };
 void fx_cfg_default(struct fx_cfg *c);

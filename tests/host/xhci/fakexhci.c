@@ -61,6 +61,7 @@ struct fakexhci {
 	int ev_ready, ev_idx, ev_cycle;
 	/* legacy handoff */
 	uint32_t leg_ctl, leg_sts; uint64_t os_owned_at; int os_owned_seen;
+	int lo_seen[4];                  /* strict_order: low dword written since the last high write (CRCR, DCBAAP, ERSTBA, ERDP) */
 	struct fx_port port[256];
 	struct fx_slot slot[256];
 	struct fx_script cmd_script[8]; int ncs;
@@ -93,6 +94,12 @@ static void viol(struct fakexhci *fx, const char *fmt, ...)
 	va_start(ap, fmt);
 	vsnprintf(fx->viol[fx->nviol++], sizeof(fx->viol[0]), fmt, ap);
 	va_end(ap);
+}
+
+static void a32(struct fakexhci *fx, uint64_t phys, const char *what)
+{
+	if (fx->c.enforce_ac64 && !fx->c.ac64 && (phys >> 32))
+		viol(fx, "%s 0x%llx is above 4 GiB but HCCPARAMS1.AC64 = 0", what, (unsigned long long)phys);
 }
 
 void *fx_phys_identity(void *ctx, uint64_t phys, size_t len) { (void)ctx; (void)len; return (void *)(uintptr_t)phys; }
@@ -143,6 +150,9 @@ static int erst_read(struct fakexhci *fx, struct seg *s, uint32_t *total)
 	for (uint32_t i = 0; i < n; i++) {
 		s[i].base = gm_rd64(fx, fx->erstba + 16ull * i);
 		s[i].size = gm_rd32(fx, fx->erstba + 16ull * i + 8) & 0xFFFF;
+		if (s[i].base & 0x3F) viol(fx, "ERST segment %u base 0x%llx not 64-byte aligned", (unsigned)i, (unsigned long long)s[i].base);
+		if (s[i].size < 16 || s[i].size > 4096) viol(fx, "ERST segment %u size %u outside 16..4096", (unsigned)i, s[i].size);
+		a32(fx, s[i].base, "ERST segment base");
 		t += s[i].size;
 	}
 	*total = t;
@@ -395,12 +405,14 @@ static enum fx_cc cmd_address(struct fakexhci *fx, int slot, uint64_t in, int bs
 	if (in & 0x3F)
 		viol(fx, "Address Device input context 0x%llx not 64-byte aligned", (unsigned long long)in);
 	if (!in) { rec_addr(fx, slot, bsr, in, NULL, NULL, 0, 0, FX_CC_PARAMETER); return FX_CC_PARAMETER; }
+	a32(fx, in, "Address Device input context");
 	void *ip = gm(fx, in, 3 * csz(fx));
 	if (!ip) return FX_CC_PARAMETER;
 	memcpy(&drop, ip, 4); memcpy(&add, (uint8_t *)ip + 4, 4);
 	memcpy(sc, (uint8_t *)ip + csz(fx), csz(fx));
 	memcpy(ep, (uint8_t *)ip + 2 * csz(fx), csz(fx));
 	uint64_t dcb = fx->dcbaap ? gm_rd64(fx, fx->dcbaap + 8ull * slot) : 0;
+	if (dcb) a32(fx, dcb, "DCBAA device context");
 	if (!dcb || (dcb & 0x3F)) {
 		viol(fx, "Address Device slot %d: DCBAA entry 0x%llx is empty or unaligned", slot, (unsigned long long)dcb);
 		rec_addr(fx, slot, bsr, in, sc, ep, drop, add, FX_CC_PARAMETER);
@@ -416,6 +428,7 @@ static enum fx_cc cmd_address(struct fakexhci *fx, int slot, uint64_t in, int bs
 	tmp = fx->rec[fx->nrec - 1];
 	fx->nrec--;
 	enum fx_cc cc = FX_CC_SUCCESS;
+	a32(fx, tmp.tr_dequeue, "EP0 TR dequeue pointer");
 	if (tmp.root_hub_port < 1 || tmp.root_hub_port > fx->c.max_ports) {
 		cc = FX_CC_PARAMETER;
 	} else if (tmp.context_entries < 1) {
@@ -592,6 +605,7 @@ static void ep0_ring(struct fakexhci *fx, int slot)
 			uint32_t len = t[2] & 0x1FFFF;
 			int in = (t[3] >> 16) & 1;
 			uint64_t buf = ((uint64_t)t[1] << 32) | t[0];
+			a32(fx, buf, "data buffer");
 			if (!s->setup_seen || s->has_data || in != (s->ctl_in != 0)) {
 				viol(fx, "Data Stage TRB out of order or wrong direction");
 				post_xfer_event(fx, at, FX_CC_TRB, len, slot, 1);
@@ -642,7 +656,8 @@ static int is_reg64(const struct fakexhci *fx, uint32_t off)
 
 static uint32_t hcs1(const struct fakexhci *fx) { return fx->c.max_slots | ((uint32_t)fx->c.max_intrs << 8) | ((uint32_t)fx->c.max_ports << 24); }
 
-static uint32_t legacy_off(const struct fakexhci *fx) { (void)fx; return 0x3000; }
+static uint32_t legacy_off(const struct fakexhci *fx) { return fx->c.xecp_layout == 1 ? 0x3010 : 0x3000; }
+static int has_xecp(const struct fakexhci *fx) { return fx->c.legacy_handoff || fx->c.xecp_layout == 2 || fx->c.xecp_mode == 1; }
 
 static uint32_t rd32(struct fakexhci *fx, uint32_t off)
 {
@@ -653,7 +668,7 @@ static uint32_t rd32(struct fakexhci *fx, uint32_t off)
 		case 0x04: return hcs1(fx);
 		case 0x08: return (fx->c.erst_max_log2 << 4) | ((uint32_t)(fx->c.scratchpads >> 5) << 21) | ((uint32_t)(fx->c.scratchpads & 31) << 27);
 		case 0x0C: return 0;
-		case 0x10: return (fx->c.ac64 ? 1u : 0) | (fx->c.ctx64 ? 4u : 0) | (fx->c.xecp_mode == 2 ? 0xFFFFu << 16 : (fx->c.legacy_handoff || fx->c.xecp_mode == 1) ? (legacy_off(fx) / 4) << 16 : 0);
+		case 0x10: return (fx->c.ac64 ? 1u : 0) | (fx->c.ctx64 ? 4u : 0) | (fx->c.xecp_mode == 2 ? 0xFFFFu << 16 : has_xecp(fx) ? (0x3000u / 4) << 16 : 0);
 		case 0x14: return db;
 		case 0x18: return rb;
 		default: return 0;
@@ -699,7 +714,15 @@ static uint32_t rd32(struct fakexhci *fx, uint32_t off)
 		return 0;
 	if (fx->c.xecp_mode == 1 && off >= legacy_off(fx) && off < 0x10000)
 		return (off & 4) ? 0 : (2u | (2u << 8));      /* id 2, next = +2 dwords, forever */
-	if (fx->c.legacy_handoff && off >= legacy_off(fx) && off < legacy_off(fx) + 8) {
+	if (fx->c.xecp_layout && off >= 0x3000 && off < 0x3010 && fx->c.xecp_mode == 0) {      /* Supported Protocol cap: USB 3.0, ports 1..max */
+		switch (off - 0x3000) {
+		case 0: return 2u | (fx->c.xecp_layout == 1 ? (4u << 8) : 0) | (0x0300u << 16);
+		case 4: return 0x20425355u;                     /* "USB " */
+		case 8: return 1u | ((uint32_t)fx->c.max_ports << 8);
+		default: return 0;
+		}
+	}
+	if (fx->c.legacy_handoff && fx->c.xecp_layout != 2 && off >= legacy_off(fx) && off < legacy_off(fx) + 8) {
 		if (off == legacy_off(fx)) return 1u | fx->leg_ctl;
 		return fx->leg_sts;
 	}
@@ -729,6 +752,28 @@ static void hcrst(struct fakexhci *fx)
 	fx->cnr_done = fx->hcrst_done + (fx->cnr_never ? 0 : fx->c.cnr_us);
 }
 
+static void check_scratch(struct fakexhci *fx)
+{
+	uint64_t arr = fx->dcbaap ? gm_rd64(fx, fx->dcbaap) : 0;
+	uint32_t n = fx->c.scratchpads;
+	uint32_t ps = fx->c.pagesize ? fx->c.pagesize : 1;
+	uint64_t page = 4096ull << __builtin_ctz(ps);
+	if (!arr) { viol(fx, "R/S set but DCBAA[0] scratchpad array pointer is 0 (needs %u buffers)", n); return; }
+	if (arr & 0x3F) viol(fx, "scratchpad array 0x%llx not 64-byte aligned", (unsigned long long)arr);
+	a32(fx, arr, "scratchpad array");
+	uint64_t *e = gm(fx, arr, 8ull * n);
+	if (!e) return;
+	for (uint32_t i = 0; i < n; i++) {
+		uint64_t pg = e[i];
+		if (!pg) { viol(fx, "scratchpad buffer %u pointer is 0 (array holds fewer than HCSPARAMS2 requires: %u)", i, n); continue; }
+		if (pg & (page - 1)) viol(fx, "scratchpad buffer %u 0x%llx not aligned to the %llu-byte controller page", i, (unsigned long long)pg, (unsigned long long)page);
+		a32(fx, pg, "scratchpad buffer");
+		for (uint32_t j = 0; j < i; j++)
+			if (e[j] == pg) { viol(fx, "scratchpad buffers %u and %u share page 0x%llx", j, i, (unsigned long long)pg); break; }
+		if (!gm(fx, pg, page)) return;
+	}
+}
+
 static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 {
 	unsigned ob = op_base(fx), rb = fx->c.rts_off, db = fx->c.db_off;
@@ -745,10 +790,7 @@ static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 				if (!fx->dcbaap) viol(fx, "R/S set with DCBAAP = 0");
 				if (!(fx->config & 0xFF)) viol(fx, "R/S set with CONFIG.MaxSlotsEn = 0");
 				fx->usbsts &= ~FX_STS_HCH;
-				if (fx->c.scratchpads) {
-					uint64_t sp = fx->dcbaap ? gm_rd64(fx, fx->dcbaap) : 0;
-					if (!sp) viol(fx, "R/S set but DCBAA[0] scratchpad array pointer is 0 (needs %u buffers)", fx->c.scratchpads);
-				}
+				if (fx->c.scratchpads) check_scratch(fx);
 			}
 			if (!(v & FX_CMD_RS) && (fx->usbcmd & FX_CMD_RS) && !fx->c.hch_stuck) fx->usbsts |= FX_STS_HCH;
 			fx->usbcmd = v & (FX_CMD_RS | FX_CMD_INTE | 0x8u | 0xE00u);
@@ -757,6 +799,9 @@ static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 		case FX_DNCTRL: fx->dnctrl = v & 0xFFFF; return;
 		case FX_CRCR:
 		case FX_CRCR + 4: {
+			if (o == FX_CRCR && (v & 0x30)) viol(fx, "CRCR written with reserved bits 5:4 set (command ring not 64-byte aligned)");
+			if (o == FX_CRCR + 4) a32(fx, (uint64_t)v << 32, "CRCR");
+			if (fx->c.strict_order) { if (o == FX_CRCR) fx->lo_seen[0] = 1; else { if (!fx->lo_seen[0]) viol(fx, "CRCR high dword written before low dword"); fx->lo_seen[0] = 0; } }
 			uint64_t cur = fx->crcr_ptr | (fx->cmd_ccs ? 1u : 0);
 			if (fx->crr) { viol(fx, "CRCR written while CRR=1"); return; }
 			if (o == FX_CRCR) {
@@ -769,8 +814,14 @@ static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 			fx->cmd_deq = fx->crcr_ptr;
 			return;
 		}
-		case FX_DCBAAP: fx->dcbaap = (fx->dcbaap & 0xFFFFFFFF00000000ull) | (v & ~0x3Full); return;
-		case FX_DCBAAP + 4: fx->dcbaap = (fx->dcbaap & 0xFFFFFFFFull) | ((uint64_t)v << 32); return;
+		case FX_DCBAAP:
+			if (v & 0x3F) viol(fx, "DCBAAP written 0x%x: not 64-byte aligned", v);
+			if (fx->c.strict_order) fx->lo_seen[1] = 1;
+			fx->dcbaap = (fx->dcbaap & 0xFFFFFFFF00000000ull) | (v & ~0x3Full); return;
+		case FX_DCBAAP + 4:
+			a32(fx, (uint64_t)v << 32, "DCBAAP");
+			if (fx->c.strict_order) { if (!fx->lo_seen[1]) viol(fx, "DCBAAP high dword written before low dword"); fx->lo_seen[1] = 0; }
+			fx->dcbaap = (fx->dcbaap & 0xFFFFFFFFull) | ((uint64_t)v << 32); return;
 		case FX_CONFIG:
 			if ((v & 0xFF) > fx->c.max_slots) viol(fx, "CONFIG.MaxSlotsEn %u exceeds MaxSlots %u", v & 0xFF, fx->c.max_slots);
 			fx->config = v & 0x3FF; return;
@@ -803,13 +854,23 @@ static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 		case 0x00: fx->iman = (fx->iman & ~(v & 1u)) ; fx->iman = (fx->iman & ~2u) | (v & 2u); return;
 		case 0x04: fx->imod = v; return;
 		case 0x08: fx->erstsz = v & 0xFFFF; return;
-		case 0x10: fx->erstba = (fx->erstba & 0xFFFFFFFF00000000ull) | (v & ~0x3Full); ev_init(fx); return;
-		case 0x14: fx->erstba = (fx->erstba & 0xFFFFFFFFull) | ((uint64_t)v << 32); ev_init(fx); return;
+		case 0x10:
+			if (v & 0x3F) viol(fx, "ERSTBA written 0x%x: not 64-byte aligned", v);
+			if (fx->c.strict_order) fx->lo_seen[2] = 1;
+			fx->erstba = (fx->erstba & 0xFFFFFFFF00000000ull) | (v & ~0x3Full); ev_init(fx); return;
+		case 0x14:
+			a32(fx, (uint64_t)v << 32, "ERSTBA");
+			if (fx->c.strict_order) { if (!fx->lo_seen[2]) viol(fx, "ERSTBA high dword written before low dword"); fx->lo_seen[2] = 0; }
+			fx->erstba = (fx->erstba & 0xFFFFFFFFull) | ((uint64_t)v << 32); ev_init(fx); return;
 		case 0x18:
+			if (fx->c.strict_order) fx->lo_seen[3] = 1;
 			if (v & 8) fx->ehb = 0;
 			fx->erdp = (fx->erdp & 0xFFFFFFFF00000000ull) | (v & ~0xFull);
 			return;
-		case 0x1C: fx->erdp = (fx->erdp & 0xFFFFFFFFull) | ((uint64_t)v << 32); return;
+		case 0x1C:
+			a32(fx, (uint64_t)v << 32, "ERDP");
+			if (fx->c.strict_order) { if (!fx->lo_seen[3]) viol(fx, "ERDP high dword written before low dword"); fx->lo_seen[3] = 0; }
+			fx->erdp = (fx->erdp & 0xFFFFFFFFull) | ((uint64_t)v << 32); return;
 		}
 		return;
 	}
@@ -829,7 +890,7 @@ static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 		}
 		return;
 	}
-	if (fx->c.legacy_handoff && off >= legacy_off(fx) && off < legacy_off(fx) + 8) {
+	if (fx->c.legacy_handoff && fx->c.xecp_layout != 2 && off >= legacy_off(fx) && off < legacy_off(fx) + 8) {
 		if (off == legacy_off(fx)) {
 			if ((v & (1u << 24)) && !(fx->leg_ctl & (1u << 24))) { fx->os_owned_at = fx->now; fx->os_owned_seen = 1; }
 			fx->leg_ctl = (fx->leg_ctl & ~(1u << 24)) | (v & (1u << 24));
