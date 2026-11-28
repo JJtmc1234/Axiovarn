@@ -1,0 +1,11 @@
+# Axiovarn x86_64 default configuration.
+# Only values that differ from, or pin, the Kconfig defaults are listed here.
+CONFIG_ARCH_X86_64=y
+CONFIG_DEBUG=y
+CONFIG_SERIAL_CONSOLE=y
+CONFIG_SERIAL_BAUD=115200
+CONFIG_LOG_LEVEL=7
+CONFIG_TELEMETRY_LEVEL=0
+# CONFIG_KASLR is not set
+CONFIG_MODULES=y
+CONFIG_MODULE_UNLOAD=y

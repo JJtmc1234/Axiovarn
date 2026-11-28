@@ -43,6 +43,13 @@ endif
 # $(call ax_need,<path>,<owner>) expands to a shell snippet: fails unless <path> exists.
 ax_need = test -e '$(1)' || { echo 'make: error: $(1) not yet available (owner $(2))' >&2; exit 1; }
 
+# clean/distclean must be the only goal: `make -j8 iso clean` would race them.
+ifneq ($(filter clean distclean,$(MAKECMDGOALS)),)
+ifneq ($(words $(MAKECMDGOALS)),1)
+$(error run clean/distclean as the only goal)
+endif
+endif
+
 .DEFAULT_GOAL := help
 .DELETE_ON_ERROR:
 .SECONDARY:
@@ -61,12 +68,21 @@ endif
 # Delegation targets: iso run debug test modules clean distclean (written by L02-W06).
 -include make/targets.mk
 
+# Test-suite target for the build system itself (written by L02-W07).
+-include tests/make/check-make.mk
+
 .PHONY: all help doctor version defconfig menuconfig oldconfig config-check
 
 all: $(KERNEL)
 
 # version.h is generated before the kernel is built (order-only; the rule for $(KERNEL) lives in kernel/Makefile.inc).
 $(KERNEL): | version
+
+# Dependencies from the T002 contract amendment. Recipes live in make/targets.mk (W06).
+# iso is a phony alias; $(ISO) is produced by it. run/debug/test boot or test the ISO.
+iso: $(KERNEL)
+$(ISO): iso
+run debug test: iso
 
 # If nobody supplied a rule for the kernel yet, fail loudly instead of "nothing to be done".
 ifeq ($(wildcard kernel/Makefile.inc kernel/*/Makefile.inc),)
@@ -78,6 +94,12 @@ endif
 defconfig:
 	@$(call ax_need,scripts/axconfig.py,L02-W03)
 	$(Q)python3 scripts/axconfig.py --config $(CONFIG) defconfig configs/$(ARCH)_defconfig
+
+# Profiles: make qemu_defconfig, vulcanus_defconfig, mother_defconfig, x86_64_defconfig (any configs/<name>_defconfig).
+%_defconfig:
+	@test -e 'configs/$*_defconfig' || { echo 'make: error: configs/$*_defconfig does not exist' >&2; exit 1; }
+	@$(call ax_need,scripts/axconfig.py,L02-W03)
+	$(Q)python3 scripts/axconfig.py --config $(CONFIG) defconfig configs/$*_defconfig
 
 oldconfig:
 	@$(call ax_need,scripts/axconfig.py,L02-W03)
@@ -91,11 +113,17 @@ menuconfig:
 $(CONFIG):
 	@echo 'make: error: $(CONFIG) missing; run "make defconfig" first' >&2; exit 1
 
-$(AX_CONFIG_MK) $(AX_AUTOCONF_H): $(CONFIG)
+# Generated files follow .config. Grouped target (&:, make >= 4.3) so the recipe runs once under -j.
+# genconfig.py rewrites an output only when its content changed (interface per L02-W05).
+$(AX_CONFIG_MK) $(AX_AUTOCONF_H) &: $(CONFIG) scripts/genconfig.py
 	@$(call ax_need,scripts/genconfig.py,L02-W05)
-	$(call ax_say,GEN,$@)
-	$(Q)mkdir -p $(dir $(AX_CONFIG_MK)) $(dir $(AX_AUTOCONF_H))
+	$(call ax_say,GEN,$(AX_CONFIG_MK))
 	$(Q)python3 scripts/genconfig.py --config $(CONFIG) --mk $(AX_CONFIG_MK) --header $(AX_AUTOCONF_H)
+
+scripts/genconfig.py: ;
+
+# The kernel is rebuilt when generated config content changes.
+$(KERNEL): $(AX_AUTOCONF_H)
 
 # ---- tools check and version stamp -----------------------------------------
 doctor:
@@ -119,8 +147,8 @@ help:
 	@echo '  iso          build $(ISO)'
 	@echo '  run          boot the ISO in QEMU'
 	@echo '  debug        boot the ISO in QEMU waiting for a debugger'
-	@echo '  test         run the boot tests; exit code is the harness exit code'
-	@echo '  modules      build loadable modules'
+	@echo '  test         run the boot tests; any delegate failure makes make exit 2'
+	@echo '  modules      (stub: no modules yet, builds nothing)'
 	@echo '  doctor       check that required host tools are installed'
 	@echo '  version      regenerate $(BUILD)/generated/ax/version.h'
 	@echo 'Cleaning:'
