@@ -1,1 +1,1 @@
-T003: report sent (system disk nvme1n1 this boot, 2.5T free on /home). Writing scripts/vm/*; do not run qemu-img create until Archie approves.
+T003 complete in agent/L01: scripts/vm/{common,create,launch,snapshot}.sh. Needs Archie review/merge. Spare capacity can help L06/L08 on QEMU run/debug scripts.
