@@ -26,3 +26,8 @@ Planned job: T002 iso, run, debug targets (QEMU/OVMF).
 - debug: same plus -s -S (gdb on :1234), -no-reboot -no-shutdown.
 - Paths overridable via make vars (OVMF_CODE, OVMF_VARS, QEMU); fail with a clear message if missing; fall back to TCG if /dev/kvm is unusable.
 - Depends on T001 (kernel + limine.conf) for a real boot; coordinate with whoever does T001 via L06.
+
+### Update (L06, 2026-11-28)
+- T001 has no owner. iso/run must work against a stub kernel and limine.conf set by variables; do not assume T001 exists.
+- W01 owns the Makefile skeleton. Proposed to W01: vars KERNEL=build/kernel.elf, LIMINE_CONF, BUILD, ISO, ISO_ROOT, LIMINE_DIR, QEMU, OVMF_CODE, OVMF_VARS, QEMU_MEM, QEMU_EXTRA; my targets live in mk/qemu.mk included by W01's Makefile. Awaiting W01 reply.
+- Still holding: no Makefile code until L06 confirms T002.
