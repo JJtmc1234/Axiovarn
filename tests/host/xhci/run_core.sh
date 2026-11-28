@@ -12,4 +12,8 @@ $CC -std=gnu11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-saniti
     -Ikernel/include -Ikernel/drivers/usb tests/host/xhci/test_xhci_core.c kernel/drivers/usb/xhci_core.c \
     -o "$T/t" || exit 1
 ulimit -c 0
-"$T/t"
+"$T/t" || exit 1
+# second build: without the port slice's hooks the weak defaults must make bring-up fail loudly
+$CC -std=gnu11 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -DXHCI_TEST_NOPORT \
+    -Ikernel/include -Ikernel/drivers/usb tests/host/xhci/test_xhci_core.c kernel/drivers/usb/xhci_core.c -o "$T/t2" || exit 1
+"$T/t2"

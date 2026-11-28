@@ -26,7 +26,6 @@
 #define XHCI_XECP_MAX_STEPS 64u
 #define XHCI_MAX_BAR_BYTES  (1u << 20)   /* a 64 KiB BAR is typical; refuse absurd sizes before mapping */
 #define XHCI_RING_TRBS      64u
-#define XHCI_MAX_SCRATCH    1023u
 
 bool xhci_wait32(struct ax_xhci *x, u32 off, u32 mask, u32 val, u32 timeout_us)
 {
@@ -59,7 +58,12 @@ __attribute__((weak)) int xhci_rings_init(struct ax_xhci *x, u32 cmd_trbs, u32 e
     return -1;
 }
 __attribute__((weak)) void xhci_rings_free(struct ax_xhci *x) { (void)x; }
-__attribute__((weak)) void xhci_enumerate_ports(struct ax_xhci *x) { (void)x; }
+/* Loud default: a build without xhci_port.c must not report a working controller with zero ports. */
+__attribute__((weak)) void xhci_enumerate_ports(struct ax_xhci *x)
+{
+    x->port_layer_missing = true;
+    printk("xhci: port layer not built in\n");
+}
 __attribute__((weak)) void xhci_ports_free(struct ax_xhci *x) { (void)x; }
 
 /* ---- find ---- */
@@ -184,20 +188,43 @@ static int reset_controller(struct ax_xhci *x)
     return 0;
 }
 
+/* Make sure the controller can no longer DMA through DCBAAP before its memory goes back. Halt first; if that
+ * fails try one more HCRST. Returns true when the controller is known to be stopped (HCH set). */
+static bool quiesce(struct ax_xhci *x)
+{
+    u32 cmd = x->op_off + XHCI_OP_USBCMD, sts = x->op_off + XHCI_OP_USBSTS;
+
+    if (xhci_halt(x) == 0)
+        return true;
+    xhci_wr32(x, cmd, XHCI_CMD_HCRST);
+    return xhci_wait32(x, cmd, XHCI_CMD_HCRST, 0, XHCI_T_RESET_US) &&
+           xhci_wait32(x, sts, XHCI_STS_CNR, 0, XHCI_T_CNR_US) &&
+           xhci_wait32(x, sts, XHCI_STS_HCH, XHCI_STS_HCH, XHCI_T_HALT_US);
+}
+
 void xhci_core_teardown(struct ax_xhci *x)
 {
-    if (x->state != XHCI_ST_NONE && x->state != XHCI_ST_FAILED) {
-        if (xhci_halt(x) == 0) {
+    bool dma_live = x->state == XHCI_ST_SETUP || x->state == XHCI_ST_RUNNING;
+    bool leak = false;
+
+    if (dma_live) {
+        if (quiesce(x)) {
             xhci_wr64(x, x->op_off + XHCI_OP_DCBAAP, 0);   /* the controller must not point at freed memory */
             xhci_wr32(x, x->op_off + XHCI_OP_CONFIG, 0);
+        } else {
+            leak = true;
+            printk("xhci: controller did not stop, leaking %u bytes of DMA memory instead of freeing it\n",
+                   (u32)(x->dcbaa_size + x->scratch_arr_size + x->scratch_bufs_size));
         }
     }
-    if (x->scratch_bufs)
-        ax_dma_free(x->scratch_bufs, x->scratch_bufs_size);
-    if (x->scratch_arr)
-        ax_dma_free(x->scratch_arr, x->scratch_arr_size);
-    if (x->dcbaa)
-        ax_dma_free(x->dcbaa, x->dcbaa_size);
+    if (!leak) {
+        if (x->scratch_bufs)
+            ax_dma_free(x->scratch_bufs, x->scratch_bufs_size);
+        if (x->scratch_arr)
+            ax_dma_free(x->scratch_arr, x->scratch_arr_size);
+        if (x->dcbaa)
+            ax_dma_free(x->dcbaa, x->dcbaa_size);
+    }
     x->scratch_bufs = NULL; x->scratch_arr = NULL; x->dcbaa = NULL;
     x->scratch_bufs_size = x->scratch_arr_size = x->dcbaa_size = 0;
     if (x->mapped && x->mmio) {
@@ -229,7 +256,8 @@ static int alloc_memory(struct ax_xhci *x)
         uint64_t bufs_phys = 0, arr_phys = 0, i;
 
         x->scratch_arr_size = (size_t)x->scratch_count * 8u;
-        x->scratch_arr = ax_dma_alloc_flags(x->scratch_arr_size, 64, flags, &arr_phys);
+        /* 64-byte alignment is the minimum; a page-aligned array also satisfies any page-boundary rule */
+        x->scratch_arr = ax_dma_alloc_flags(x->scratch_arr_size, x->page_size, flags, &arr_phys);
         if (!x->scratch_arr) {
             x->scratch_arr_size = 0;
             printk("xhci: out of DMA memory for the scratchpad array\n");
@@ -244,7 +272,7 @@ static int alloc_memory(struct ax_xhci *x)
             return -1;
         }
         x->scratch_bufs_phys = bufs_phys;
-        if ((arr_phys & 63u) || (bufs_phys & (x->page_size - 1u))) {
+        if ((arr_phys & (x->page_size - 1u)) || (bufs_phys & (x->page_size - 1u))) {
             printk("xhci: DMA allocator broke the scratchpad alignment contract\n");
             return -1;
         }
@@ -297,10 +325,6 @@ int xhci_core_setup(struct ax_xhci *x)
     }
     if (x->max_slots == 0 || x->max_ports == 0 || x->max_intrs == 0) {
         printk("xhci: capability registers report no slots, ports or interrupters (HCSPARAMS1=%08x)\n", hcs1);
-        return -1;
-    }
-    if (x->scratch_count > XHCI_MAX_SCRATCH) {
-        printk("xhci: scratchpad count %u out of range\n", x->scratch_count);
         return -1;
     }
     if (!in_range(x, (u64)x->op_off + XHCI_OP_PORTSC_BASE + (u64)XHCI_OP_PORT_STRIDE * x->max_ports, 0)) {
@@ -391,6 +415,11 @@ int xhci_bringup(struct ax_xhci *x)
         return -1;
     }
     xhci_enumerate_ports(x);
+    if (x->port_layer_missing) {
+        xhci_shutdown(x);
+        x->state = XHCI_ST_FAILED;
+        return -1;
+    }
     return 0;
 }
 

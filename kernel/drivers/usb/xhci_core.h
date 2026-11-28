@@ -40,6 +40,7 @@ struct ax_xhci {
     void *rings;
     u8 state;                           /* XHCI_ST_* */
     bool mapped;                        /* mmio came from ax_pci_map_bar and must be unmapped */
+    bool port_layer_missing;            /* set by the weak default of xhci_enumerate_ports: xhci_port.c not linked */
 };
 
 enum { XHCI_ST_NONE = 0, XHCI_ST_SETUP = 1, XHCI_ST_RUNNING = 2, XHCI_ST_FAILED = 3 };

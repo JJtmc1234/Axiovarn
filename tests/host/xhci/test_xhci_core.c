@@ -177,8 +177,10 @@ static char order[32]; static int rings_fail;
 static void rec(char c) { size_t n = strlen(order); if (n < sizeof order - 1) { order[n] = c; order[n + 1] = 0; } }
 int xhci_rings_init(struct ax_xhci *x, u32 a, u32 b) { (void)x; (void)a; (void)b; rec((M.cmd & XHCI_CMD_RS) ? '!' : 'I'); return rings_fail ? -1 : 0; }
 void xhci_rings_free(struct ax_xhci *x) { (void)x; rec('F'); }
+#ifndef XHCI_TEST_NOPORT
 void xhci_enumerate_ports(struct ax_xhci *x) { (void)x; rec((M.cmd & XHCI_CMD_RS) ? 'E' : '?'); }
 void xhci_ports_free(struct ax_xhci *x) { (void)x; rec('P'); }
+#endif
 
 static struct ax_xhci X;
 static int run_setup(const struct cfg *c)
@@ -329,6 +331,30 @@ int main(void)
     CHECK(r == 0 && xhci_start(&X) == 0 && X.state == XHCI_ST_RUNNING && M.hch == 0);
     CHECK(xhci_halt(&X) == 0 && M.hch == 1); xhci_core_teardown(&X);
     c = C(); c.run = -1; r = run_setup(&c); CHECK(r == 0 && xhci_start(&X) < 0 && log_lines == 2); xhci_core_teardown(&X);
+
+#ifdef XHCI_TEST_NOPORT
+    /* built without the port slice (weak defaults): init must fail loudly, not report a working controller */
+    c = C(); model_init(&c); arena_reset(); order[0] = 0; log_lines = 0; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len;
+    CHECK(xhci_bringup(&X) < 0 && strstr(log_last, "port layer") != NULL && live_blocks() == 0 && X.state == XHCI_ST_FAILED);
+    CHECK(strcmp(order, "IF") == 0 || strcmp(order, "IFF") == 0);
+    free(arena);
+    printf("test_xhci_core (no port slice): %d checks, %d failures (MOCK)\n", checks, fails);
+    return fails ? 1 : 0;
+#endif
+    /* 13b. teardown of a controller that will not stop must not free memory its DCBAAP still points at */
+    c = C(); r = run_setup(&c);
+    CHECK(r == 0 && xhci_start(&X) == 0);
+    M.halt_steps = -1; M.hch_stuck = 1; log_lines = 0;       /* RS cannot be cleared and even HCRST leaves HCH clear */
+    xhci_core_teardown(&X);
+    CHECK(live_blocks() == 1 && log_lines == 2 && strstr(log_last, "leaking") != NULL);   /* halt line, then the leak line */
+    CHECK(M.reg[OPR(XHCI_OP_DCBAAP) / 4] != 0);               /* nothing was cleared behind its back either */
+    CHECK(X.dcbaa == NULL && X.state == XHCI_ST_NONE);        /* but the driver forgets the pointers: no double free */
+    c = C(); r = run_setup(&c);
+    CHECK(r == 0 && xhci_start(&X) == 0);
+    M.halt_steps = -1; log_lines = 0;                         /* RS stuck, but HCRST works: stop it that way, then free */
+    xhci_core_teardown(&X);
+    CHECK(live_blocks() == 0 && bad_free == 0 && M.hch == 1 && M.reg[OPR(XHCI_OP_DCBAAP) / 4] == 0);
 
     /* 14. bring-up and shutdown order: rings before RS, enumerate after RS, ports freed before rings */
     c = C(); model_init(&c); arena_reset(); order[0] = 0; log_lines = 0; memset(&X, 0, sizeof X);
