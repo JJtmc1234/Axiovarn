@@ -17,7 +17,7 @@
 #include <stddef.h>
 
 #define AX_THREAD_NAME_MAX   16
-#define AX_KSTACK_SIZE       16384   /* bytes per kernel stack */
+#define AX_THREAD_KSTACK_SIZE       16384   /* bytes per kernel stack */
 
 enum ax_thread_state {
 	AX_THREAD_NEW = 0,   /* created, not yet on a queue (transient) */
