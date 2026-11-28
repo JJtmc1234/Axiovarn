@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+/* AXSRC: kernel/acpi/acpi_fadt.c kernel/acpi/acpi_tables.c */
+/* AXFLAGS: -DAX_FADT_NO_KERNEL -Ikernel/acpi */
 /* MOCK host test for kernel/acpi/acpi_fadt.c (T031 slice A, L01-W01). Synthetic FADT/DSDT/RSDP/XSDT built
  * by hand from the ACPI spec offsets (not by the code under test). The parsers get exact-size heap copies so
  * ASan catches reads past the length given. No firmware tables, no real mapper. */
