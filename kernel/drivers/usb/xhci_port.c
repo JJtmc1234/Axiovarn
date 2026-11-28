@@ -54,42 +54,26 @@ static struct port_rec {
 } g_port[AX_XHCI_MAX_PORTS];
 static int g_nports;
 
-/* Controller health. USBSTS.HCH (halted) or HSE (host system error) set, or a read of all ones (device gone), means
- * no command or endpoint doorbell may be rung any more: the controller will not process it, and ringing DB0 while
- * halted is an xHCI rule violation. Enumeration then stops for good: one log line (the first time only), every
- * later check fails silently, remaining ports are skipped, and cleanup frees memory without sending commands. */
-static bool g_dead_logged;
-
-static u32 usbsts(struct ax_xhci *x)
+/* Controller health. One policy for the whole driver: W06's xhci_ctrl_check (USBSTS HCH or HSE set, or all ones =
+ * device gone, means dead), including its log-once flag and its one log line per death. Called before every port
+ * scan, command and EP0 doorbell; once it reports dead, enumeration stops for good, the remaining ports are not
+ * touched, and cleanup frees memory without sending commands. */
+static bool ctrl_alive(struct ax_xhci *x, const char *before)
 {
-	return xhci_rd32(x, x->op_off + XHCI_OP_USBSTS);
+	return xhci_ctrl_check(x, before) == 0;
 }
 
 static bool ctrl_dead(struct ax_xhci *x)
 {
-	return (usbsts(x) & (XHCI_STS_HCH | XHCI_STS_HSE)) != 0;
+	return xhci_ctrl_check(x, "cleanup") != 0;
 }
 
-static bool ctrl_alive(struct ax_xhci *x, int port, const char *before)
-{
-	u32 s = usbsts(x);
-
-	if (!(s & (XHCI_STS_HCH | XHCI_STS_HSE)))
-		return true;
-	if (!g_dead_logged) {
-		g_dead_logged = true;
-		ax_log(AX_LOG_WARN, "xhci: port %d: controller %s (USBSTS=0x%x) before %s, enumeration stopped", port,
-		       (s & XHCI_STS_HSE) ? "reported a host system error" : "is halted", s, before);
-	}
-	return false;
-}
-
-/* A wait ended with XHCI_E_DEAD: the controller died after the doorbell. Report it once, as the dead state. */
-static bool died(struct ax_xhci *x, int port, int rc, const char *during)
+/* A wait ended with XHCI_E_DEAD: the controller died after the doorbell. xhci_ctrl_check logs it once. */
+static bool died(struct ax_xhci *x, int rc, const char *during)
 {
 	if (rc != XHCI_E_DEAD)
 		return false;
-	(void)ctrl_alive(x, port, during);
+	(void)ctrl_alive(x, during);
 	return true;
 }
 
@@ -219,13 +203,13 @@ static int get_device_desc(struct ax_xhci *x, int port, u8 slot, struct xhci_rin
 		ax_log(AX_LOG_WARN, "xhci: port %d: EP0 ring full", port);
 		goto out;
 	}
-	if (!ctrl_alive(x, port, "ringing the EP0 doorbell"))
+	if (!ctrl_alive(x, "ringing the EP0 doorbell"))
 		goto out;
 	xhci_ring_doorbell(x, slot, 1);   /* DCI 1 = EP0 */
 
 	wr = xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS);
 	if (wr) {
-		if (!died(x, port, wr, "the descriptor data stage completed"))
+		if (!died(x, wr, "the descriptor data stage completed"))
 			ax_log(AX_LOG_WARN, "xhci: port %d: descriptor data stage timed out", port);
 		goto out;
 	}
@@ -238,7 +222,7 @@ static int get_device_desc(struct ax_xhci *x, int port, u8 slot, struct xhci_rin
 	*got = len - r.residual;
 	wr = xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS);
 	if (wr) {
-		if (!died(x, port, wr, "the descriptor status stage completed"))
+		if (!died(x, wr, "the descriptor status stage completed"))
 			ax_log(AX_LOG_WARN, "xhci: port %d: descriptor status stage timed out", port);
 		goto out;
 	}
@@ -256,12 +240,12 @@ static int run_cmd(struct ax_xhci *x, int port, const char *what, u32 control, u
 {
 	int rc;
 
-	if (!ctrl_alive(x, port, what))
+	if (!ctrl_alive(x, what))
 		return -1;
 	rc = xhci_cmd_submit(x, param, 0, control, res, CMD_TIMEOUT_MS);
 	if (rc == 0)
 		return 0;
-	if (died(x, port, rc, what))
+	if (died(x, rc, what))
 		return -1;
 	if (rc == XHCI_E_TIMEOUT)
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s timed out", port, what);
@@ -421,9 +405,8 @@ int xhci_enumerate_ports(struct ax_xhci *x)
 		n = AX_XHCI_MAX_PORTS;
 	}
 	g_nports = n;
-	g_dead_logged = false;
 	for (i = 0; i < n; i++) {
-		if (!ctrl_alive(x, i + 1, "scanning the port"))
+		if (!ctrl_alive(x, "scanning the port"))
 			return -1;
 		failed += enumerate_one(x, i);
 	}

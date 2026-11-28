@@ -20,7 +20,13 @@
 static struct fakexhci *FX_CUR;
 static int dead_cmds;   /* commands handed to the ring layer while USBSTS shows HCH/HSE, see __wrap_xhci_cmd_submit */
 static int n_warn, n_info; static char last_warn[256]; static int hse_after_info;   /* arm: HSE right after the next INFO line */
-void printk(const char *f, ...) { (void)f; }
+static int n_dead_lines; static char last_dead[256];   /* W06's one line per controller death goes through printk */
+void printk(const char *f, ...)
+{
+	char b[256]; va_list ap;
+	va_start(ap, f); vsnprintf(b, sizeof b, f, ap); va_end(ap);
+	if (strstr(b, "xhci: controller ")) { n_dead_lines++; snprintf(last_dead, sizeof last_dead, "%s", b); }
+}
 void ax_log(int level, const char *fmt, ...)
 {
 	va_list ap; char b[256];
@@ -80,7 +86,7 @@ static uint8_t desc_for(uint8_t mps0, uint8_t cls, uint16_t vid, uint16_t pid, u
 }
 static void world(const struct fx_cfg *cfg)
 {
-	FX_CUR = NULL; used = 0; live = 0; bad_free = 0; nblk = 0; memset(blks, 0, sizeof blks); n_warn = n_info = 0; up = 0;
+	FX_CUR = NULL; used = 0; live = 0; bad_free = 0; nblk = 0; memset(blks, 0, sizeof blks); n_warn = n_info = 0; n_dead_lines = 0; up = 0;
 	FX_CUR = fx_new(cfg); fx_set_phys_map(FX_CUR, fx_phys_identity, NULL);
 	HW_ORIG = fx_hw(FX_CUR); HW = HW_ORIG; HW.write = hw_write; trig_db0_n = trig_slot_n = seen_db0 = seen_slot = dead_cmds = 0;
 	memset(&X, 0, sizeof X); X.hw = &HW; X.mmio_len = 0x10000;
@@ -298,8 +304,8 @@ static void t_hse(void)
 		hse_after_info = 0;
 		CHECK_EQ(er, -1);                                                 /* controller-wide failure */
 		CHECK_EQ(dead_cmds, 0);                                           /* our own check, not only W06's gate */
-		CHECK_EQ(n_warn, 1);                                              /* one line says why, none per skipped port */
-		CHECK(strstr(last_warn, "host system error") != NULL);
+		CHECK_EQ(n_dead_lines, 1); CHECK_EQ(n_warn, 0);                    /* ONE line says why (W06's), none per skipped port */
+		CHECK(strstr(last_dead, "host system error") != NULL);
 		CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, k ? 2 : 0);            /* k=1: Enable Slot + Address Device of port 1 only */
 		CHECK_EQ(ax_xhci_dev_info(0, &d), k ? 0 : -1);
 		NOINFO(1); NOINFO(2);
@@ -324,7 +330,7 @@ static void t_hse(void)
 			trig_db0_n = c[k].db0; trig_slot_n = c[k].slot; seen_db0 = seen_slot = 0;
 			er = xhci_enumerate_ports(&X);
 			CHECK_EQ(er, -1); CHECK_EQ(dead_cmds, 0);
-			CHECK_EQ(n_warn, 1 + c[k].script_addr_fail);                      /* the HSE line (plus the scripted failure's own line) */
+			CHECK_EQ(n_dead_lines, 1); CHECK_EQ(n_warn, c[k].script_addr_fail);   /* the one HSE line (plus the scripted failure's own warning) */
 			CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, c[k].cmds);
 			NOINFO(0); NOINFO(1);
 			clean();                                                          /* no doorbell rung while halted */
