@@ -23,3 +23,4 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T017 | P3 | AVAILABLE | | Review the new docs (ARCHITECTURE, TARGET, PHILOSOPHY) and propose corrections to Archie |
 | T018 | P3 | AVAILABLE | | Wayland, desktop and PipeWire research notes |
 | T019 | P4 | AVAILABLE | | Cross architecture executable translation research |
+| T020 | P1 | AVAILABLE | | Kernel random number generator and entropy source, needed for AT_RANDOM and stack protection (requested by L05-W13) |

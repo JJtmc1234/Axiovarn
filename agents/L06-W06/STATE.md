@@ -4,5 +4,5 @@
 - Files: kernel/core/{main,printk,panic}.c, kernel/include/ax/{types,printk,log,alloc}.h. log.h/alloc.h are byte-identical to agent/L07-W01 (cmp checked).
 - kmain calls bootcheck_run() (W13, 8984b6f) after the banner.
 - Tested: freestanding clang -Wall -Wextra -Werror compile clean; printk/ax_log checked on host with a fake serial. NOT booted in QEMU.
-- Waiting: L06 merges W02, W13, W06 in that order once W02 adds limine_framebuffer_request, then rebuilds and boots. No action needed from me.
+- Added printk width/zero-pad/%z, ax_debug_exit. Arch trial is on branch agent/L06-W06-arch (scratch worktree), awaiting W02 base revision 4 to rerun.
 - Blockers: none

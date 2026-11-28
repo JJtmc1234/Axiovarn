@@ -61,10 +61,16 @@ static struct ax_boot_info boot_info;
 #define AX_MEMMAP_MAX 256
 static struct ax_memmap_entry memmap[AX_MEMMAP_MAX];
 static size_t memmap_count;
+static size_t memmap_dropped;
 
 size_t ax_boot_memmap_count(void)
 {
     return memmap_count;
+}
+
+size_t ax_boot_memmap_dropped(void)
+{
+    return memmap_dropped;
 }
 
 const struct ax_memmap_entry *ax_boot_memmap_entry(size_t i)
@@ -112,7 +118,13 @@ static void boot_main(void)
 
     if (limine_rsdp_request.response && limine_rsdp_request.response->address) {
         uint64_t a = (uint64_t)(uintptr_t)limine_rsdp_request.response->address;
-        /* Normalize to physical: revisions other than 3 return an HHDM address. */
+        /* Normalize to physical. Checked in PROTOCOL.md (upstream commit 877c2d4):
+         * line 261 says the RSDP address is physical for base revision 3 only;
+         * line 282 says revision 4 returns it virtual (HHDM) again. I did not
+         * read the rule for revisions 0-2 or 5+ for this; the check below
+         * covers any HHDM address regardless. UEFI boot with revision 4 logged
+         * "Found RSDP at 0xfe6b000" in Limine's own output (not compared to
+         * rsdp_phys at runtime). */
         if (boot_info.hhdm_offset && a >= boot_info.hhdm_offset)
             a -= boot_info.hhdm_offset;
         boot_info.rsdp_phys = a;
@@ -120,7 +132,11 @@ static void boot_main(void)
 
     if (limine_memmap_request.response) {
         struct limine_memmap_response *r = limine_memmap_request.response;
-        for (uint64_t i = 0; i < r->entry_count && memmap_count < AX_MEMMAP_MAX; i++) {
+        for (uint64_t i = 0; i < r->entry_count; i++) {
+            if (memmap_count >= AX_MEMMAP_MAX) {
+                memmap_dropped++;
+                continue;
+            }
             memmap[memmap_count].base = r->entries[i]->base;
             memmap[memmap_count].length = r->entries[i]->length;
             memmap[memmap_count].type = map_type(r->entries[i]->type);

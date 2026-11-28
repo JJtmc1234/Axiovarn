@@ -1,7 +1,10 @@
 #!/bin/sh
+# Scratch goes under ~/.cache/axiovarn/L06-W05/ (not /tmp) and is deleted on exit.
 set -e
 cd "$(dirname "$0")/../.."
-out=${TMPDIR:-/tmp}/serial_host_test
+C=${AX_CACHE:-$HOME/.cache/axiovarn/L06-W05}
+mkdir -p "$C"
+T=$(mktemp -d "$C/serial.XXXXXX"); trap 'rm -rf "$T"' EXIT
 ${CC:-cc} -Wall -Wextra -DAX_SERIAL_HOST_TEST -Ikernel/include \
-  tests/serial/host_test.c kernel/arch/x86_64/serial.c -o "$out"
-"$out"
+  tests/serial/host_test.c kernel/arch/x86_64/serial.c -o "$T/t"
+"$T/t"

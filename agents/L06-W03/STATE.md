@@ -73,3 +73,17 @@ Hybrid ISO: limine-bios-cd.bin (El Torito) + `limine bios-install` MBR stage for
 - mkiso.sh now accepts optional BOOT_TIMEOUT=<int> (env or arg): rewrites the `timeout:` line in the STAGED config only. boot/limine.conf is untouched; default keeps the config value (3). Non-integer values are rejected (rc 1); a config without a timeout line is rejected.
 - Verified: BOOT_TIMEOUT=0 ISO boots in 0.32 s with banner; default ISO still 3.2 s; staged conf shows `timeout: 0`, source conf still `timeout: 3`.
 - Not tested: UEFI with timeout 0; BOOT_TIMEOUT with a custom conf using other timeout syntax.
+
+### Update: MUST FIX from W09 review, mkiso.sh deletion safety (2026-11-28)
+- Bug: ISO_ROOT was only checked against /dev, then `rm -rf "$ISO_ROOT"`. ISO_ROOT=$HOME or a scratch dir would be wiped.
+- Fix: BUILD, OUT, ISO_ROOT are resolved with realpath -m. OUT and ISO_ROOT must be strictly inside $BUILD; BUILD must not be /, $HOME, the repo root or cwd; ISO_ROOT must not equal/contain /, $HOME, repo or cwd, nor be OUT's directory. /dev and block-device refusals kept. rm -rf only runs on an existing ISO_ROOT that holds the marker file .axiovarn-iso-root (written by the script) or, for dirs from older versions, whose only top-level entries are boot and/or EFI. Any other existing dir: refused with an error, nothing deleted. Behaviour change: OUT outside $BUILD is now refused (set BUILD to its directory).
+- Tested (scratch dirs stand in for $HOME; important.txt survived every refusal): ISO_ROOT=fake $HOME, /, ., .., symlink->outside, build/../outside, BUILD itself; BUILD=fake $HOME, /, repo root; OUT outside BUILD; OUT=/dev/null; unmarked dir with important.txt; dir with boot/ plus a foreign file; ISO_ROOT containing the repo. All rc 1. Normal path built twice (2nd run replaced a stale file in the marked iso_root); legacy iso_root from the old script accepted; BOOT_TIMEOUT=0 ISO still boots (banner in ~0.3 s, KVM).
+- Not tested: ISO_ROOT on a bind mount; a non-bash caller; UEFI after the fix. The marker file (empty) ends up inside the ISO.
+
+### Update: W09 minors + marker out of ISO + scratch location (2026-11-28)
+- W09 minor 1: legacy (unmarked) staging dirs are now accepted only if the top-level entries are exactly boot/EFI AND boot/limine/limine.conf and EFI/BOOT/BOOTX64.EFI exist. A user dir with only boot/f is refused (tested, file survives).
+- W09 minor 2: word-splitting `ls -A` loop replaced with a nullglob/dotglob glob loop; a dir holding a file named "boot EFI" is refused (tested).
+- W09 minor 3: BOOT_TIMEOUT (and the timeout: line presence) is validated before anything is deleted (tested: bad value leaves the old staging dir intact).
+- L06: marker excluded from the image with xorriso `-m .axiovarn-iso-root`; `xorriso -indev ... -find` shows no marker entry (count 0). Marker still lives in iso_root.
+- Archie rule: scratch/ISOs/logs now go under ~/.cache/axiovarn/L06-W03/ (not /tmp), deleted after each run. Complied; test dir removed (0 KiB left). Old /tmp scratchpad keeps only ~84 KiB of evidence logs and the stub.
+- Not tested: UEFI boot of the final script; ISO_ROOT on a bind mount.

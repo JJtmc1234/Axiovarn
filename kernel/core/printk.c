@@ -24,38 +24,95 @@ static void puts_s(const char *s)
 		sink(*s++);
 }
 
-static void put_u(u64 v, unsigned base, int min_digits)
+/* Print v in base, right-aligned in width columns. pad0 pads with '0' (after the sign),
+ * otherwise with spaces. left is the '-' flag: pad on the right with spaces. */
+static void put_num(u64 v, int neg, unsigned base, int width, int pad0, int left)
 {
 	char buf[24];
 	int n = 0;
+	int len;
 
 	do {
 		buf[n++] = "0123456789abcdef"[v % base];
 		v /= base;
 	} while (v);
-	while (n < min_digits)
-		buf[n++] = '0';
+	len = n + neg;
+	if (!left && !pad0)
+		for (; len < width; len++)
+			sink(' ');
+	if (neg)
+		sink('-');
+	if (!left && pad0)
+		for (; len < width; len++)
+			sink('0');
 	while (n)
 		sink(buf[--n]);
+	if (left)
+		for (; len < width; len++)
+			sink(' ');
 }
+
+static void put_str(const char *s, int width, int left)
+{
+	int len = 0;
+
+	if (!s)
+		s = "(null)";
+	while (s[len])
+		len++;
+	if (!left)
+		for (int i = len; i < width; i++)
+			sink(' ');
+	puts_s(s);
+	if (left)
+		for (int i = len; i < width; i++)
+			sink(' ');
+}
+
+#define MAX_WIDTH 64
 
 void ax_vprintk(const char *fmt, va_list ap)
 {
 	for (; *fmt; fmt++) {
+		const char *start = fmt;
+		int pad0 = 0, left = 0, width = 0, lng = 0;
+
 		if (*fmt != '%') {
 			sink(*fmt);
 			continue;
 		}
-		int lng = 0;
-
 		fmt++;
-		while (*fmt == 'l' && lng < 2) {
-			lng++;
+		for (;; fmt++) {
+			if (*fmt == '0')
+				pad0 = 1;
+			else if (*fmt == '-')
+				left = 1;
+			else
+				break;
+		}
+		while (*fmt >= '0' && *fmt <= '9') {
+			if (width < MAX_WIDTH)
+				width = width * 10 + (*fmt - '0');
 			fmt++;
 		}
+		if (width > MAX_WIDTH)
+			width = MAX_WIDTH;
+		if (*fmt == 'z') {
+			lng = 1;	/* size_t is unsigned long on x86_64 */
+			fmt++;
+		} else {
+			while (*fmt == 'l' && lng < 2) {
+				lng++;
+				fmt++;
+			}
+		}
 		switch (*fmt) {
-		case 's': puts_s(va_arg(ap, const char *)); break;
-		case 'c': sink((char)va_arg(ap, int)); break;
+		case 's':
+			put_str(va_arg(ap, const char *), width, left);
+			break;
+		case 'c':
+			sink((char)va_arg(ap, int));
+			break;
 		case 'd': case 'u': case 'x': {
 			int d = *fmt == 'd';
 			unsigned base = *fmt == 'x' ? 16 : 10;
@@ -72,20 +129,26 @@ void ax_vprintk(const char *fmt, va_list ap)
 				neg = 1;
 				v = -v;
 			}
-			if (neg)
-				sink('-');
-			put_u(v, base, 1);
+			put_num(v, neg, base, width, pad0 && !left, left);
 			break;
 		}
 		case 'p':
 			puts_s("0x");
-			put_u((u64)(uintptr)va_arg(ap, void *), 16, 16);
+			put_num((u64)(uintptr)va_arg(ap, void *), 0, 16, 16, 1, 0);
 			break;
-		case '%': sink('%'); break;
-		case '\0': return;
-		default:
+		case '%':
 			sink('%');
-			sink(*fmt);
+			break;
+		case '\0':
+			/* format ended inside a conversion: print what we saw, literally */
+			for (const char *c = start; c < fmt; c++)
+				sink(*c);
+			return;
+		default:
+			/* Unknown conversion: print it literally and consume NO argument,
+			 * so the remaining arguments are not shifted. */
+			for (const char *c = start; c <= fmt; c++)
+				sink(*c);
 			break;
 		}
 	}
