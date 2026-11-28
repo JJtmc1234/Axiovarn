@@ -38,3 +38,4 @@ Interface: iso depends on $(KERNEL) and $(LIMINE_CONF). W03 must copy OVMF_VARS 
 - ARCHITECTURE.md says Kconfig style targets: defconfig, menuconfig, oldconfig, modules, iso, run, debug, test, clean. TODO T002 omits oldconfig and modules; plan must cover them (oldconfig = fill missing keys in .config from defconfig; modules = stub until kernel has loadable modules).
 - Rules: never fake results, no publishing/hosting, Makefile must not touch physical disks.
 - L06 claimed T002, T004, T003, T001; awaiting Archie's draw. HOLD: no Makefile code.
+- Agreed with L06-W03: ISO = $(BUILD)/axiovarn.iso (replaces prometheus.iso). All other names unchanged.
