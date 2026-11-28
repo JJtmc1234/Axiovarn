@@ -1,5 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
+# NOTE: a raw `make -f kernel/Makefile.inc` build does NOT define CONFIG_CONSOLE_SERIAL/CONFIG_CONSOLE_FB, so it has no serial sink and
+# never doubles; this script therefore builds through the top-level Makefile with a defconfig (CONFIG=<scratch>/config, the repo .config is untouched).
 # QEMU test: the exception dump must reach the serial line exactly once per character (T034 follow-up, L04-W02).
 # A #UD is raised in ring 0 after console_bringup (serial + framebuffer sinks attached). Passing = the header
 # "EXCEPTION #UD" appears once and no doubled letters ("EEXXCCEEPPTTIIOONN") appear. Scratch: mktemp under $AX_TMP or ~/.cache/axiovarn, removed on exit.
