@@ -9,7 +9,7 @@ mkdir -p "$wt/agents/$id"
 lead=${id%%-*}
 if [[ $id == *-W* ]]; then
   role="worker $id under lead $lead"
-  extra="Wait for your lead $lead to assign work. Until then read the docs, then talk to siblings or Archie if needed. Do not message leads directly."
+  extra="Wait for your lead $lead to assign work. Until then read the docs. Talk to your lead $lead and your siblings under $lead. Do not message Archie. Your lead relays anything for Archie."
 else
   role="lead $id"
   extra="Pick an AVAILABLE task in TODO.md and send Archie a claim. After Archie confirms, split it among your 15 workers ($lead-W01 to $lead-W15)."
