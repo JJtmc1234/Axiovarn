@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")" || exit 2
 
 AXV_TEST=${AXV_TEST:-./axv-test}
-FIXDIR=${FIXDIR:-./fixtures}
+FIXDIR=${FIXDIR:-./fixtures/out}
 FIXEXT=${FIXEXT:-.img}
 TMO=${SELFTEST_TIMEOUT:-20}
 OUT=${SELFTEST_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/axv-selftest.XXXXXX")}
@@ -21,10 +21,11 @@ TABLE=(
   "pass:pass:0"
   "skip:pass:0"
   "fail:fail:1"
-  "no-end:fail:1"
-  "partial:fail:1"
+  "badcount:fail:1"
+  "triple-fault:fail:1"
+  "no-end:timeout:2"
+  "partial:timeout:2"
   "hang:timeout:2"
-  "triple-fault:crash:1"
 )
 
 [ -x "$AXV_TEST" ] || { echo "selftest: $AXV_TEST missing or not executable" >&2; exit 2; }
