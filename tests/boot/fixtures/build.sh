@@ -22,4 +22,5 @@ build 5 hang
 build 6 triple-fault
 build 7 partial
 build 8 badcount
-echo "built $(ls "$out"/*.img | wc -l) fixtures in $out"
+set -- "$out"/*.img
+echo "built $# fixtures in $out"
