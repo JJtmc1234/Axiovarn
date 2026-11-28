@@ -18,7 +18,6 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -52,32 +51,17 @@ def _supervise_cmd():
                                            os.path.join(HERE, "supervise.py"))]
 
 
-_WATCH = {}
-
-
-def _supports_watch(sup):
-    key = tuple(sup)
-    if key not in _WATCH:
-        try:
-            out = subprocess.run(sup + ["--help"], capture_output=True,
-                                 text=True, timeout=20).stdout
-        except (OSError, subprocess.SubprocessError):
-            out = ""
-        _WATCH[key] = "--until-count" in out
-    return _WATCH[key]
-
-
 def _run_sh():
     return os.environ.get("AXV_RUN_SH", os.path.join(HERE, "run.sh"))
 
 
 def _result(case, outcome, reason, exit_code=None, dur=0.0, run_dir="",
-            suites=None, problems=None):
+            suites=None, problems=None, note=None):
     assert outcome in OUTCOMES
     return {"name": case.name, "outcome": outcome, "reason": reason,
             "exit_code": exit_code, "duration_s": round(dur, 3),
             "run_dir": run_dir, "suites": suites or {},
-            "problems": problems or []}
+            "problems": problems or [], "note": note}
 
 
 def judge_log(case, text, parse):
@@ -122,10 +106,12 @@ def prepare_job(case):
         env["AXV_FIRMWARE"] = str(fw)
     sup = _supervise_cmd()
     argv = sup + ["--timeout", str(case.timeout), "--run-dir", "{run_dir}"]
-    if _supports_watch(sup):
-        # Guests idle in hlt after END: stop once every expected suite ended.
-        n = len(getattr(case, "expect_suites", None) or []) or 1
-        argv += ["--watch", "{run_dir}/serial.log", "--until-count", str(n)]
+    # Guests idle in hlt after END: stop once every expected suite ended.
+    # isa-debug-exit codes 0/33 are accepted; other exits are judged below.
+    n = len(getattr(case, "expect_suites", None) or []) or 1
+    argv += ["--ok-codes", "0,33",
+             "--watch", "{run_dir}/serial.log", "--until-count", str(n)]
+    env["AXV_DEBUG_EXIT"] = "1"
     argv += ["--", _run_sh()]
     return {"name": case.name, "argv": argv, "env": env}
 
@@ -147,13 +133,20 @@ def judge_case(case, jr, parse):
     if rc not in (0, 124, 126):
         return _result(case, "harness_error",
                        "supervisor/runner harness error (exit %s)" % rc, **kw)
-    if rc == 124:
+    want = len(getattr(case, "expect_suites", None) or []) or 1
+    done = sum(1 for v in suites.values() if v["complete"])
+    completed = done >= want
+    if rc == 124 and not completed:
         return _result(case, "timeout", "timed out after %ss" % case.timeout, **kw)
-    if rc == 126:
+    if rc == 126 and not completed:
         return _result(case, "crash", "guest crashed or reset-looped (126)", **kw)
+    # Every expected suite ended: the serial log decides (e.g. exit-fail, rc 35).
+    note = None
+    if rc == 124:
+        note = "completed_before_timeout_kill"
     if not ok:
-        return _result(case, "fail", reason, **kw)
-    return _result(case, "pass", "ok", **kw)
+        return _result(case, "fail", reason, note=note, **kw)
+    return _result(case, "pass", "ok", note=note, **kw)
 
 
 def run_all(cases, n_jobs, base, parse):
@@ -197,6 +190,8 @@ def text_report(results):
     lines = []
     for r in results:
         lines.append("%-14s %s  (%s)" % (r["outcome"].upper(), r["name"], r["reason"]))
+        if r.get("note"):
+            lines.append("               note: %s (guest never exited; killed by timeout)" % r["note"])
         if r["outcome"] != "pass" and r["run_dir"]:
             lines.append("               run dir: %s" % r["run_dir"])
     s = summarize(results)
