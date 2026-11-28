@@ -24,10 +24,7 @@
 /* Only the FADT facts the button needs (copied from struct ax_fadt_info by the glue). */
 struct ax_pwrbtn_cfg {
 	uint32_t pm1a_evt, pm1b_evt;   /* I/O ports, 0 = absent */
-	uint32_t pm1a_cnt;             /* I/O port, 0 = absent; used only to check SCI_EN */
 	uint8_t  pm1_evt_len;          /* bytes of the whole event block; STS = first half, EN = second half */
-	uint32_t smi_cmd;              /* 0 = none */
-	uint8_t  acpi_enable;
 	int      hw_reduced;
 	int      ctl_method;           /* FADT.Flags PWR_BUTTON (bit 4) set: the button is an AML device, fixed event unused */
 	uint16_t sci_int;              /* SCI GSI (ISA IRQ number below 16, before the MADT override) */
@@ -37,8 +34,7 @@ struct ax_pwrbtn_cfg {
 struct ax_pwrbtn_io {
 	uint16_t (*in16)(uint16_t port);
 	void     (*out16)(uint16_t port, uint16_t v);
-	void     (*out8)(uint16_t port, uint8_t v);
-	void     (*delay_us)(uint32_t us);
+	int      (*acpi_enable)(void);  /* ax_power_acpi_enable(): 0 = SCI_EN set; NULL = skip */
 };
 
 /* Core (power_button_core.c). Single instance. Not SMP safe: init once on the BSP before the SCI is unmasked. */

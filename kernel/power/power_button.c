@@ -4,18 +4,15 @@
 #include <ax/power_button.h>
 #include <ax/irq.h>
 #include <ax/irq_ext.h>
-#include <ax/delay.h>
+#include <ax/power.h>
 #include <ax/log.h>
 
 static uint16_t k_in16(uint16_t port)
 { uint16_t v; __asm__ volatile("inw %1, %0" : "=a"(v) : "Nd"(port)); return v; }
 static void k_out16(uint16_t port, uint16_t v)
 { __asm__ volatile("outw %0, %1" : : "a"(v), "Nd"(port)); }
-static void k_out8(uint16_t port, uint8_t v)
-{ __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(port)); }
-static void k_delay(uint32_t us) { ax_udelay(us); }
 
-static const struct ax_pwrbtn_io kio = { k_in16, k_out16, k_out8, k_delay };
+static const struct ax_pwrbtn_io kio = { k_in16, k_out16, ax_power_acpi_enable };
 static uint32_t sci_gsi;
 
 static void mask_sci(uint32_t gsi) { ax_ioapic_mask(gsi); }

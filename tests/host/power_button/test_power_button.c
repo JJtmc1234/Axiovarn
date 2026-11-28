@@ -15,20 +15,20 @@ const struct ax_memmap_entry *ax_boot_memmap_entry(size_t i) { (void)i; return N
 size_t ax_boot_memmap_dropped(void) { return 0; }
 void printk(const char *f, ...) { (void)f; }
 
+#include <sys/prctl.h>
+__attribute__((constructor)) static void nodump(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
+
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 #define A 0x600u
 #define B 0x640u
-#define CNT 0x700u
-#define SMI 0xb2u
 
 struct op { char kind; uint16_t port; uint16_t val; };   /* 'r' 'w' (16 bit), 'b' (8 bit out) */
 static struct op log_[100000];
 static int nlog;
-static uint16_t stsA, enA, stsB, enB, cnt;
-static int smi_enables, sci_en_after_smi;   /* sci_en_after_smi: 1 = SMI sets SCI_EN */
-static int delays;
+static uint16_t stsA, enA, stsB, enB;
+static int enable_calls, enable_result;   /* scripted ax_power_acpi_enable() */
 static int elen = 4;
 static int no_clear;   /* model fault: PWRBTN_STS ignores the write-1-to-clear (stuck source) */
 
@@ -41,7 +41,6 @@ static uint16_t *reg(uint16_t port, int *w1c)
 	if (port == A + elen / 2) return &enA;
 	if (port == B) { *w1c = 1; return &stsB; }
 	if (port == B + elen / 2) return &enB;
-	if (port == CNT) return &cnt;
 	return 0;
 }
 static uint16_t m_in16(uint16_t port)
@@ -57,23 +56,18 @@ static void m_out16(uint16_t port, uint16_t v)
 	if (!r) return;
 	if (w) { if (!no_clear) *r = (uint16_t)(*r & ~v); } else *r = v;
 }
-static void m_out8(uint16_t port, uint8_t v)
-{
-	logop('b', port, v);
-	if (port == SMI && v == 0xA0) { smi_enables++; if (sci_en_after_smi) cnt |= 1; }
-}
-static void m_delay(uint32_t us) { (void)us; delays++; }
-static const struct ax_pwrbtn_io IO = { m_in16, m_out16, m_out8, m_delay };
+static int m_enable(void) { enable_calls++; return enable_result; }
+static const struct ax_pwrbtn_io IO = { m_in16, m_out16, m_enable };
 
 static struct ax_pwrbtn_cfg cfg_(void)
 {
-	struct ax_pwrbtn_cfg c = { .pm1a_evt = A, .pm1b_evt = 0, .pm1a_cnt = CNT, .pm1_evt_len = 4,
-				   .smi_cmd = SMI, .acpi_enable = 0xA0, .hw_reduced = 0, .sci_int = 9 };
+	struct ax_pwrbtn_cfg c = { .pm1a_evt = A, .pm1b_evt = 0, .pm1_evt_len = 4,
+				   .hw_reduced = 0, .sci_int = 9 };
 	return c;
 }
 static void reset_model(void)
 {
-	nlog = 0; stsA = enA = stsB = enB = 0; cnt = 1; smi_enables = 0; sci_en_after_smi = 1; delays = 0; elen = 4; no_clear = 0;
+	nlog = 0; stsA = enA = stsB = enB = 0; enable_calls = 0; enable_result = 0; elen = 4; no_clear = 0;
 }
 static int count_w_to(uint16_t port, uint16_t val)
 {
@@ -116,8 +110,6 @@ static void t_init_rejects(void)
 	c = cfg_(); c.pm1a_evt = 0xFFFE; CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ARGS);   /* STS/EN would wrap */
 	c = cfg_(); c.pm1a_evt = 0x10000; CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ARGS);
 	c = cfg_(); c.pm1b_evt = 0xFFFD; CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ARGS);
-	c = cfg_(); c.pm1a_cnt = 0x10000; CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ARGS);
-	c = cfg_(); c.smi_cmd = 0x10000; CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ARGS);
 	/* after a failed init nothing is enabled and the SCI path is inert */
 	CHECK(ax_pwrbtn_core_enable() == AX_PB_E_ARGS);
 	stsA = AX_PB_PWRBTN_BIT; nlog = 0;
@@ -127,18 +119,19 @@ static void t_init_rejects(void)
 static void t_acpi_mode(void)
 {
 	struct ax_pwrbtn_cfg c = cfg_();
-	reset_model();   /* SCI_EN already set: no SMI */
-	CHECK(ax_pwrbtn_core_init(&c, &IO) == 0 && smi_enables == 0 && delays == 0);
-	reset_model(); cnt = 0;   /* SCI_EN off, SMI turns it on */
-	CHECK(ax_pwrbtn_core_init(&c, &IO) == 0 && smi_enables == 1);
-	reset_model(); cnt = 0; sci_en_after_smi = 0;   /* never turns on: bounded, exactly 300 waits */
-	CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ACPI_MODE && smi_enables == 1 && delays == 300);
-	reset_model(); cnt = 0; c.smi_cmd = 0;
-	CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ACPI_MODE && delays == 0);
-	c = cfg_(); reset_model(); cnt = 0; c.acpi_enable = 0;
-	CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ACPI_MODE && smi_enables == 0);
-	c = cfg_(); c.pm1a_cnt = 0; reset_model(); cnt = 0;   /* no CNT block known: do not touch SMI, go on */
-	CHECK(ax_pwrbtn_core_init(&c, &IO) == 0 && smi_enables == 0);
+	reset_model();   /* shared helper says OK: called exactly once, init succeeds */
+	CHECK(ax_pwrbtn_core_init(&c, &IO) == 0 && enable_calls == 1);
+	reset_model(); enable_result = -1;   /* helper fails: init fails, nothing was enabled */
+	CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ACPI_MODE && enable_calls == 1);
+	CHECK(ax_pwrbtn_core_enable() == AX_PB_E_ARGS && nlog == 0);
+	reset_model(); enable_result = 1;   /* any non-zero result is a failure, not only negative */
+	CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_ACPI_MODE);
+	reset_model();   /* NULL op: skipped (hosts without ACPI mode concept) */
+	struct ax_pwrbtn_io none = IO; none.acpi_enable = 0;
+	CHECK(ax_pwrbtn_core_init(&c, &none) == 0 && enable_calls == 0);
+	/* rejected configs never call the helper (no SMI write for a button we cannot use) */
+	reset_model(); c.hw_reduced = 1;
+	CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_UNSUPPORTED && enable_calls == 0);
 }
 
 static void t_enable_disable(void)
@@ -234,19 +227,13 @@ static void t_other_events(void)
 	CHECK((stsA & enA & 0x0731) == 0 && (stsB & enB & 0x0731) == 0);   /* no fixed event holds the line */
 }
 
-static void t_ctl_method_and_delay(void)
+static void t_ctl_method(void)
 {
 	struct ax_pwrbtn_cfg c = cfg_();
 	reset_model();
 	c.ctl_method = 1;   /* FADT PWR_BUTTON flag: fixed event must not be used */
 	CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_UNSUPPORTED && ax_pwrbtn_core_enable() == AX_PB_E_ARGS);
-	CHECK(nlog == 0);   /* nothing touched the ports */
-	/* a missing delay op would turn the 3 s wait into 300 back-to-back reads: refuse, do not pretend */
-	c = cfg_(); reset_model(); cnt = 0; sci_en_after_smi = 0;
-	struct ax_pwrbtn_io nodelay = IO; nodelay.delay_us = 0;
-	CHECK(ax_pwrbtn_core_init(&c, &nodelay) == AX_PB_E_ARGS && smi_enables == 0);
-	reset_model();   /* SCI_EN already on: the delay op is not needed */
-	CHECK(ax_pwrbtn_core_init(&c, &nodelay) == 0);
+	CHECK(nlog == 0 && enable_calls == 0);   /* nothing touched the ports */
 }
 
 static void t_stuck_sts(void)
@@ -305,12 +292,12 @@ static void t_from_fadt(void)
 	CHECK(ax_fadt_parse(t, sizeof t, &fi) == AX_FADT_OK);
 	memset(&c, 0xEE, sizeof c);
 	ax_pwrbtn_cfg_from_fadt(&fi, &c);
-	CHECK(c.sci_int == 9 && c.smi_cmd == 0xb2 && c.acpi_enable == 0xA0);
-	CHECK(c.pm1a_evt == 0x600 && c.pm1b_evt == 0x640 && c.pm1a_cnt == 0x700 && c.pm1_evt_len == 4);
+	CHECK(c.sci_int == 9);
+	CHECK(c.pm1a_evt == 0x600 && c.pm1b_evt == 0x640 && c.pm1_evt_len == 4);
 	CHECK(c.hw_reduced == 0);
 	/* the converted config drives the core: ports from the table, PM1b included */
-	reset_model(); cnt = 0;
-	CHECK(ax_pwrbtn_core_init(&c, &IO) == 0 && smi_enables == 1);
+	reset_model();
+	CHECK(ax_pwrbtn_core_init(&c, &IO) == 0 && enable_calls == 1);
 	stsB = AX_PB_PWRBTN_BIT;
 	CHECK(ax_pwrbtn_core_enable() == 0 && stsB == 0 && (enA & AX_PB_PWRBTN_BIT) && (enB & AX_PB_PWRBTN_BIT));
 	/* FADT.Flags PWR_BUTTON (bit 4) becomes ctl_method and the core refuses the fixed event */
@@ -376,7 +363,7 @@ int main(void)
 	t_sci();
 	t_storm();
 	t_other_events();
-	t_ctl_method_and_delay();
+	t_ctl_method();
 	t_stuck_sts();
 	t_from_fadt();
 	t_irq_mask();

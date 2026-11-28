@@ -24,28 +24,12 @@ int ax_pwrbtn_core_init(const struct ax_pwrbtn_cfg *c, const struct ax_pwrbtn_io
 	/* A 16-bit port must not wrap: STS and EN must stay inside 0..0xFFFF. */
 	if (c->pm1a_evt > 0xFFFFu - c->pm1_evt_len || c->pm1b_evt > 0xFFFFu - c->pm1_evt_len)
 		return AX_PB_E_ARGS;
-	if (c->pm1a_cnt > 0xFFFFu || c->smi_cmd > 0xFFFFu)
-		return AX_PB_E_ARGS;
 	cfg = *c; io = *p;
 
-	/* SCI_EN: without ACPI mode the chipset routes events to SMM, not to the SCI. Enable it through SMI_CMD
-	 * if needed, then wait a bounded 3 s (300 x 10 ms) for SCI_EN. Idempotent: W02's shutdown path may do it too. */
-	if (cfg.pm1a_cnt && !(io.in16((uint16_t)cfg.pm1a_cnt) & AX_PB_SCI_EN)) {
-		if (!cfg.smi_cmd || !cfg.acpi_enable || !io.out8)
-			return AX_PB_E_ACPI_MODE;
-		if (!io.delay_us)
-			return AX_PB_E_ARGS;   /* the 3 s wait needs a real delay */
-		io.out8((uint16_t)cfg.smi_cmd, cfg.acpi_enable);
-		int ok = 0;
-		for (int i = 0; i < 300 && !ok; i++) {
-			if (io.in16((uint16_t)cfg.pm1a_cnt) & AX_PB_SCI_EN)
-				ok = 1;
-			else
-				io.delay_us(10000);
-		}
-		if (!ok)
-			return AX_PB_E_ACPI_MODE;
-	}
+	/* SCI_EN: without ACPI mode the chipset routes events to SMM, not to the SCI. The one shared, idempotent,
+	 * bounded helper is ax_power_acpi_enable() (power.c, W02); it is injected so the host test can script it. */
+	if (p->acpi_enable && p->acpi_enable() != 0)
+		return AX_PB_E_ACPI_MODE;
 	ready = 1;
 	return AX_PB_OK;
 }
