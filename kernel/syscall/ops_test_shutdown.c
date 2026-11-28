@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Test-build shutdown backend. Compiled to nothing unless AX_TEST_BUILD is defined, so a normal
  * kernel can never exit QEMU through the debug port by accident. In a test build, reboot(POWER_OFF/HALT/
  * RESTART, ..., status) ends the QEMU run: status 0 -> isa-debug-exit 0x10 (QEMU exit 33), else 0x11 (35).

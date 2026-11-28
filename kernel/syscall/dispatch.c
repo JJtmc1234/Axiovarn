@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Syscall dispatcher: tables, registration, ENOSYS default. See docs/SYSCALL-KERNEL.md. */
 #include <ax/syscall_dispatch.h>
 

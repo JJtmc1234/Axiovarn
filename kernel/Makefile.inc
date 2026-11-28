@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 # Axiovarn kernel build rules (L06-W01). Included by the top-level Makefile,
 # or run standalone: make -f kernel/Makefile.inc build/kernel.elf
 # CC, LD, CFLAGS, LDFLAGS, BUILD are overridable (make VAR=... or environment).

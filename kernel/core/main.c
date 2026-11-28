@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #include <ax/printk.h>
 #include <ax/serial.h>
 #include <ax/bootcheck.h>
