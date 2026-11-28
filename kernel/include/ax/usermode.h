@@ -16,6 +16,14 @@
 #include <ax/syscall_dispatch.h>
 
 #define AX_USER_RFLAGS     0x202ULL                 /* IF set, DF clear (ELF contract) */
+/* The ONLY rflags bits user mode may choose: CF PF AF ZF SF TF DF OF. Everything else (IOPL, NT, RF, VM, AC, VIF, VIP, ID, IF) is
+ * forced by the kernel on every return to ring 3. ONE definition: the stub's asm, ax_enter_user_frame and the ax_user_regs path use it. */
+/* A non-canonical rip must NEVER reach sysretq or iretq: both fault in RING 0 (measured on AMD/KVM, QEMU: iretq -> kernel #GP, err 0;
+ * Intel behaviour of SYSRET: from memory, unverified). The return paths replace it with this canonical address (the last byte of the lower half);
+ * the process then faults in ring 3 on the fetch (#PF if unmapped, #GP if the instruction crosses into the hole). */
+#define AX_USER_SAFE_RIP 0x00007FFFFFFFFFFFULL
+#define AX_USER_RFLAGS_KEEP 0xDD5ULL
+#define AX_USER_RFLAGS_SANITISE(f) (((f) & AX_USER_RFLAGS_KEEP) | AX_USER_RFLAGS)
 #define AX_SFMASK          0x47700ULL               /* clear IF DF TF NT AC IOPL on SYSCALL entry */
 /* STAR[63:48] must be 0x13 (UDATA 0x1b - 8), not 0x10. MEASURED (QEMU/KVM, AMD Threadripper PRO 9965WX): with base 0x10 a
  * user program reads SS = 0x18 after one SYSRET (0x1b after an iretq entry), the next interrupt taken in ring 3 pushes

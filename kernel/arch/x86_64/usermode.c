@@ -69,6 +69,14 @@ __attribute__((used)) ax_sysret_t ax_syscall_entry_c(ax_syscall_frame_t *f)
 
 void ax_usermode_set_dispatch_hook(ax_sysret_t (*fn)(ax_syscall_frame_t *)) { dispatch_hook = fn; }
 
+/* TEST-ONLY knobs in this file's asm (all OFF by default; the default object is the evidence: its .text/.rodata/.data hash is identical with
+ * every knob undefined by construction, because each is an #ifndef/#ifdef around the removed instruction):
+ *   AX_USERMODE_TEST_NO_CLI, _NO_ENTER_CLI           remove an interrupt-window cli (tests/qemu/usermode-int.sh --negative-nocli*)
+ *   AX_USERMODE_TEST_NO_SANITISE_RFLAGS              remove the rflags mask on both return paths (--negative-norflags)
+ *   AX_USERMODE_TEST_NO_CANON_GUARD                  remove the SYSRET-path canonical-rip check (--negative-nocanon, WEAK on AMD: SYSRET then
+ *                                                    faults in ring 3, so it only proves the guard is present)
+ *   AX_USERMODE_TEST_NO_SAFE_RIP                     keep the check but not the safe-rip substitution on the IRETQ slow path: iretq to a
+ *                                                    non-canonical rip then faults in RING 0 (--negative-nosaferip, reproduces the kernel #GP) */
 /* Frame layout on the kernel stack (matches ax_syscall_frame_t, 16 qwords = 128 bytes):
  *   0 nr  8 rdi  16 rsi  24 rdx  32 r10  40 r8  48 r9  56 user rip  64 user rsp  72 user rflags
  *  80 rbx 88 rbp 96 r12 104 r13 112 r14 120 r15
@@ -102,9 +110,11 @@ __attribute__((naked, used)) static void syscall_entry(void)
 		"movq 112(%%rsp), %%r14\n\t"
 		"movq 120(%%rsp), %%r15\n\t"
 		"movq 56(%%rsp), %%rcx\n\t"
+#ifndef AX_USERMODE_TEST_NO_CANON_GUARD
 		"movq %%rcx, %%r11\n\t"
-		"shrq $47, %%r11\n\t"        /* non-canonical rip: SYSRET would fault in ring 0 */
+		"shrq $47, %%r11\n\t"        /* non-canonical rip: SYSRET would fault in ring 0 (Intel: from memory, unverified) */
 		"jnz 1f\n\t"
+#endif
 		"movq 8(%%rsp), %%rdi\n\t"
 		"movq 16(%%rsp), %%rsi\n\t"
 		"movq 24(%%rsp), %%rdx\n\t"
@@ -112,10 +122,17 @@ __attribute__((naked, used)) static void syscall_entry(void)
 		"movq 40(%%rsp), %%r8\n\t"
 		"movq 48(%%rsp), %%r9\n\t"
 		"movq 72(%%rsp), %%r11\n\t"
+#ifndef AX_USERMODE_TEST_NO_SANITISE_RFLAGS
+		"andq %2, %%r11\n\t"        /* sanitise: user may only choose AX_USER_RFLAGS_KEEP, IF forced, bit 1 set */
+		"orq %3, %%r11\n\t"
+#endif
 		"movq 64(%%rsp), %%rsp\n\t"
 		"swapgs\n\t"
 		"sysretq\n"
-		"1:\n\t"                      /* slow path: iretq delivers the #GP in user context */
+		"1:\n\t"                      /* slow path (non-canonical rip): iretq would fault in RING 0, so use a safe canonical rip instead */
+#ifndef AX_USERMODE_TEST_NO_SAFE_RIP
+		"movabsq %4, %%rcx\n\t"
+#endif
 		"movq 8(%%rsp), %%rdi\n\t"
 		"movq 16(%%rsp), %%rsi\n\t"
 		"movq 24(%%rsp), %%rdx\n\t"
@@ -123,6 +140,10 @@ __attribute__((naked, used)) static void syscall_entry(void)
 		"movq 40(%%rsp), %%r8\n\t"
 		"movq 48(%%rsp), %%r9\n\t"
 		"movq 72(%%rsp), %%r11\n\t"
+#ifndef AX_USERMODE_TEST_NO_SANITISE_RFLAGS
+		"andq %2, %%r11\n\t"        /* sanitise: user may only choose AX_USER_RFLAGS_KEEP, IF forced, bit 1 set */
+		"orq %3, %%r11\n\t"
+#endif
 		"pushq %0\n\t"               /* ss */
 		"pushq 64+8(%%rsp)\n\t"      /* user rsp (frame shifted by the push) */
 		"pushq %%r11\n\t"            /* rflags */
@@ -131,7 +152,7 @@ __attribute__((naked, used)) static void syscall_entry(void)
 		"swapgs\n\t"
 		"iretq\n\t"
 		:
-		: "i"((uint64_t)AX_SEL_UDATA), "i"((uint64_t)AX_SEL_UCODE));
+		: "i"((uint64_t)AX_SEL_UDATA), "i"((uint64_t)AX_SEL_UCODE), "i"((uint64_t)AX_USER_RFLAGS_KEEP), "i"((uint64_t)AX_USER_RFLAGS), "i"((uint64_t)AX_USER_SAFE_RIP));
 }
 
 void ax_usermode_set_kstack(uint64_t top)
@@ -154,6 +175,7 @@ void ax_usermode_init(uint64_t kstack_top)
 void ax_enter_user(uint64_t entry, uint64_t user_sp)
 {
 	AXU_ENTER_CLI();   /* defensive, UNVERIFIED by any test (see AXU_ENTER_CLI) */
+	if (entry >> 47) entry = AX_USER_SAFE_RIP;   /* never iretq to a non-canonical rip: that faults in ring 0 */
 	wrmsr(MSR_GS_BASE, 0);
 	wrmsr(MSR_KERNEL_GS_BASE, (uint64_t)(uintptr_t)&percpu);
 	__asm__ volatile(
@@ -185,12 +207,12 @@ void ax_enter_user_frame(const ax_syscall_frame_t *f, uint64_t sp)
 	AXU_ENTER_CLI();   /* the SYSRET path loads the user rsp: never with the caller's IF (tested: usermode-int phase 3) */
 	wrmsr(MSR_GS_BASE, 0);
 	wrmsr(MSR_KERNEL_GS_BASE, (uint64_t)(uintptr_t)&percpu);
-	uint64_t flags = (f->user_flags & 0xDD5ULL) | AX_USER_RFLAGS;   /* CF PF AF ZF SF TF DF OF only, IF forced */
+	uint64_t flags = AX_USER_RFLAGS_SANITISE(f->user_flags);   /* CF PF AF ZF SF TF DF OF only, IF forced */
 	register uint64_t rflags __asm__("r11") = flags;
 	if (f->user_ip >> 47) {
-		/* Non-canonical rip: iretq, which faults in user context. */
+		/* Non-canonical rip: iretq would fault in RING 0, so resume at a safe canonical rip; the process faults in ring 3. */
 		__asm__ volatile(
-			"pushq %[ss]\n\t" "pushq %[sp]\n\t" "pushq %%r11\n\t" "pushq %[cs]\n\t" "pushq 56(%%rdi)\n\t"
+			"pushq %[ss]\n\t" "pushq %[sp]\n\t" "pushq %%r11\n\t" "pushq %[cs]\n\t" "pushq %[rip]\n\t"
 			"movq 16(%%rdi), %%rsi\n\t" "movq 24(%%rdi), %%rdx\n\t" "movq 32(%%rdi), %%r10\n\t"
 			"movq 40(%%rdi), %%r8\n\t" "movq 48(%%rdi), %%r9\n\t"
 			"movq 80(%%rdi), %%rbx\n\t" "movq 88(%%rdi), %%rbp\n\t" "movq 96(%%rdi), %%r12\n\t"
@@ -198,7 +220,7 @@ void ax_enter_user_frame(const ax_syscall_frame_t *f, uint64_t sp)
 			"movq 8(%%rdi), %%rdi\n\t"
 			"xorl %%eax, %%eax\n\t" "xorl %%ecx, %%ecx\n\t"
 			"iretq\n\t"
-			: : "D"(f), "r"(rflags), [ss] "r"((uint64_t)AX_SEL_UDATA), [sp] "r"(sp), [cs] "r"((uint64_t)AX_SEL_UCODE)
+			: : "D"(f), "r"(rflags), [ss] "r"((uint64_t)AX_SEL_UDATA), [sp] "r"(sp), [cs] "r"((uint64_t)AX_SEL_UCODE), [rip] "r"((uint64_t)AX_USER_SAFE_RIP)
 			: "memory");
 	} else {
 		/* rax carries sp until the end so rsp can be loaded last with no free register. */
