@@ -1,0 +1,4 @@
+#!/bin/sh
+T=$(mktemp -d "$X/t.XXXXXX")
+[ -n "$AX_TMP" ] && T=$AX_TMP
+rm -rf "$T"

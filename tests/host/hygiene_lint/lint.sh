@@ -63,17 +63,18 @@ hits=$(for f in $files; do
 		for (i = 1; i <= NR; i++) {
 			s = line[i]
 			if (s ~ /^[ \t]*#/) continue
-			# ownership flag idiom:  ...; B=$(mktemp ...); own=1  (flag set on the same line as a mktemp assignment) and later  [ "$own" = 1 ] && rm -rf "$B"
-			if (s ~ /mktemp/ && s !~ /^[ \t]*#/) { fs = s; while (match(fs, /(^|[;& \t])[A-Za-z_][A-Za-z0-9_]*=1([;& \t]|$)/)) { fv = substr(fs, RSTART, RLENGTH); fs = substr(fs, RSTART + RLENGTH - 1); gsub(/[^A-Za-z0-9_=]/, "", fv); sub(/=1$/, "", fv); ownflag[fv] = 1 } }
+			# ownership flag idiom: FLAG=1 must directly follow a mktemp assignment (B=$(mktemp ...); own=1) EVERYWHERE it is set to 1
 			prevname = ""; prevrhs = ""
 			nseg = split(s, seg, /;|&&|\|\|/)       # several assignments may share a line
 			for (q = 1; q <= nseg; q++) {
 				t0 = seg[q]; sub(/^[ \t]*((then|else|do|elif)[ \t]+|[{(][ \t]*)+/, "", t0)
+				if (t0 ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*=1[ \t]*$/) { fn = t0; gsub(/[ \t]|=1$/, "", fn); if (prevrhs ~ /mktemp/ && prevname != "") okflag[fn] = 1; else badflag[fn] = 1 }
+				if (!(t0 ~ /^[ \t]*(export[ \t]+|local[ \t]+|readonly[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*(:=|\?=|\+=|=)/) && t0 !~ /^[ \t]*$/) { prevname = ""; prevrhs = "" }
 				if (match(t0, /^[ \t]*(export[ \t]+|local[ \t]+|readonly[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*(:=|\?=|\+=|=)/)) {
 					a = substr(t0, RSTART, RLENGTH); rhs = substr(t0, RSTART + RLENGTH)
 					name = a; sub(/^[ \t]*(export[ \t]+|local[ \t]+|readonly[ \t]+)?/, "", name); sub(/[ \t]*(:=|\?=|\+=|=)$/, "", name)
 					# idiom  B=$(mktemp ...); OWN=$B  on one line: OWN is the mktemp dir too (path-sensitive, the other branch never sets OWN to it)
-					if (prevname != "" && prevrhs ~ /mktemp/ && rhs ~ ("^[ \t]*\"?\\$\\{?" prevname "\\}?\"?[ \t]*$")) rhs = rhs " mktemp"
+					if (prevname != "" && prevrhs ~ /mktemp/ && rhs ~ ("^[ \t]*\"?\\$\\{?" prevname "\\}?\"?[ \t]*$")) rhs = "$(mktemp derived-from-" prevname ")"
 					prevname = name; prevrhs = rhs
 					ass[name] = ass[name] "\n" rhs; nass[name]++
 				}
@@ -94,7 +95,7 @@ hits=$(for f in $files; do
 					if (rs[k] == "" && k == 1) continue
 					cnt++; r = trim(rs[k]); good = 0
 					if (r == "" || r ~ /^(""|\x27\x27)[ \t]*$/) { good = 1; isempty[name] = 1 }   # empty: rm -rf "$V" is then a no-op (guarded) but "$V/x" would be /x
-					else if (r ~ /mktemp/) good = 1
+					else if (r ~ /^["\x27]?(\$\(|`)[ \t]*mktemp[ \t]/) good = 1
 					else if (r ~ /\$\$/ && r !~ /^["\x27]?\$\{?[A-Za-z_]+:[-=]/) good = 1
 					else if (match(r, /^["\x27]?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\/?/)) {
 						rv = substr(r, RSTART, RLENGTH); gsub(/[\$\{\}"\x27\/]/, "", rv)
@@ -133,6 +134,7 @@ hits=$(for f in $files; do
 				for (k = 1; k <= n; k++) {
 					tok = tk[k]; if (tok == "" || tok == "--" || tok ~ /^-/) continue
 					gsub(/["\x27]/, "", tok)
+					if (tok ~ /(^|\/)\.\.(\/|$)/) { bad = bad (bad == "" ? "" : ",") ".."; continue }
 					if (tok !~ /\$/) continue                       # literal path: not a variable
 					vs = varsof(tok); nv = split(vs, va, " ")
 					first = va[1]; last = va[nv]
@@ -144,7 +146,7 @@ hits=$(for f in $files; do
 					if (ok && isempty[first] && tok !~ /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/) ok = 0   # may be empty: only the bare variable is safe, not a subpath
 					if (!ok) bad = bad (bad == "" ? "" : ",") first
 				}
-				if (bad != "") { for (fl in ownflag) if (s ~ ("\\[[ \t]+\"?\\$\\{?" fl "\\}?\"?[ \t]+=[ \t]+\"?1\"?[ \t]+\\]")) bad = "" }
+				if (bad != "") { for (fl in okflag) if (!badflag[fl] && s ~ ("\\[[ \t]+\"?\\$\\{?" fl "\\}?\"?[ \t]+=[ \t]+\"?1\"?[ \t]+\\]")) bad = "" }
 				if (bad != "") print F "\t" i "\t" cls "\t" bad "\t" nz(s)
 			}
 		}
