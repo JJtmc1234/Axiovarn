@@ -16,7 +16,7 @@ n=$(grep -c '(\(const \)\{0,1\}volatile u\(8\|16\|32\|64\) \*)addr' kernel/inclu
 [ "$n" -eq 8 ] || { echo "FAIL: expected 8 volatile accessor casts in io.h, found $n"; exit 1; }
 grep -q 'define AX_IO_CBARRIER() __asm__ volatile("" ::: "memory")' kernel/include/ax/io.h || { echo "FAIL: compiler barrier macro changed"; exit 1; }
 echo "ok   source: 8 volatile casts and compiler barrier present"
-clang -std=gnu11 -O2 -Wall -Wextra -Werror -Ikernel/include tests/host/io/io_test.c -o "$out/io_test"
+clang -std=gnu11 -O2 -Wall -Wextra -Werror -include tests/host/axnodump.h -Ikernel/include tests/host/io/io_test.c -o "$out/io_test"
 "$out/io_test"
 # Assembly check: each accessor must be exactly one mov of the right width (kernel flags).
 clang --target=x86_64-unknown-none-elf -std=gnu11 -ffreestanding -fno-pic -fomit-frame-pointer -mno-red-zone -mno-sse -mno-mmx \
