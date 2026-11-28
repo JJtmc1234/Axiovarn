@@ -47,7 +47,7 @@ cp "$HERE/tests/qemu/syscall-ring3/main.c" "$OUT/kernel/core/main.c"
 cp "$HERE/tests/qemu/syscall-ring3/selftest.c" "$OUT/kernel/core/syscall_ring3_selftest.c"
 cd "$OUT"
 make -f kernel/Makefile.inc BUILD="$OUT/build" CFLAGS="-DAX_TEST_BUILD${EXTRA_CFLAGS:+ $EXTRA_CFLAGS}" kernel >"$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; exit 1; }
-scripts/mkiso.sh BUILD="$OUT/build" >>"$OUT/build.log" 2>&1
+scripts/mkiso.sh BUILD="$OUT/build" >>"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log" >&2; exit 1; }
 timeout 60 scripts/run-qemu.sh --iso "$OUT/build/axiovarn.iso" --serial-file "$OUT/serial.log" --display none || rc=$?
 [ -z "$NEG" ] || echo "NEGATIVE CONTROL ($NEG): expect rc=35 and AXV-TEST FAIL"
 echo "qemu rc=${rc:-0} (33 = guest passed via isa-debug-exit 0x10, 35 = guest failed)"

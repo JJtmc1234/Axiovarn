@@ -24,7 +24,7 @@ for src in $SRCS; do
 done
 rm -f "$B/kernel.elf"
 make -s -f kernel/Makefile.inc BUILD="$B" LDFLAGS="--wrap=kmain $OBJS" "$B/kernel.elf"
-KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >/dev/null 2>&1
+KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >"$B/mkiso.log" 2>&1 || { tail -20 "$B/mkiso.log" >&2; echo "run.sh: mkiso failed (log: $B/mkiso.log)" >&2; exit 1; }
 rc=0
 ISO="$B/axiovarn.iso" timeout 120 scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?
 sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$B/serial.log" | grep -a -E 'AXV-TEST (BEGIN|FAIL|SKIP|END)|^#' || true
