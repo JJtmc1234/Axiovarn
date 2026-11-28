@@ -340,9 +340,20 @@ ax_sysret_t ax_do_brk(const ax_syscall_frame_t *f)
 
 ax_sysret_t ax_do_mmap(const ax_syscall_frame_t *f)
 {
+    uint64_t addr = f->arg[0], len = f->arg[1], flags = f->arg[3];
     if (!OPS || !OPS->mmap) return ENOSYS_R;
-    if (f->arg[1] == 0 || (f->arg[0] && !ax_user_range_ok(f->arg[0], f->arg[1]))) return AX_ERR(AX_EINVAL);   /* hint 0 = kernel chooses (musl malloc) */
-    return OPS->mmap(f->arg[0], f->arg[1], f->arg[2], f->arg[3], (int64_t)f->arg[4], f->arg[5]);
+    if (len == 0) return AX_ERR(AX_EINVAL);
+    if (flags & (AX_MAP_FIXED | AX_MAP_FIXED_NOREPLACE)) {
+        /* PROBED on the host (Linux 7.2.15, unprivileged): FIXED unaligned -> EINVAL, FIXED below mmap_min_addr (incl. 0) -> EPERM,
+         * FIXED in the kernel half / out of range -> ENOMEM. The ORDER of these checks for an address that is both unaligned and
+         * low/out of range is BELIEVED (alignment first), not probed. */
+        if (addr & 0xFFFULL) return AX_ERR(AX_EINVAL);
+        if (addr < AX_USER_RANGE_MIN) return AX_ERR(AX_EPERM);
+        if (!ax_user_range_ok(addr, len)) return AX_ERR(AX_ENOMEM);
+    } else if (addr && !ax_user_range_ok(addr, len)) {
+        addr = 0;   /* PROBED: a non-FIXED hint is advisory; an unusable one (low, unaligned, kernel half, past the top) is ignored and the kernel chooses */
+    }
+    return OPS->mmap(addr, len, f->arg[2], flags, (int64_t)f->arg[4], f->arg[5]);
 }
 
 ax_sysret_t ax_do_fork(const ax_syscall_frame_t *f)

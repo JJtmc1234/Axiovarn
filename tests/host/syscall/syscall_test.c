@@ -356,7 +356,21 @@ int main(void)
       { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_mmap; g.arg[0] = 0; g.arg[1] = 8192; g.arg[2] = 3; g.arg[3] = 0x22; g.arg[4] = (uint64_t)-1; g.arg[5] = 0;
         check("mmap_passthrough_with_fd_minus1", ax_syscall_dispatch(&g) == 0x7000 && rec[1] == 8192 && rec[2] == 3 && rec[3] == 0x22 && (int64_t)rec[4] == -1);
         g.arg[1] = 0; check("mmap_zero_len_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
-        g.arg[0] = AX_USER_TOP - 4096; g.arg[1] = 8192; check("mmap_hint_range_einval", ax_syscall_dispatch(&g) == -AX_EINVAL); }
+        g.arg[1] = 8192;
+        /* mmap hint handling (PROBED on the host, see ax_do_mmap): non-FIXED unusable hints are ignored (backend sees 0), FIXED ones fail */
+        g.arg[3] = 0x22; g.arg[0] = AX_USER_TOP - 4096; memset(rec, 0, sizeof rec); rec[0] = 99;
+        check("mmap_nonfixed_hint_past_top_ignored_backend_sees_0", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0);
+        g.arg[0] = 0x1000; rec[0] = 99; check("mmap_nonfixed_low_hint_ignored_backend_sees_0", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0);
+        g.arg[0] = 0x20010800ULL; rec[0] = 99; check("mmap_nonfixed_unaligned_hint_in_range_passed_through", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0x20010800ULL);
+        g.arg[0] = 0x400000; rec[0] = 99; check("mmap_nonfixed_good_hint_passed_through", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0x400000);
+        g.arg[3] = 0x32; memset(rec, 0, sizeof rec);
+        g.arg[0] = 0x400000; check("mmap_fixed_good_passed_through", ax_syscall_dispatch(&g) == 0x7000 && rec[0] == 0x400000 && rec[3] == 0x32);
+        g.arg[0] = 0x1000; check("mmap_fixed_below_min_eperm", ax_syscall_dispatch(&g) == -AX_EPERM);
+        g.arg[0] = 0; check("mmap_fixed_addr_0_eperm", ax_syscall_dispatch(&g) == -AX_EPERM);
+        g.arg[0] = 0xFFFF800000000000ULL; check("mmap_fixed_kernel_half_enomem", ax_syscall_dispatch(&g) == -AX_ENOMEM);
+        g.arg[0] = AX_USER_TOP - 4096; check("mmap_fixed_past_top_enomem", ax_syscall_dispatch(&g) == -AX_ENOMEM);
+        g.arg[0] = 0x20010800ULL; check("mmap_fixed_unaligned_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[3] = 0x100022; g.arg[0] = 0x1000; check("mmap_fixed_noreplace_below_min_eperm", ax_syscall_dispatch(&g) == -AX_EPERM); }
       check("close_passthrough", call(AX_SYS_close, 9, 0, 0) == 0 && rec[0] == 9);
       check("dup_passthrough", call(AX_SYS_dup, 4, 0, 0) == 104);
       memcpy(um + 3800, "/bin/sh", 8);
