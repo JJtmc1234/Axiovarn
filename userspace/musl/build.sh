@@ -82,6 +82,9 @@ export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-0}
 mkdir -p "$ROOT"
 OBJ=$(mktemp -d -p "$ROOT" obj.XXXXXX)
 STAGE=$(mktemp -d -p "$ROOT" stage.XXXXXX)
+# mktemp makes the dir 0700; the stage dir becomes the sysroot, so give it the mode the
+# caller's umask would have (as the old `mkdir -p` did). umask 077 still yields 0700.
+chmod "$(printf '%o' $((0777 & ~$(umask))))" "$STAGE"
 cd "$OBJ"
 # Out-of-tree build: musl's configure supports running from another directory.
 keeplog() { cp -f "$OBJ"/*.log "$ROOT/" 2>/dev/null || true; }

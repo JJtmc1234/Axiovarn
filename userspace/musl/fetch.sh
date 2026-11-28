@@ -60,6 +60,7 @@ if [ "$(cat "$stamp" 2>/dev/null)" != "$VER $want256 $pstate" ]; then
     fi
     parent=$(dirname "$src"); mkdir -p "$parent"
     tmp=$(mktemp -d -p "$parent" fetch.XXXXXX)
+    chmod "$(printf '%o' $((0777 & ~$(umask))))" "$tmp"   # becomes $src: honour the caller's umask, not mktemp's 0700
     tar -xzf "$tb" -C "$tmp" --strip-components=1
     for p in "$here"/patches/*.patch; do
         [ -f "$p" ] || continue
