@@ -41,11 +41,14 @@ class Verdict(unittest.TestCase):
             f.write(RUNNER)
         os.chmod(self.runner, 0o755)
         self.base = os.path.join(self.d, "runs")
+        # axv-test reports a missing image as harness error 3; the fake runner ignores contents.
+        self.image = os.path.join(self.d, "empty.img")
+        open(self.image, "wb").close()
 
     def run_axv(self, log, rc, extra=None, base=None):
         """Run axv-test --json on an ad hoc image; return (exit code, report or None, stderr)."""
         env = dict(os.environ, AXV_RUN_SH=self.runner, LOG_TEXT=log, RC=str(rc))
-        argv = [sys.executable, AXV_TEST, "--json", "--image", "x.iso", "--name", "t",
+        argv = [sys.executable, AXV_TEST, "--json", "--image", self.image, "--name", "t",
                 "--timeout", "10", "--run-dir", base or self.base]
         argv += extra if extra is not None else ["--expect-suite", "s1"]
         p = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60)
@@ -101,7 +104,7 @@ class Verdict(unittest.TestCase):
     def test_case_without_expect_suites_is_harness_error(self):
         case = os.path.join(self.d, "noexpect.case")
         with open(case, "w") as f:
-            f.write("name=noexpect\nimage=x.iso\ntimeout=10\n")
+            f.write("name=noexpect\nimage=%s\ntimeout=10\n" % self.image)
         env = dict(os.environ, AXV_RUN_SH=self.runner, LOG_TEXT=PASS_LOG, RC="33")
         p = subprocess.run([sys.executable, AXV_TEST, "--run-dir", self.base, case],
                            env=env, capture_output=True, text=True, timeout=60)
