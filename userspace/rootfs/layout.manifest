@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Axiovarn initramfs layout (T010, L05-W12). One entry per line, '#' comments.
 #   dir   <path> <mode>
 #   file  <path> <mode> <source>      source relative to the repo root, usually build/...

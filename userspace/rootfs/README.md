@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # userspace/rootfs: initramfs builder (T010, owner L05-W06)
 
 `build.sh` turns `layout.manifest` into a cpio newc (`070701`) image. No root, no sudo, no

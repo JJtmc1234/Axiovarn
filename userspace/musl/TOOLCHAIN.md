@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # musl toolchain choice (L05-W03)
 
 Default: **host clang** (`clang --target=x86_64-unknown-linux-musl`, llvm-ar, ld.lld). `CC=gcc` also builds.
