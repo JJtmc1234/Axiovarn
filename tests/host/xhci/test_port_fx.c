@@ -17,13 +17,14 @@
 #include <sys/mman.h>
 
 /* ---- shims for the kernel names the three sources use ---- */
-static int n_warn, n_info; static char last_warn[256];
+static int n_warn, n_info; static char last_warn[256]; static int hse_after_info;   /* arm: HSE right after the next INFO line */
 void printk(const char *f, ...) { (void)f; }
 void ax_log(int level, const char *fmt, ...)
 {
 	va_list ap; char b[256];
 	va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
 	if (level <= AX_LOG_WARN) { n_warn++; snprintf(last_warn, sizeof last_warn, "%s", b); } else n_info++;
+	if (hse_after_info && level > AX_LOG_WARN) { hse_after_info = 0; fx_fault(FX_CUR, FX_F_HSE, 0, 0); }
 	if (getenv("XHCI_TEST_VERBOSE")) printf("    log[%d] %s\n", level, b);
 }
 static struct fakexhci *FX_CUR;
@@ -256,6 +257,28 @@ static void t_xfer_faults(void)
 	xhci_enumerate_ports(&X); NOINFO(0); CHECK_EQ(n_warn, 1); clean(); done(); CHECK_EQ(live, 0);
 }
 
+static void t_hse(void)
+{
+	struct ax_usb_devinfo d; uint8_t desc[18]; int k;
+	for (k = 0; k < 2; k++) {
+		printf("MOCK TEST Host System Error %s (fake xHCI model, not hardware)\n", k ? "after the first device was enumerated" : "before enumeration");
+		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 0x0a, 0x0b, desc);
+		fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc); fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc); fx_port_attach(FX_CUR, 3, FX_SPEED_HIGH, desc);
+		CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+		hse_after_info = k;
+		if (!k) fx_fault(FX_CUR, FX_F_HSE, 0, 0);
+		xhci_enumerate_ports(&X);
+		hse_after_info = 0;
+		CHECK_EQ(n_warn, 1);                                              /* one line says why, none per skipped port */
+		CHECK(strstr(last_warn, "host system error") != NULL);
+		CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, k ? 2 : 0);            /* k=1: Enable Slot + Address Device of port 1 only */
+		CHECK_EQ(ax_xhci_dev_info(0, &d), k ? 0 : -1);
+		NOINFO(1); NOINFO(2);
+		clean();                                                          /* violations == 0: no doorbell rung while halted */
+		done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
+	}
+}
+
 static void t_mps_update(void)
 {
 	struct ax_usb_devinfo d; uint8_t desc[18]; const struct fx_addr_record *a;
@@ -294,7 +317,7 @@ int main(void)
 	printf("MOCK TEST xhci_port on the real core and ring code over W08's fakexhci\n");
 	arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	CHECK(arena != MAP_FAILED);
-	t_no_device(); t_good(0); t_good(1); t_reset(); t_reset_timing_and_speed(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults();
+	t_no_device(); t_good(0); t_good(1); t_reset(); t_reset_timing_and_speed(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults(); t_hse();
 	t_mps_update(); t_multi();
 	return FBT_END();
 }

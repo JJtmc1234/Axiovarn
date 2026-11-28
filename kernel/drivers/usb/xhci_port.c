@@ -54,6 +54,36 @@ static struct port_rec {
 } g_port[AX_XHCI_MAX_PORTS];
 static int g_nports;
 
+/* Controller health. USBSTS.HCH (halted) or HSE (host system error) set, or a read of all ones (device gone), means
+ * no command or endpoint doorbell may be rung any more: the controller will not process it, and ringing DB0 while
+ * halted is an xHCI rule violation. Enumeration then stops for good: one log line (the first time only), every
+ * later check fails silently, remaining ports are skipped, and cleanup frees memory without sending commands. */
+static bool g_dead_logged;
+
+static u32 usbsts(struct ax_xhci *x)
+{
+	return xhci_rd32(x, x->op_off + XHCI_OP_USBSTS);
+}
+
+static bool ctrl_dead(struct ax_xhci *x)
+{
+	return (usbsts(x) & (XHCI_STS_HCH | XHCI_STS_HSE)) != 0;
+}
+
+static bool ctrl_alive(struct ax_xhci *x, int port, const char *before)
+{
+	u32 s = usbsts(x);
+
+	if (!(s & (XHCI_STS_HCH | XHCI_STS_HSE)))
+		return true;
+	if (!g_dead_logged) {
+		g_dead_logged = true;
+		ax_log(AX_LOG_WARN, "xhci: port %d: controller %s (USBSTS=0x%x) before %s, enumeration stopped", port,
+		       (s & XHCI_STS_HSE) ? "reported a host system error" : "is halted", s, before);
+	}
+	return false;
+}
+
 static u32 lo32(u64 v) { return (u32)v; }
 static u32 hi32(u64 v) { return (u32)(v >> 32); }
 
@@ -180,6 +210,8 @@ static int get_device_desc(struct ax_xhci *x, int port, u8 slot, struct xhci_rin
 		ax_log(AX_LOG_WARN, "xhci: port %d: EP0 ring full", port);
 		goto out;
 	}
+	if (!ctrl_alive(x, port, "ringing the EP0 doorbell"))
+		goto out;
 	xhci_ring_doorbell(x, slot, 1);   /* DCI 1 = EP0 */
 
 	if (xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS)) {
@@ -209,8 +241,11 @@ out:
 static int run_cmd(struct ax_xhci *x, int port, const char *what, u32 control, u64 param,
 		   struct xhci_cmd_result *res)
 {
-	int rc = xhci_cmd_submit(x, param, 0, control, res, CMD_TIMEOUT_MS);
+	int rc;
 
+	if (!ctrl_alive(x, port, what))
+		return -1;
+	rc = xhci_cmd_submit(x, param, 0, control, res, CMD_TIMEOUT_MS);
 	if (rc == 0)
 		return 0;
 	if (rc == XHCI_E_TIMEOUT)
@@ -230,8 +265,9 @@ static void release(struct ax_xhci *x, struct port_rec *pr, u8 slot, bool slot_e
 
 	if (slot_enabled) {
 		x->dcbaa[slot] = 0;
-		/* best effort; the reason for the failure was already logged */
-		(void)xhci_cmd_submit(x, 0, 0, XHCI_TRB_MK(XHCI_CMD_DISABLE_SLOT, TRB_SLOT(slot)), &res, CMD_TIMEOUT_MS);
+		/* best effort; the reason for the failure was already logged. A dead controller gets no command. */
+		if (!ctrl_dead(x))
+			(void)xhci_cmd_submit(x, 0, 0, XHCI_TRB_MK(XHCI_CMD_DISABLE_SLOT, TRB_SLOT(slot)), &res, CMD_TIMEOUT_MS);
 	}
 	if (pr->ep0)
 		xhci_ring_free(x, pr->ep0);
@@ -363,8 +399,12 @@ void xhci_enumerate_ports(struct ax_xhci *x)
 		n = AX_XHCI_MAX_PORTS;
 	}
 	g_nports = n;
-	for (i = 0; i < n; i++)
+	g_dead_logged = false;
+	for (i = 0; i < n; i++) {
+		if (!ctrl_alive(x, i + 1, "scanning the port"))
+			break;
 		enumerate_one(x, i);
+	}
 }
 
 /* Release everything the enumerated devices hold (EP0 rings, output contexts, DCBAA entries) and forget them.
