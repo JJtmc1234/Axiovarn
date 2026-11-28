@@ -26,3 +26,8 @@ Open questions for L06: Kconfig tool choice for menuconfig; kernel language/tool
 1. Config: no Linux Kconfig on host. Plain `config/defconfig` KEY=value -> `.config`. menuconfig = small shell front end over whiptail (verified present at /usr/bin/whiptail; `dialog` absent; nano present as fallback editor).
 2. Toolchain: clang --target=x86_64-unknown-none-elf + ld.lld, freestanding. CC and LD are Makefile variables so T001 can override. (clang, ld.lld, gcc present; no x86_64-elf-gcc.)
 3. kernel/ is owned by T001. Makefile only assumes kernel/ produces build/kernel.elf; use wildcard/stub target so it works before T001 lands.
+
+## Agreed naming with L06-W03 (planning only, no code; hold continues until L06 go)
+Vars: KERNEL=build/kernel.elf, LIMINE_CONF=boot/limine.conf, BUILD=build, ISO=$(BUILD)/prometheus.iso, ISO_ROOT=$(BUILD)/iso_root, LIMINE_DIR=/usr/share/limine, QEMU=qemu-system-x86_64, QEMU_MEM=512M, QEMU_EXTRA=, OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd, OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd (both verified to exist).
+Split: W01 owns Makefile, all, defconfig, menuconfig, test, clean (clean removes $(BUILD)), and $(KERNEL) target. W03 owns iso, run, debug in mk/qemu.mk, included by Makefile.
+Interface: iso depends on $(KERNEL) and $(LIMINE_CONF). W03 must copy OVMF_VARS into $(BUILD) before use (never write the system copy).
