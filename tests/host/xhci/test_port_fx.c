@@ -283,6 +283,8 @@ static void t_hse(void)
 		CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, k ? 2 : 0);            /* k=1: Enable Slot + Address Device of port 1 only */
 		CHECK_EQ(ax_xhci_dev_info(0, &d), k ? 0 : -1);
 		NOINFO(1); NOINFO(2);
+		/* a dead controller's remaining ports are left alone: no reset (PR) was written to them */
+		CHECK(!(fx_peek_portsc(FX_CUR, k ? 2 : 1) & FX_PORTSC_PED)); CHECK(!(fx_peek_portsc(FX_CUR, 3) & FX_PORTSC_PED));
 		clean();                                                          /* violations == 0: no doorbell rung while halted */
 		done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
 	}
