@@ -81,7 +81,15 @@ static int count_w_to(uint16_t port, uint16_t val)
 	for (int i = 0; i < nlog; i++) if (log_[i].kind == 'w' && log_[i].port == port && log_[i].val == val) n++;
 	return n;
 }
-static int writes_to_sts_other(void)
+static int writes_to_sts_other(void)   /* STS writes that are neither the bit-8 clear nor the enable-time stale clear */
+{
+	int n = 0;
+	for (int i = 0; i < nlog; i++)
+		if (log_[i].kind == 'w' && (log_[i].port == A || log_[i].port == B) &&
+		    log_[i].val != AX_PB_PWRBTN_BIT && log_[i].val != AX_PB_STS_CLEAR) n++;
+	return n;
+}
+static int writes_to_sts_not_bit8(void)   /* strict: handler path may write only bit 8 */
 {
 	int n = 0;
 	for (int i = 0; i < nlog; i++)
@@ -140,8 +148,8 @@ static void t_enable_disable(void)
 	CHECK(ax_pwrbtn_core_init(&c, &IO) == 0);
 	nlog = 0;
 	CHECK(ax_pwrbtn_core_enable() == 0);
-	CHECK(stsA == 0x8001);               /* only bit 8 cleared; WAK and TMR untouched */
-	CHECK(enA == 0x0521);                /* bit 8 set, bits 10 and 5 and 0 preserved */
+	CHECK(stsA == 0x8000);               /* PWRBTN and the other stale fixed events cleared, WAK kept */
+	CHECK(enA == 0x0100);                /* only PWRBTN enabled: RTC, GBL, TMR left on by firmware are off */
 	CHECK(writes_to_sts_other() == 0);
 	/* order: STS clear before EN write */
 	int iclr = -1, ien = -1;
@@ -151,7 +159,7 @@ static void t_enable_disable(void)
 	}
 	CHECK(iclr >= 0 && ien > iclr);
 	ax_pwrbtn_core_disable();
-	CHECK(enA == 0x0421);
+	CHECK(enA == 0x0000);
 	/* longer event block: EN at len/2 */
 	reset_model(); elen = 8; c.pm1_evt_len = 8;
 	CHECK(ready_core(&c) && enA == AX_PB_PWRBTN_BIT);
@@ -172,7 +180,7 @@ static void t_sci(void)
 	CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED);
 	CHECK(cb_calls == 1 && ax_power_button_pending() == 1 && ax_power_button_total() == 1);
 	CHECK(stsA == 0x0001);                         /* TMR still pending: we did not clear it */
-	CHECK(writes_to_sts_other() == 0 && count_w_to(A, AX_PB_PWRBTN_BIT) == 1);
+	CHECK(writes_to_sts_not_bit8() == 0 && count_w_to(A, AX_PB_PWRBTN_BIT) == 1);
 	CHECK(nlog <= 3);                              /* read, clear, read back for PM1a only */
 	/* a second press before the first was taken */
 	stsA |= AX_PB_PWRBTN_BIT;
@@ -196,23 +204,49 @@ static void t_sci(void)
 
 static void t_storm(void)
 {
+	/* Another source on the shared SCI is NOT a storm of ours: 5000 empty SCIs never mask anything (W12 F2). */
 	struct ax_pwrbtn_cfg c = cfg_();
 	reset_model(); CHECK(ready_core(&c));
-	stsA = 0x0001; enA |= 0x0001;   /* some other source keeps the level SCI asserted */
-	int r = 0, i;
-	for (i = 1; i <= (int)AX_PB_STORM_LIMIT && r != AX_PB_SCI_STORM; i++)
-		r = ax_pwrbtn_sci();
-	CHECK(r == AX_PB_SCI_STORM && i - 1 == (int)AX_PB_STORM_LIMIT && ax_power_button_storm() == 1);
-	CHECK(stsA == 0x0001 && writes_to_sts_other() == 0);
-	/* a real press resets the streak: 999 empty, press, 999 empty is not a storm */
-	reset_model(); CHECK(ready_core(&c));
-	for (i = 0; i < (int)AX_PB_STORM_LIMIT - 1; i++) CHECK(ax_pwrbtn_sci() == AX_PB_SCI_NONE);
-	stsA = AX_PB_PWRBTN_BIT;
-	CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED);
-	for (i = 0; i < (int)AX_PB_STORM_LIMIT - 1; i++) CHECK(ax_pwrbtn_sci() == AX_PB_SCI_NONE);
+	for (int i = 0; i < 5 * (int)AX_PB_STORM_LIMIT; i++) CHECK(ax_pwrbtn_sci() == AX_PB_SCI_NONE);
+	CHECK(ax_power_button_storm() == 0 && ax_power_button_total() == 0);
+	/* idle polls are the same thing (W12 F3) */
+	for (int i = 0; i < 5 * (int)AX_PB_STORM_LIMIT; i++) CHECK(ax_pwrbtn_sci_irq(0, 9) == AX_PB_SCI_NONE);
 	CHECK(ax_power_button_storm() == 0);
 	/* storm flag is cleared by a fresh init */
 	reset_model(); CHECK(ready_core(&c) && ax_power_button_storm() == 0 && ax_power_button_total() == 0);
+}
+
+/* W12 F1: firmware left RTC enabled and pending; the button must still work and the line must drop. */
+static void t_other_events(void)
+{
+	struct ax_pwrbtn_cfg c = cfg_();
+	reset_model(); stsA = 1u << 10; enA = 1u << 10;
+	CHECK(ready_core(&c));
+	CHECK(enA == AX_PB_PWRBTN_BIT && stsA == 0);
+	CHECK((stsA & enA) == 0);                           /* modelled level SCI line is low before any press */
+	stsA = AX_PB_PWRBTN_BIT;
+	CHECK(ax_pwrbtn_sci() == AX_PB_SCI_HANDLED && (stsA & enA) == 0 && ax_power_button_storm() == 0);
+	/* every non-WAK status bit and every enable bit left behind, both blocks */
+	reset_model(); c.pm1b_evt = B; stsA = 0xFFFF; stsB = 0xFFFF; enA = 0xFFFF; enB = 0xFFFF;
+	CHECK(ready_core(&c));
+	CHECK(stsA == (0xFFFFu & ~AX_PB_STS_CLEAR) && stsB == (0xFFFFu & ~AX_PB_STS_CLEAR) && (stsA & 0x8000));   /* WAK kept */
+	CHECK((enA & AX_PB_EN_OTHER) == 0 && (enA & AX_PB_PWRBTN_BIT) && (enB & AX_PB_EN_OTHER) == 0 && (enB & AX_PB_PWRBTN_BIT));
+	CHECK((stsA & enA & 0x0731) == 0 && (stsB & enB & 0x0731) == 0);   /* no fixed event holds the line */
+}
+
+static void t_ctl_method_and_delay(void)
+{
+	struct ax_pwrbtn_cfg c = cfg_();
+	reset_model();
+	c.ctl_method = 1;   /* FADT PWR_BUTTON flag: fixed event must not be used */
+	CHECK(ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_UNSUPPORTED && ax_pwrbtn_core_enable() == AX_PB_E_ARGS);
+	CHECK(nlog == 0);   /* nothing touched the ports */
+	/* a missing delay op would turn the 3 s wait into 300 back-to-back reads: refuse, do not pretend */
+	c = cfg_(); reset_model(); cnt = 0; sci_en_after_smi = 0;
+	struct ax_pwrbtn_io nodelay = IO; nodelay.delay_us = 0;
+	CHECK(ax_pwrbtn_core_init(&c, &nodelay) == AX_PB_E_ARGS && smi_enables == 0);
+	reset_model();   /* SCI_EN already on: the delay op is not needed */
+	CHECK(ax_pwrbtn_core_init(&c, &nodelay) == 0);
 }
 
 static void t_stuck_sts(void)
@@ -220,14 +254,14 @@ static void t_stuck_sts(void)
 	/* PWRBTN_STS cannot be cleared: every SCI looks like a press, so the guard must count read-back failures. */
 	struct ax_pwrbtn_cfg c = cfg_();
 	reset_model(); CHECK(ready_core(&c));
-	no_clear = 1; stsA = AX_PB_PWRBTN_BIT; enA |= AX_PB_PWRBTN_BIT;
+	no_clear = 1; stsA = AX_PB_PWRBTN_BIT; enA |= AX_PB_PWRBTN_BIT; nlog = 0;
 	int r = 0, n = 0;
 	while (n < 5 * (int)AX_PB_STORM_LIMIT && r != AX_PB_SCI_STORM) { r = ax_pwrbtn_sci(); n++; }
 	CHECK(r == AX_PB_SCI_STORM);
 	CHECK(n == (int)AX_PB_STORM_LIMIT);          /* trips exactly at the limit, not later */
 	CHECK(ax_power_button_storm() == 1);
 	CHECK((enA & AX_PB_PWRBTN_BIT) == 0);        /* the source was switched off (PWRBTN_EN) */
-	CHECK(writes_to_sts_other() == 0);
+	CHECK(writes_to_sts_not_bit8() == 0);
 	/* the (modelled) level line is now deasserted: STS & EN == 0 */
 	CHECK((stsA & enA) == 0);
 	/* a one-off stuck read-back does not trip: 999 stuck, then the clear works, then 999 more stuck */
@@ -279,6 +313,19 @@ static void t_from_fadt(void)
 	CHECK(ax_pwrbtn_core_init(&c, &IO) == 0 && smi_enables == 1);
 	stsB = AX_PB_PWRBTN_BIT;
 	CHECK(ax_pwrbtn_core_enable() == 0 && stsB == 0 && (enA & AX_PB_PWRBTN_BIT) && (enB & AX_PB_PWRBTN_BIT));
+	/* FADT.Flags PWR_BUTTON (bit 4) becomes ctl_method and the core refuses the fixed event */
+	t[112] |= 0x10; t[9] = 0;
+	sum = 0; for (unsigned i = 0; i < sizeof t; i++) sum = (uint8_t)(sum + t[i]);
+	t[9] = (uint8_t)(0 - sum);
+	CHECK(ax_fadt_parse(t, sizeof t, &fi) == AX_FADT_OK);
+	ax_pwrbtn_cfg_from_fadt(&fi, &c);
+	CHECK(c.ctl_method == 1 && ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_UNSUPPORTED);
+	t[112] &= (uint8_t)~0x10; t[9] = 0;
+	sum = 0; for (unsigned i = 0; i < sizeof t; i++) sum = (uint8_t)(sum + t[i]);
+	t[9] = (uint8_t)(0 - sum);
+	CHECK(ax_fadt_parse(t, sizeof t, &fi) == AX_FADT_OK);
+	ax_pwrbtn_cfg_from_fadt(&fi, &c);
+	CHECK(c.ctl_method == 0);
 	/* HW_REDUCED flag (bit 20) becomes hw_reduced and the core refuses */
 	t[112 + 2] |= 0x10; t[9] = 0;
 	sum = 0; for (unsigned i = 0; i < sizeof t; i++) sum = (uint8_t)(sum + t[i]);
@@ -328,6 +375,8 @@ int main(void)
 	t_enable_disable();
 	t_sci();
 	t_storm();
+	t_other_events();
+	t_ctl_method_and_delay();
 	t_stuck_sts();
 	t_from_fadt();
 	t_irq_mask();

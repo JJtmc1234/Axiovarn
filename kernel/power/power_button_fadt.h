@@ -6,6 +6,8 @@
 #include <ax/power_button.h>
 #include "../acpi/acpi_fadt.h"
 
+#define AX_FADT_PWR_BUTTON (1u << 4)   /* FADT.Flags bit 4: power button is a control method device */
+
 /* Plain field copy. Range checks (ports above 0xFFFF, short event block) are ax_pwrbtn_core_init's job. */
 static inline void ax_pwrbtn_cfg_from_fadt(const struct ax_fadt_info *f, struct ax_pwrbtn_cfg *c)
 {
@@ -16,6 +18,7 @@ static inline void ax_pwrbtn_cfg_from_fadt(const struct ax_fadt_info *f, struct 
 	c->smi_cmd = f->smi_cmd;
 	c->acpi_enable = f->acpi_enable;
 	c->hw_reduced = f->hw_reduced;
+	c->ctl_method = !!(f->flags & AX_FADT_PWR_BUTTON);
 	c->sci_int = f->sci_int;
 }
 

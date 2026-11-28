@@ -7,7 +7,7 @@ static struct ax_pwrbtn_cfg cfg;
 static struct ax_pwrbtn_io io;
 static int ready;
 static void (*volatile handler)(void);
-static volatile uint32_t pending, total, streak, stuck;
+static volatile uint32_t pending, total, stuck;
 static volatile int storm;
 
 /* STS of block x is at base, EN at base + len/2. */
@@ -16,10 +16,10 @@ static uint16_t en_port(uint32_t base) { return (uint16_t)(base + cfg.pm1_evt_le
 
 int ax_pwrbtn_core_init(const struct ax_pwrbtn_cfg *c, const struct ax_pwrbtn_io *p)
 {
-	ready = 0; pending = total = streak = stuck = 0; storm = 0;
+	ready = 0; pending = total = stuck = 0; storm = 0;
 	if (!c || !p || !p->in16 || !p->out16)
 		return AX_PB_E_ARGS;
-	if (c->hw_reduced || !c->pm1a_evt || c->pm1_evt_len < 4)
+	if (c->hw_reduced || c->ctl_method || !c->pm1a_evt || c->pm1_evt_len < 4)
 		return AX_PB_E_UNSUPPORTED;
 	/* A 16-bit port must not wrap: STS and EN must stay inside 0..0xFFFF. */
 	if (c->pm1a_evt > 0xFFFFu - c->pm1_evt_len || c->pm1b_evt > 0xFFFFu - c->pm1_evt_len)
@@ -33,12 +33,14 @@ int ax_pwrbtn_core_init(const struct ax_pwrbtn_cfg *c, const struct ax_pwrbtn_io
 	if (cfg.pm1a_cnt && !(io.in16((uint16_t)cfg.pm1a_cnt) & AX_PB_SCI_EN)) {
 		if (!cfg.smi_cmd || !cfg.acpi_enable || !io.out8)
 			return AX_PB_E_ACPI_MODE;
+		if (!io.delay_us)
+			return AX_PB_E_ARGS;   /* the 3 s wait needs a real delay */
 		io.out8((uint16_t)cfg.smi_cmd, cfg.acpi_enable);
 		int ok = 0;
 		for (int i = 0; i < 300 && !ok; i++) {
 			if (io.in16((uint16_t)cfg.pm1a_cnt) & AX_PB_SCI_EN)
 				ok = 1;
-			else if (io.delay_us)
+			else
 				io.delay_us(10000);
 		}
 		if (!ok)
@@ -53,7 +55,7 @@ static void en_update(uint32_t base, int set)
 	if (!base)
 		return;
 	uint16_t v = io.in16(en_port(base));
-	v = set ? (uint16_t)(v | AX_PB_PWRBTN_BIT) : (uint16_t)(v & ~AX_PB_PWRBTN_BIT);
+	v = set ? (uint16_t)((v & ~AX_PB_EN_OTHER) | AX_PB_PWRBTN_BIT) : (uint16_t)(v & ~AX_PB_PWRBTN_BIT);
 	io.out16(en_port(base), v);
 }
 
@@ -61,10 +63,13 @@ int ax_pwrbtn_core_enable(void)
 {
 	if (!ready)
 		return AX_PB_E_ARGS;
-	/* Presses from before boot are stale: clear them, then enable. */
-	io.out16(sts_port(cfg.pm1a_evt), AX_PB_PWRBTN_BIT);
+	/* This module is the only PM1 event owner for now: only PWRBTN is enabled. Other fixed events that firmware
+	 * left enabled and pending (RTC, GBL, SLPBTN, TMR) would hold the level SCI asserted and starve the button,
+	 * so their EN bits go off and their stale STS bits are cleared (write 1 to the listed bits only; WAK_STS
+	 * stays, it tells the sleep code why the machine woke). Order: STS clear first, then EN. */
+	io.out16(sts_port(cfg.pm1a_evt), AX_PB_STS_CLEAR);
 	if (cfg.pm1b_evt)
-		io.out16(sts_port(cfg.pm1b_evt), AX_PB_PWRBTN_BIT);
+		io.out16(sts_port(cfg.pm1b_evt), AX_PB_STS_CLEAR);
 	en_update(cfg.pm1a_evt, 1);
 	en_update(cfg.pm1b_evt, 1);
 	return AX_PB_OK;
@@ -92,12 +97,8 @@ int ax_pwrbtn_sci(void)
 			hit = 1;
 		}
 	}
-	if (!hit) {
-		if (++streak >= AX_PB_STORM_LIMIT)
-			goto storm_out;
-		return AX_PB_SCI_NONE;
-	}
-	streak = 0;
+	if (!hit)
+		return AX_PB_SCI_NONE;   /* another handler's source on the shared SCI: not ours to judge */
 	/* Read back: a PWRBTN_STS that ignores the clear (broken chipset, wrong port) keeps the level SCI asserted
 	 * although every SCI "handled" a press. Count that too, or the storm guard would never trip. */
 	int still = 0;
