@@ -44,3 +44,7 @@ Planned job: T002 iso, run, debug targets (QEMU/OVMF).
 - Read: CLAUDE.md, PHILOSOPHY, ARCHITECTURE, TARGET, TODO. Make targets per ARCHITECTURE: defconfig, menuconfig, oldconfig, modules, iso, run, debug, test, clean. Dev VM Axiovarn-DEV-001 uses OVMF+Limine.
 - Rules: no publishing/hosting, never fake results.
 - Still holding: no code until L06 says go. My iso/run/debug plan stands; naming in my files should say Axiovarn, not Prometheus (e.g. ISO=$(BUILD)/axiovarn.iso).
+
+### Update: W01 confirmed axiovarn.iso (2026-11-28)
+- ISO = $(BUILD)/axiovarn.iso agreed. W01 also owns oldconfig and modules (config side). My scope stays iso, run, debug.
+- Still holding for L06's go.
