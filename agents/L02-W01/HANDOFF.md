@@ -24,3 +24,10 @@ Config targets (defconfig/oldconfig/menuconfig) and generated-file rules were no
 - CC/LD default fix: `ifeq ($(origin CC),default)` -> clang / ld.lld. Proven: `make doctor` reports clang 23.1.3 + ld.lld; `make -p -n` shows CC = clang, LD = ld.lld;
   `CC=gcc make -p -n` shows CC = gcc. `make version` rc 0 and wrote build/generated/ax/version.h.
 - Still not run: real kernel build, iso/run/test, parallel build of real objects (no kernel/Makefile.inc yet).
+
+## Update 3 (W11 review fixes, on top of agent/L02 482d0df)
+- config.mk is not included for clean/distclean/help/doctor/menuconfig/oldconfig/defconfig/*_defconfig goals: `make clean` works with a corrupt build/config.mk (tested in scratch copy).
+- clean/distclean refuse dangerous BUILD (empty, /, $(HOME), source tree, its parent): parse-time error rc 2. Tested ONLY with `make -n clean BUILD=...` (never for real).
+- version.h is a real prerequisite of $(KERNEL) via a FORCE rule; version.sh rewrites only on change.
+- $(ISO) now also depends on $(MKISO_SH) (stale ISO after editing mkiso.sh). Other ISO inputs belong to L06's script; make cannot see them.
+- NOT mine / open: `make check-make` fails 5 cases in test_parallel.sh on unmodified agent/L02 too: W07's sandbox has no kernel/Makefile.inc, so the "kernel not yet available" rule fails iso. Needs a stub kernel/Makefile.inc in tests/make/lib.sh new_sandbox. Kernel Makefile.inc must use CFLAGS += (L06).
