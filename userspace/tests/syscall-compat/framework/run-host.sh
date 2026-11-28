@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Build each syscall-compat group (gcc -static -nostdlib -ffreestanding) and run it on the HOST
+# Linux. Evidence label: HOST-ORACLE (host Linux behaviour, NOT Axiovarn, NOT QEMU).
+# Usage: run-host.sh [group.c ...]   default: every ../*/*.c except framework/
+# Logs:  ~/.cache/axiovarn/L10-W10/logs/<timestamp>/<group>.log  (+ summary.txt)
+# Exit:  0 only if every group built and ran with fail=0 and a SUMMARY line.
+set -u
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+if [ $# -gt 0 ]; then srcs=("$@"); else
+  srcs=(); for f in "$FW_DIR"/../*/*.c; do case $f in "$FW_DIR"/*) ;; *) [ -f "$f" ] && srcs+=("$f");; esac; done
+fi
+[ ${#srcs[@]} -gt 0 ] || { echo "run-host: no group sources found" >&2; exit 66; }
+ts=$(date +%Y%m%d-%H%M%S)
+LOG="$AXT_CACHE/logs/$ts"; mkdir -p "$LOG" "$AXT_CACHE" || exit 70
+W=$(mktemp -d -p "$AXT_CACHE" run-host.XXXXXX) || exit 70
+trap 'rm -rf "$W"' EXIT
+ulimit -c 0                       # never leave core dumps
+echo "HOST-ORACLE run (host Linux, not QEMU). logs: $LOG"
+rc=0; tp=0; tf=0; ts_=0
+for src in "${srcs[@]}"; do
+  g=$(basename "$(dirname "$src")")-$(basename "$src" .c); log="$LOG/$g.log"
+  { echo "# HOST-ORACLE group=$g src=$src"; } >"$log"
+  if ! $AXT_CC $AXT_CFLAGS "$src" -o "$W/$g" >>"$log" 2>&1; then
+    echo "BUILD-FAIL $g (see $log)"; rc=1; continue
+  fi
+  mkdir "$W/s-$g"
+  timeout 60 "$W/$g" "$W/s-$g/root" >>"$log" 2>&1; r=$?
+  sum=$(grep -a '^SUMMARY ' "$log" | tail -1)
+  left=$(ls -A "$W/s-$g" 2>/dev/null | head -1)
+  p=${sum#*pass=}; p=${p%% *}; f=${sum#*fail=}; f=${f%% *}; s=${sum#*skip=}; s=${s%% *}
+  if [ -z "$sum" ]; then echo "FAIL $g: no SUMMARY line (exit $r; 124=timeout, >128=signal)"; rc=1; continue; fi
+  tp=$((tp+p)); tf=$((tf+f)); ts_=$((ts_+s))
+  stray=$(grep -ac "^not ok" "$log")   # e.g. a stray forked child reports not ok without touching the parent SUMMARY
+  if [ "$r" != 0 ] || [ "$f" != 0 ] || { [ "$stray" != 0 ] && [ "$f" = 0 ]; }; then echo "FAIL $g: $sum exit=$r"; rc=1; grep -a '^not ok' "$log" | head -20
+  else echo "ok   $g: $sum"; fi
+  [ -n "$left" ] && echo "WARN $g: scratch not removed ($left)"
+done
+echo "TOTAL pass=$tp fail=$tf skip=$ts_ [HOST-ORACLE]" | tee "$LOG/summary.txt"
+exit $rc
