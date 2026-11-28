@@ -3,6 +3,8 @@
 # scripts/run-qemu.sh: boot build/axiovarn.iso in QEMU with OVMF (UEFI). Owner: L06-W04.
 # Never touches a physical disk. The only drives are OVMF_CODE (readonly pflash), a temp
 # copy of OVMF_VARS and the ISO (readonly cdrom). Extra QEMU args are default-deny.
+# KVM runs use kernel_irqchip=split by default (--irqchip default undoes it). That is a
+# WORKAROUND for an intermittent UEFI stall, not a fix. See --help.
 set -u
 
 usage() {
@@ -18,6 +20,12 @@ Usage: scripts/run-qemu.sh [options] [-- extra-qemu-args...]
   --debug             add -S and a gdb stub on 127.0.0.1:1234 only, CPU halted until gdb connects
   --no-kvm            force TCG even if /dev/kvm is usable
   --no-debug-exit     omit the isa-debug-exit device
+  --irqchip split|default  KVM only (ignored for TCG). Default split (env AXV_IRQCHIP).
+                      WORKAROUND, NOT A FIX: with KVM's default in-kernel irqchip, UEFI boots
+                      intermittently stall in OVMF/Limine (guest RIP ~0xef5782d). Measured by
+                      L08-W01: 0/70 stalls with kernel_irqchip=split vs 9/70 with default. Cause
+                      unproven. split emulates the IOAPIC in userspace QEMU. 'default' removes
+                      the workaround. Only this option sets it, never QEMU_EXTRA.
   -h, --help          this text
 
 Environment overrides (defaults in brackets):
@@ -28,7 +36,7 @@ Environment overrides (defaults in brackets):
     1 day are deleted at start). Writable roots: $BUILD, ~/.cache/axiovarn, $AX_CACHE.
   OVMF_CODE [/usr/share/edk2/x64/OVMF_CODE.4m.fd]
   OVMF_VARS [/usr/share/edk2/x64/OVMF_VARS.4m.fd]  (template only; a temp copy is used)
-  MEM [256M]   SMP [1]   GDB_PORT [1234]   QEMU_EXTRA (extra args, same whitelist as --)
+  AXV_IRQCHIP [split]   MEM [256M]   SMP [1]   GDB_PORT [1234]   QEMU_EXTRA (extra args, same whitelist as --)
 
 Extra QEMU args (after -- or in QEMU_EXTRA) are default-deny. Allowed only:
   -no-reboot -no-shutdown -s -S
@@ -67,7 +75,7 @@ OVMF_VARS=${OVMF_VARS:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}
 MEM=${MEM:-256M}
 SMP=${SMP:-1}
 GDB_PORT=${GDB_PORT:-1234}
-serial=stdio serial_file= debug=0 kvm=auto debug_exit=1
+serial=stdio serial_file= debug=0 irqchip=${AXV_IRQCHIP:-split} kvm=auto debug_exit=1
 extra=()
 
 # Resolve symlinks and . .. // . Works for paths that do not exist yet.
@@ -151,6 +159,7 @@ while [ $# -gt 0 ]; do
     --debug) debug=1; shift;;
     --no-kvm) kvm=off; shift;;
     --no-debug-exit) debug_exit=0; shift;;
+    --irqchip) [ $# -ge 2 ] || die "--irqchip needs a value"; irqchip=$2; shift 2;;
     -h|--help) usage; exit 0;;
     --) shift; extra+=("$@"); break;;
     *) usage >&2; die "unknown option: $1";;
@@ -194,12 +203,22 @@ trap 'on_sig 143' TERM
 trap 'on_sig 130' INT
 cp -- "$OVMF_VARS" "$vars" || die "cannot copy OVMF_VARS" 70
 
-args=(-machine q35 -m "$MEM" -smp "$SMP" -no-reboot
+case $irqchip in split|default) ;; *) die "bad --irqchip: $irqchip (split|default)";; esac
+if [ "$kvm" = on ]; then
+  machine=q35,accel=kvm
+  if [ "$irqchip" = split ]; then
+    machine=$machine,kernel_irqchip=split
+    echo "run-qemu: WORKAROUND kernel_irqchip=split (UEFI stall under KVM default irqchip)" >&2
+  fi
+else
+  machine=q35,accel=tcg   # TCG has no in-kernel irqchip: --irqchip is ignored
+fi
+args=(-machine "$machine" -m "$MEM" -smp "$SMP" -no-reboot
   -drive "if=pflash,format=raw,unit=0,readonly=on,file=$OVMF_CODE"
   -drive "if=pflash,format=raw,unit=1,file=$vars"
   -drive "if=none,id=iso,format=raw,media=cdrom,readonly=on,file=$ISO"
   -device ide-cd,drive=iso,bootindex=0)
-if [ "$kvm" = on ]; then args+=(-accel kvm -cpu host); else args+=(-accel tcg -cpu max); fi
+if [ "$kvm" = on ]; then args+=(-cpu host); else args+=(-cpu max); fi
 case $serial in
   stdio) args+=(-serial stdio);;
   file)  args+=(-serial "file:$(rp "$serial_file")");;
