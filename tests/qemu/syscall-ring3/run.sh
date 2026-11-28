@@ -47,7 +47,7 @@ timeout 60 scripts/run-qemu.sh --iso "$OUT/build/axiovarn.iso" --serial-file "$O
 echo "qemu rc=${rc:-0} (33 = guest passed via isa-debug-exit 0x10, 35 = guest failed)"
 echo "build.log warning lines: $(grep -c 'warning:' "$OUT/build.log" || true)"
 if [ -n "$LOGDIR" ]; then mkdir -p "$LOGDIR"; cp "$OUT/build.log" "$OUT/serial.log" "$LOGDIR/" 2>/dev/null || true; fi
-echo "---- AXV-TEST lines (full log: ${LOGDIR:-$OUT}/serial.log${LOGDIR:+; without a logdir argument it is deleted on exit, KEEP=1 keeps it}) ----"; grep -a 'AXV-TEST\|ring 3\|booted\|getrandom\|rng_seed\|boot ops' "$OUT/serial.log" | tr -d '\033' | sed 's/\[[0-9;?=]*[a-zA-Z]//g'
+echo "---- AXV-TEST lines (full log: ${LOGDIR:-$OUT}/serial.log${LOGDIR:+; without a logdir argument it is deleted on exit, KEEP=1 keeps it}) ----"; grep -a 'AXV-TEST\|ring 3\|booted\|getrandom\|rng_seed\|boot ops' "$OUT/serial.log" | tr -d '\033' | sed 's/\[[0-9;?=]*[a-zA-Z]//g' || true   # no AXV-TEST/booted line (guest died before printing) must not stop the script before the RESULT line
 want=${EXPECT_RC:-33}; [ -z "$NEG" ] || want=35
 if [ "${rc:-0}" = "$want" ]; then echo "RESULT: OK (qemu rc $want as expected)"
 else echo "RESULT: UNEXPECTED qemu rc ${rc:-0}, expected $want (0 = QEMU reset/triple fault or no isa-debug-exit, 124 = timeout)"; exit 1; fi
