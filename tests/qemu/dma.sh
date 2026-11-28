@@ -11,11 +11,11 @@
 # arch_init-dma-selftest.patch applied): mm would come up twice and the wrap path exits before arch_init runs.
 # The dma-timing suite is NOT run here. It needs the arch_init hook path with BOTH -DAX_DMA_SELFTEST=1 and
 # -DAX_ARCH_ENABLE_INTERRUPTS=1; with interrupts off it prints no markers at all (hence the marker check below).
-# Scratch lives under ~/.cache/axiovarn/L11-W10 (not /tmp, not build/). Kept on failure, removed on pass.
+# Scratch lives under ~/.cache/axiovarn/t023 (not /tmp, not build/). Kept on failure, removed on pass.
 set -eu
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
-CACHE="$HOME/.cache/axiovarn/L11-W10"
+CACHE="$HOME/.cache/axiovarn/t023"
 mkdir -p "$CACHE"
 # Cap: refuse to start if scratch already holds more than 5 GB.
 used=$(du -sk "$CACHE" | cut -f1)

@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Host build+run of the virtio-blk consumer check against the REAL kernel/mm/dma.c + fake PMM. Run from the repo root.
-# Sanitizers off by default (set SAN=1); core dumps disabled. Scratch under ~/.cache/axiovarn/L11-W13. Exit code is the test's exit code.
+# Sanitizers off by default (set SAN=1); core dumps disabled. Scratch: private mktemp dir under ~/.cache/axiovarn/t023, removed on exit. Exit code is the test's exit code.
 set -e
-out=${AX_SCRATCH:-$HOME/.cache/axiovarn/L11-W13}; mkdir -p "$out"
+base=${AX_CACHE:-$HOME/.cache/axiovarn/t023}; mkdir -p "$base"; out=$(mktemp -d -p "$base" vbc.XXXXXX); trap 'rm -rf "$out"' EXIT
 d=tests/host/dma
 ${CC:-gcc} -std=gnu11 -Wall -Wextra -Werror -O1 -g ${SAN:+-fsanitize=address,undefined} -DAX_HOST_TEST \
   -Ikernel/include -I$d kernel/mm/dma.c kernel/mm/addr.c $d/fake_phys.c $d/consumer/virtio_blk_consumer.c \
