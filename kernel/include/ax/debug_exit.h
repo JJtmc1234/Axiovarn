@@ -12,7 +12,9 @@
 #define AX_EXIT_PASS 0x10
 #define AX_EXIT_FAIL 0x11
 
+#ifndef __ASSEMBLY__
 /* Does not return: if the device is absent it falls into a cli/hlt loop. */
 void ax_debug_exit(int code) AX_NORETURN;
+#endif
 
 #endif

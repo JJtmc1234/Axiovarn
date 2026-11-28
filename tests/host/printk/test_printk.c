@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Host test for kernel/core/printk.c (W06). Fake serial captures output.
- * Build and run: clang -std=gnu11 -Ikernel/include tests/host/printk/test_printk.c kernel/core/printk.c -o /tmp/test_printk && /tmp/test_printk */
+ * Build and run via tests/host/run-all.sh (builds under ~/.cache/axiovarn). */
 #include <stdio.h>
 #include <string.h>
 #include <limits.h>

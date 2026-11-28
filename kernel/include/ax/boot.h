@@ -46,6 +46,26 @@ size_t ax_boot_memmap_dropped(void);
 /* Entry i, or NULL if i >= count. Pointer stays valid for the kernel's life. */
 const struct ax_memmap_entry *ax_boot_memmap_entry(size_t i);
 
+/* Framebuffer 0 as Limine described it, or NULL when there is no usable one:
+ * response NULL, framebuffer_count 0, the array NULL, entry 0 NULL, or
+ * memory_model != LIMINE_FRAMEBUFFER_RGB (so a non-RGB mode is refused rather
+ * than drawn with wrong colours). Include <ax/limine.h> to read its fields. */
+struct limine_framebuffer;
+const struct limine_framebuffer *ax_boot_framebuffer(void);
+
+/* Boot module (e.g. the initramfs) loaded by Limine from a `module_path:` line
+ * in limine.conf. Finds the module whose path matches `path` exactly, or whose
+ * path ends with `path` (so "/boot/initramfs.cpio.gz" and "initramfs.cpio.gz" both
+ * work), or whose module_string equals `path`. Returns its address in the
+ * higher-half direct map and stores its size in *len. Modules sit in the memory
+ * map type "Executable and modules", which the HHDM maps from base revision 3 on
+ * (PROTOCOL.md lines 396-402), so the pointer is directly readable. Limine does
+ * not copy or decompress it for us (we request no internal modules).
+ * Returns NULL and sets *len = 0 if path or len is NULL, there is no module
+ * response, nothing matches, or the entry looks invalid. Never trusts NULL
+ * pointers in the response; scans at most 64 modules. */
+const void *ax_boot_module(const char *path, size_t *len);
+
 /* Valid from kmain() onward. Never NULL. */
 const struct ax_boot_info *ax_boot_info(void);
 

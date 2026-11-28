@@ -15,13 +15,15 @@ Usage: scripts/run-qemu.sh [options] [-- extra-qemu-args...]
                       $BUILD (default build/) or ~/.cache/axiovarn/, never /dev, never /tmp.
   --headless          accepted no-op. QEMU ALWAYS runs with -display none: this script
   --display none      never opens a window (project rule). Same no-op alias.
-  --debug             add -s -S: gdb stub on tcp::1234, CPU halted until gdb connects
+  --debug             add -S and a gdb stub on 127.0.0.1:1234 only, CPU halted until gdb connects
   --no-kvm            force TCG even if /dev/kvm is usable
   --no-debug-exit     omit the isa-debug-exit device
   -h, --help          this text
 
 Environment overrides (defaults in brackets):
-  ISO [build/axiovarn.iso]   QEMU [qemu-system-x86_64]   BUILD [build]
+  ISO [<repo>/build/axiovarn.iso]   QEMU [qemu-system-x86_64]   BUILD [<repo>/build]
+  BUILD must resolve under <repo>/build or inside ~/.cache/axiovarn (eg. ~/.cache/axiovarn/<id>/build).
+  AX_CACHE must resolve inside ~/.cache/axiovarn. Symlink escapes and commas are refused.
   AX_CACHE [~/.cache/axiovarn/run-qemu]  holds the temp OVMF VARS copy (stale ones over
     1 day are deleted at start). Writable roots: $BUILD, ~/.cache/axiovarn, $AX_CACHE.
   OVMF_CODE [/usr/share/edk2/x64/OVMF_CODE.4m.fd]
@@ -54,9 +56,11 @@ USAGE
 
 die() { echo "run-qemu: $1" >&2; exit "${2:-64}"; }
 
-ISO=${ISO:-build/axiovarn.iso}
+REPO=$(realpath -m -- "$(dirname -- "${BASH_SOURCE[0]}")/..")
+ISO=${ISO:-$REPO/build/axiovarn.iso}
 QEMU=${QEMU:-qemu-system-x86_64}
-BUILD=${BUILD:-build}
+BUILD=${BUILD:-$REPO/build}
+[ -n "${HOME:-}" ] || { echo "run-qemu: HOME is not set" >&2; exit 64; }
 AX_CACHE=${AX_CACHE:-$HOME/.cache/axiovarn/run-qemu}
 OVMF_CODE=${OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.4m.fd}
 OVMF_VARS=${OVMF_VARS:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}
@@ -72,16 +76,28 @@ rp() { realpath -m -- "$1" 2>/dev/null; }
 # Reads (ISO, OVMF): refuse anything that resolves into /dev or is a device node.
 reject_device() {
   local r; r=$(rp "$1") || die "cannot resolve path: $1"
+  no_comma "$1"; no_comma "$r"
   case $r in /dev|/dev/*|/proc/*|/sys/*) die "refusing device path: $1 (resolves to $r)";; esac
   if [ -b "$r" ] || [ -c "$r" ]; then die "refusing device node: $1"; fi
 }
 
 # Writes (--serial-file, -D): must resolve under $BUILD, ~/.cache/axiovarn or $AX_CACHE.
 BUILD_R=$(rp "$BUILD"); CACHE_R=$(rp "$AX_CACHE"); CACHE_ROOT_R=$(rp "$HOME/.cache/axiovarn")
+case $BUILD_R in
+  "$REPO"/build|"$REPO"/build/*) ;;
+  "$CACHE_ROOT_R"/?*) ;;
+  *) die "BUILD must resolve under $REPO/build or inside $CACHE_ROOT_R: $BUILD";;
+esac
+case $CACHE_R in "$CACHE_ROOT_R"|"$CACHE_ROOT_R"/*) ;; *) die "AX_CACHE must resolve inside $CACHE_ROOT_R: $AX_CACHE";; esac
+case $CACHE_ROOT_R in "$HOME"/.cache/axiovarn) ;; *) die "~/.cache/axiovarn must not be a symlink elsewhere: $CACHE_ROOT_R";; esac
+# Commas would inject QEMU option keys into -drive file=... and -serial file:..., so refuse them.
+no_comma() { case $1 in *,*) die "refusing comma in path: $1";; esac; }
+no_comma "$BUILD_R"
 safe_write_path() {
   local r; r=$(rp "$1") || die "cannot resolve path: $1"
+  no_comma "$r"
   case $r in
-    "$BUILD_R"/*|"$CACHE_ROOT_R"/*|"$CACHE_R"/*) ;;
+    "$BUILD_R"/*|"$CACHE_ROOT_R"/*) ;;
     *) die "refusing write path outside $BUILD_R and $CACHE_ROOT_R: $1 (resolves to $r)";;
   esac
   case $r in /dev/*|/proc/*|/sys/*) die "refusing device path: $1";; esac
@@ -164,6 +180,7 @@ if [ "$kvm" = auto ]; then
   fi
 fi
 
+no_comma "$CACHE_R"
 mkdir -p -- "$CACHE_R" || die "cannot create $CACHE_R" 70
 find "$CACHE_R" -maxdepth 1 -type f -name 'ovmf-vars.*' -mtime +0 -delete 2>/dev/null
 vars=$(mktemp "$CACHE_R/ovmf-vars.XXXXXX") || die "mktemp failed" 70
@@ -189,7 +206,7 @@ case $serial in
 esac
 args+=(-display none)   # always: this script never opens a window
 [ "$debug_exit" = 1 ] && args+=(-device isa-debug-exit,iobase=0xf4,iosize=0x04)
-[ "$debug" = 1 ] && args+=(-gdb "tcp::$GDB_PORT" -S)
+[ "$debug" = 1 ] && args+=(-gdb "tcp:127.0.0.1:$GDB_PORT" -S)
 args+=("${extra_ok[@]+"${extra_ok[@]}"}")
 
 echo "run-qemu: accel=$([ "$kvm" = on ] && echo kvm || echo tcg) iso=$ISO" >&2

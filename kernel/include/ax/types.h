@@ -1,6 +1,8 @@
 #ifndef AX_TYPES_H
 #define AX_TYPES_H
 
+#ifndef __ASSEMBLY__
+
 typedef unsigned char      u8;
 typedef unsigned short     u16;
 typedef unsigned int       u32;
@@ -23,5 +25,7 @@ typedef __UINTPTR_TYPE__ uintptr;
 
 #define AX_NORETURN __attribute__((noreturn))
 #define AX_PRINTF(f, a) __attribute__((format(printf, f, a)))
+
+#endif /* !__ASSEMBLY__ */
 
 #endif

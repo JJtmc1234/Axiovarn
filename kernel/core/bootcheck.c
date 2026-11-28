@@ -1,16 +1,14 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* kernel/core/bootcheck.c - boot-time evidence lines (L06-W13).
  * Read-only: prints what the bootloader handed us (HHDM, RSDP, memory map,
  * firmware type, framebuffer). Does not allocate. */
 #include <ax/bootcheck.h>
 #include <ax/boot.h>
-#include <ax/limine.h>
+#include <ax/boot_requests.h>
 #include <ax/printk.h>
 #ifdef AX_BOOT_TEST
 #include <ax/debug_exit.h>
 #endif
-
-extern volatile struct limine_framebuffer_request limine_framebuffer_request;
-extern volatile struct limine_firmware_type_request limine_firmware_type_request;
 
 static const char *firmware_name(void)
 {
@@ -65,8 +63,13 @@ void bootcheck_run(void)
 		if (e != NULL && e->type == AX_MEM_USABLE)
 			usable += e->length;
 	}
-	printk("Axiovarn memmap: %llu entries, usable=%llu MiB\n",
-	       (unsigned long long)n, usable >> 20);
+	/* usable counts only AX_MEM_USABLE entries. Bootloader-reclaimable memory is
+	 * not included, even though it becomes free later. */
+	if (n == 0)
+		printk("Axiovarn memmap: none\n");
+	else
+		printk("Axiovarn memmap: %llu entries, usable=%llu MiB\n",
+		       (unsigned long long)n, usable >> 20);
 
 #ifdef AX_BOOT_TEST
 	printk("AXV-TEST BEGIN boot\n");
@@ -81,9 +84,10 @@ void bootcheck_run(void)
 	t_result("usable_memory_nonzero", usable > 0);
 #endif
 
-	struct limine_framebuffer_response *r = limine_framebuffer_request.response;
-	if (r == NULL || r->framebuffer_count == 0 || r->framebuffers == NULL ||
-	    r->framebuffers[0] == NULL) {
+	/* ax_boot_framebuffer() is NULL for a missing response, no framebuffer or a
+	 * non-RGB mode. */
+	const struct limine_framebuffer *fb = ax_boot_framebuffer();
+	if (fb == NULL) {
 		printk("Axiovarn fb: none\n");
 #ifdef AX_BOOT_TEST
 		t_skip_case("fb_present", "no_framebuffer");
@@ -91,7 +95,6 @@ void bootcheck_run(void)
 #endif
 		return;
 	}
-	struct limine_framebuffer *fb = r->framebuffers[0];
 	printk("Axiovarn fb: %ux%u bpp=%u\n", (unsigned)fb->width,
 	       (unsigned)fb->height, (unsigned)fb->bpp);
 #ifdef AX_BOOT_TEST

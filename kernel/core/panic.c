@@ -1,5 +1,8 @@
 #include <ax/log.h>
 #include <ax/printk.h>
+#ifdef AX_BOOT_TEST
+#include <ax/debug_exit.h>
+#endif
 
 static const char *const level_name[] = { "ERR", "WARN", "INFO", "DEBUG" };
 
@@ -26,6 +29,11 @@ void ax_panic(const char *fmt, ...)
 	ax_vprintk(fmt, ap);
 	va_end(ap);
 	printk("\n");
+#ifdef AX_BOOT_TEST
+	/* Test builds: give harnesses a deterministic failure (QEMU exit status 35)
+	 * instead of a hang. Default builds keep halting. */
+	ax_debug_exit(AX_EXIT_FAIL);
+#endif
 	for (;;)
 		__asm__ volatile("hlt");
 }
