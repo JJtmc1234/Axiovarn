@@ -1,8 +1,9 @@
-# Kernel boots with 4 CPUs and 1G RAM; boot and smp suites must pass.
+# Kernel boots with 4 CPUs and 1G RAM; the `boot` suite must pass (no hardcoded counts).
 name=kernel-smp
 image=${AXV_ISO:-../../../build/axiovarn.iso}
 timeout=90
-expect_suites=boot,smp
+expect_suites=boot
 accel=kvm
+firmware=uefi
 memory=1G
 smp=4

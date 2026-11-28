@@ -1,0 +1,3 @@
+[1mAXV-TEST BEGIN t
+[0mAXV-TEST PASS t.a
+[1mAXV-TEST END t pass=1 fail=0 skip=0

@@ -17,6 +17,8 @@ Blank lines and lines starting with '#' are ignored. Keys:
   accel         kvm | tcg | auto. Default auto.
   expect_banner text (rest of line, spaces allowed) that the serial log must
                 contain. A case passes only if all its expectations hold.
+  firmware      uefi | bios. Default uefi (matches run.sh). Passed as AXV_FIRMWARE.
+                An image ending in .img (BIOS boot sector) requires firmware=bios.
   memory        guest RAM: integer MiB, optionally suffixed M or G. Default 256M.
   smp           CPU count, integer 1..64. Default 1.
 
@@ -25,6 +27,9 @@ Unknown keys, duplicate keys, missing required keys and bad values are errors.
 API:  load_case(path) -> Case;  load_cases(dir_or_files) -> [Case] sorted by name;
       load_dir(dir); CaseError.  Case: name path image timeout(float s) expect_suites
       expect_banner accel memory("256M") memory_mib smp
+Default set: tests/boot/cases/*.case (non-recursive, ISO cases only). Fixture
+cases live in tests/boot/cases/fixtures/ and are run only by explicit path.
+Case.image_problem() gives a "image not found: X; build it with Y" message.
 CLI:  axv_case.py [--json] [--check-images] FILE_OR_DIR...   exit 0 ok, 1 invalid
 """
 import json
@@ -35,7 +40,7 @@ from dataclasses import dataclass, asdict, field
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 SUITE_RE = re.compile(r"^\S+$")
-KEYS = {"name", "image", "timeout", "expect_suites", "expect_banner", "accel", "memory", "smp"}
+KEYS = {"name", "image", "timeout", "expect_suites", "expect_banner", "accel", "firmware", "memory", "smp"}
 VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 REQUIRED = {"name", "image"}
 
@@ -52,6 +57,7 @@ class Case:
     expect_suites: list = field(default_factory=list)
     expect_banner: object = None   # str or None
     accel: str = "auto"
+    firmware: str = "uefi"
     memory_mib: int = 256
     smp: int = 1
     path: str = ""
@@ -62,6 +68,13 @@ class Case:
         return f"{self.memory_mib}M"
 
     source = property(lambda self: self.path)
+
+    def image_problem(self):
+        """None if the image exists, else a clear message with a build hint.
+
+        Call before running a case; report the message as a harness error.
+        """
+        return image_problem(self.image, self.unresolved)
 
     def to_dict(self):
         return asdict(self)
@@ -134,16 +147,37 @@ def parse_case(text, source="<string>", base_dir=None):
         accel = raw.get("accel", "auto")
         if accel not in ("kvm", "tcg", "auto"):
             raise CaseError(f"accel: must be kvm, tcg or auto, got {accel!r}")
+        firmware = raw.get("firmware", "uefi")
+        if firmware not in ("uefi", "bios"):
+            raise CaseError(f"firmware: must be uefi or bios, got {firmware!r}")
+        if firmware == "uefi" and image.lower().endswith(".img"):
+            raise CaseError("image: BIOS boot sector images need firmware=bios "
+                            f"(got .img image {image!r} with firmware=uefi)")
         return Case(
             name=raw["name"], image=image,
             timeout=float(_int("timeout", raw["timeout"], 1, 3600)) if "timeout" in raw else 60.0,
-            expect_suites=suites, expect_banner=raw.get("expect_banner") or None, unresolved=unresolved, accel=accel,
+            expect_suites=suites, expect_banner=raw.get("expect_banner") or None, unresolved=unresolved, accel=accel, firmware=firmware,
             memory_mib=_memory(raw["memory"]) if "memory" in raw else 256,
             smp=_int("smp", raw["smp"], 1, 64) if "smp" in raw else 1,
             path=source,
         )
     except CaseError as e:
         raise CaseError(f"{source}: {e}") from None
+
+
+FIXTURES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
+
+def image_problem(image, unresolved=()):
+    if unresolved:
+        return f"image path uses unset variable(s): {', '.join(unresolved)}; export them (e.g. AXV_ISO=path/to/axiovarn.iso)"
+    if os.path.exists(image):
+        return None
+    if os.path.commonpath([os.path.abspath(image), FIXTURES_DIR]) == FIXTURES_DIR:
+        hint = "tests/boot/fixtures/build.sh"
+    else:
+        hint = "`make iso` or scripts/mkiso.sh"
+    return f"image not found: {image}; build it with {hint}"
 
 
 def load_case(path):
@@ -198,17 +232,16 @@ def main(argv):
                 bad += 1
     if check:
         for c in cases:
-            if c.unresolved:
-                continue
-            if not os.path.exists(c.image):
-                print(f"ERROR {c.path}: image not found: {c.image}", file=sys.stderr)
+            msg = None if c.unresolved else c.image_problem()
+            if msg:
+                print(f"ERROR {c.path}: {msg}", file=sys.stderr)
                 bad += 1
     if as_json:
         print(json.dumps([c.to_dict() for c in cases], indent=2))
     else:
         for c in cases:
             print(f"{c.name}: image={c.image} timeout={c.timeout}s accel={c.accel} "
-                  f"mem={c.memory_mib}M smp={c.smp} suites={','.join(c.expect_suites) or '-'} "
+                  f"fw={c.firmware} mem={c.memory_mib}M smp={c.smp} suites={','.join(c.expect_suites) or '-'} "
                   f"banner={c.expect_banner!r}")
     return 1 if bad else 0
 
