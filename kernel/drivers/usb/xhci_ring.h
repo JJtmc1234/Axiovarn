@@ -114,6 +114,8 @@ void xhci_ring_reclaim(struct xhci_ring *r);
 
 /* ---- per-controller state this layer keeps (allocated by xhci_rings_init, reached through x->rings) ---- */
 #define XHCI_STASH_XFER   32u    /* transfer events held for a later xhci_xfer_wait */
+struct xhci_cmd_result { u8 cc; u8 slot_id; u32 param_lo, param_hi; };   /* the interesting fields of a completion */
+
 struct xhci_rings {
 	struct xhci_ring *cmd;                 /* command ring */
 	/* event ring, interrupter 0, one segment */
@@ -136,6 +138,9 @@ struct xhci_rings {
 	/* counters, for tests and logs */
 	bool busy_logged;                      /* the "command ring wedged" line was printed */
 	bool dead_logged;                      /* the "controller dead" line was printed for this episode */
+	struct xhci_cmd_result late;           /* completion that beat an abort, see xhci_cmd_late_result */
+	bool late_valid;
+	u32 n_late_completed, n_idle_restarts; /* aborts that found the command completed / the ring idle */
 	u32 n_aborts;                          /* successful xhci_cmd_abort calls */
 	u32 n_events, n_cmd_ok, n_cmd_fail, n_timeouts;
 	u32 n_bad_cycle_stop, n_unknown_type, n_stale_cmd, n_bad_ptr, n_bad_slot, n_stash_drop, n_unexpected;
@@ -186,23 +191,38 @@ int xhci_ctrl_check(struct ax_xhci *x, const char *before);
 int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *completion);
 
 /* Abort the command that timed out (xHCI 4.6.1.2). Call it after xhci_cmd/xhci_cmd_submit returned XHCI_E_TIMEOUT.
- * Returns 0 when the ring is usable again, or when no command was pending (a completion that arrived in the
- * meantime counts as that): CRCR.CA was written, CRR cleared, the Command Ring Stopped event (cc 24) was consumed
- * (the cc 25 of the aborted command is routed as a late completion), CRCR was re-written at the next free TRB with
- * the producer cycle, the wedge is gone. XHCI_E_DEAD: the controller is halted, in HSE or gone (nothing written,
- * or the death was seen while waiting). XHCI_E_TIMEOUT: CRR stayed 1, or no cc 24 came, within about 5 s: the ring
- * stays wedged and only a controller reset helps. XHCI_E_BADARG: NULL or no rings. The effect of the aborted
- * command is unknown (an aborted Enable Slot may have allocated a slot). Bounded: at most about 5 s of
- * xhci_delay_us steps for each of the two waits. The aborted command's late events never match a later command: its
- * TRB address no longer equals cmd_pending_phys.
+ * Returns:
+ *   0                    the ring is usable again. Either the command was aborted (CRCR.CA written, CRR cleared,
+ *                        the Command Ring Stopped event cc 24 consumed, the cc 25 of the aborted command routed as a
+ *                        late completion), or the controller was idle (CRR=0 before CA: the command ran and only
+ *                        its completion was lost; nothing to abort, no CA written), or nothing was pending. In all
+ *                        cases CRCR is re-written at the next free TRB with the producer cycle and the wedge is
+ *                        gone. The effect of the command is unknown (an aborted or lost Enable Slot may have
+ *                        allocated a slot).
+ *   XHCI_ABORT_COMPLETED (1) the command completed after all (before or while CA was written). Its completion is
+ *                        NOT lost: fetch it with xhci_cmd_late_result(), including the slot id of an Enable Slot,
+ *                        and treat the command as having returned that completion. The ring is usable again.
+ *   XHCI_E_DEAD          the controller is halted, in HSE or gone (nothing written, or the death was seen while
+ *                        waiting); one log line.
+ *   XHCI_E_TIMEOUT       CRR stayed 1, or no cc 24 came: the ring stays wedged, only a controller reset helps.
+ *   XHCI_E_BADARG        NULL or no rings.
+ * Time: bounded by two waits of about 5 s each (CRR=0, then the stop event), so about 10 s worst case; with a
+ * healthy controller it returns after a few polling steps. A late event for the aborted TRB never matches a later
+ * command: cmd_pending_phys is cleared and the next command uses a different TRB. cc 24 is not matched by TRB
+ * pointer because what a real controller puts there is unverified.
  * UNVERIFIED against the xHCI text (written without the spec at hand, checked only on the MOCK fake): (1) the event
- * order cc 25 then cc 24 (this code only needs cc 24 and routes cc 25 as a late completion); (2) that software may
- * re-write CRCR after the stop once CRR=0, and that its pointer must then be 64-byte aligned (hence the skip to the
- * next 64-byte boundary with No-Op filler); a controller that keeps its own dequeue pointer would make the re-write
- * unnecessary but harmless as long as it is aligned. Re-check both against the spec and on real hardware. */
+ * order cc 25 then cc 24 (this code only needs cc 24 and routes cc 25 as a late completion); (2) that CRR reads 0
+ * when the ring is idle; (3) that software may re-write CRCR after the stop once CRR=0, and that its pointer must
+ * then be 64-byte aligned (hence the skip to the next 64-byte boundary; the skipped slots get No-Op TRBs with the
+ * current cycle: not needed for correctness according to W13's review, kept as harmless belt and braces, because a
+ * slot left zero has cycle 0 and equals the next lap's producer cycle if the controller ever scanned it before the
+ * driver rewrites it). Re-check against the spec and on real hardware. */
+#define XHCI_ABORT_COMPLETED 1
 int xhci_cmd_abort(struct ax_xhci *x);
+/* After xhci_cmd_abort returned XHCI_ABORT_COMPLETED: the completion of the command (cc, slot id, parameter). 0, or
+ * XHCI_E_BADARG when the last abort did not return XHCI_ABORT_COMPLETED. */
+int xhci_cmd_late_result(struct ax_xhci *x, struct xhci_cmd_result *res);
 
-struct xhci_cmd_result { u8 cc; u8 slot_id; u32 param_lo, param_hi; };
 /* Convenience wrapper, same semantics. */
 int xhci_cmd_submit(struct ax_xhci *x, u64 param, u32 status, u32 control,
 		    struct xhci_cmd_result *res, u32 timeout_ms);

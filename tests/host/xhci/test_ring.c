@@ -610,25 +610,51 @@ static void test_abort(void)
 	CHECK_EQ(noop(&t, &comp), 0);
 	t.f->ca_mode = 0;
 
-	/* the completion arrived after the timeout: no CA is written at all */
+	/* the completion arrived after the timeout: no CA is written, the completion is handed to the caller */
 	t.f->hold_n = 1;
 	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
 	rf_release(t.f);
 	unsigned aborts = t.f->n_aborts + t.f->n_ca_idle;
-	CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_ABORT_COMPLETED);
 	CHECK_EQ(t.f->n_aborts + t.f->n_ca_idle, aborts);
 	CHECK_EQ(t.r->cmd_pending_phys, 0);
+	struct xhci_cmd_result lr;
+	CHECK_EQ(xhci_cmd_late_result(&t.x, &lr), 0);
+	CHECK_EQ(lr.cc, 1);
 	CHECK_EQ(noop(&t, &comp), 0);
+	CHECK_EQ(xhci_cmd_abort(&t.x), 0);                              /* nothing pending: 0, and the late result is gone */
+	CHECK_EQ(xhci_cmd_late_result(&t.x, &lr), XHCI_E_BADARG);
 
-	/* CA while nothing runs (the event was lost but the command ran): ignored by the controller, no cc 24 ever:
-	 * bounded wait, TIMEOUT, ring stays wedged */
+	/* the command completes just as CA lands (CA ignored): ABORT_COMPLETED with the slot id, ring usable */
+	for (int mode = 4; mode <= 5; mode++) {
+		t.f->ca_mode = mode; t.f->stuck_n = 1;
+		CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+		CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_ABORT_COMPLETED);
+		CHECK_EQ(xhci_cmd_late_result(&t.x, &lr), 0);
+		CHECK_EQ(lr.cc, 1); CHECK_EQ(lr.slot_id, 7);
+		CHECK_EQ(t.r->cmd_pending_phys, 0);
+		t.f->ca_mode = 0;
+		CHECK_EQ(noop(&t, &comp), 0);
+		/* a later abort must not end early on a cc 24 left over from that episode */
+		t.f->stuck_n = 1; t.f->ca_delay_reads = 2;
+		CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+		CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+		CHECK_EQ(t.f->crr, 0);
+		t.f->ca_delay_reads = 0;
+		CHECK_EQ(noop(&t, &comp), 0);
+		CHECK_EQ(t.r->n_events, t.f->n_ev_posted);                  /* every posted event was consumed */
+	}
+
+	/* the event was lost but the command ran: the ring is idle (CRR=0), no CA is written, no 5 s wait, ring usable */
 	t.f->swallow_n = 1;
 	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
-	unsigned idle = t.f->n_ca_idle; d0 = t.f->delay_calls;
-	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_E_TIMEOUT);
-	CHECK_EQ(t.f->n_ca_idle, idle + 1);
-	CHECK(t.f->delay_calls - d0 >= 200000 && t.f->delay_calls - d0 <= 300000);   /* about 5 s of 20 us steps */
-	CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
+	unsigned idle = t.f->n_ca_idle; d0 = t.f->delay_calls; aborts = t.f->n_aborts;
+	CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+	CHECK_EQ(t.f->n_ca_idle, idle + 1);                             /* CA was written to the idle controller and ignored */
+	CHECK_EQ(t.f->n_aborts, aborts);
+	CHECK(t.f->delay_calls - d0 >= 500 && t.f->delay_calls - d0 <= 1100);   /* only the short grace (20 ms), not 5 s */
+	CHECK_EQ(t.r->n_idle_restarts, 1);
+	CHECK_EQ(noop(&t, &comp), 0);
 	teardown(&t);
 
 	/* a controller that ignores CA (CRR stays 1): bounded, TIMEOUT, still wedged */

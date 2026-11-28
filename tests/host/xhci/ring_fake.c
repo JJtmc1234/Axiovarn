@@ -72,8 +72,16 @@ static void complete(struct rf *f, uint64_t trb_addr, const struct xhci_trb *c)
 /* the controller stops the ring: CRR=0, then the events */
 static void rf_stop(struct rf *f, uint32_t v)
 {
-	f->crr = 0; f->stuck = 0; f->n_aborts++;
+	f->crr = 0; f->stuck = 0;
 	uint64_t at = f->stuck_at;
+	if (f->ca_mode >= 4) {                                    /* the command finished just as CA arrived: CA is ignored */
+		f->n_ca_idle++;
+		rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 1u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) | (7u << 24) });
+		if (f->ca_mode == 5)                                  /* ...and a cc 24 trails it */
+			rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 24u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
+		return;
+	}
+	f->n_aborts++;
 	if (f->ca_mode == 2) return;
 	if ((v & 4u) && f->ca_mode == 0)
 		rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 25u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
