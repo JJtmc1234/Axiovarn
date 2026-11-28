@@ -21,7 +21,7 @@ if [ -n "${SELFTEST_OUT:-}" ]; then
   OUT=$SELFTEST_OUT
   mkdir -p "$OUT"
 else
-  CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/axiovarn/L08-W07
+  CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/axiovarn
   mkdir -p "$CACHE"
   OUT=$(mktemp -d "$CACHE/selftest.XXXXXX")
   [ -n "${SELFTEST_KEEP:-}" ] || trap 'rm -rf -- "$OUT"' EXIT

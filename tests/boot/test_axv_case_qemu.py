@@ -4,7 +4,7 @@
 Runs cases/fixtures/fixture-pass.case through axv-test and asserts PASS, rc 0.
 Skipped (with the reason printed) only if qemu-system-x86_64 or the built
 fixtures/out/pass.img is missing. Build the image with fixtures/build.sh.
-Run output goes under ~/.cache/axiovarn/L08-W04/, removed afterwards.
+Run output goes under ~/.cache/axiovarn/case-test-*, removed afterwards.
 """
 import json
 import os
@@ -33,7 +33,7 @@ class FixtureCaseRealQemu(unittest.TestCase):
         if why:
             print(f"SKIP test_fixture_pass_passes: {why}", file=sys.stderr)
             self.skipTest(why)
-        base = os.path.expanduser("~/.cache/axiovarn/L08-W04")
+        base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "axiovarn")
         os.makedirs(base, exist_ok=True)
         run_base = tempfile.mkdtemp(prefix="case-test-", dir=base)
         try:
