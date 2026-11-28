@@ -43,7 +43,7 @@ fi
 [ -n "$tsan" ] && run smp_tsan thread -O1 -DT_SMP -DAX_ARCH_ENABLE_SMP=1 -DITERS=20000
 run dbg_smp "" -O1 -DT_DBG -DAX_SPIN_DEBUG -DAX_SPIN_LIMIT=2000 -DAX_ARCH_ENABLE_SMP=1
 run dbg_up  "" -O1 -DT_DBG -DAX_SPIN_DEBUG -DAX_ARCH_ENABLE_SMP=0
-[ -n "$tsan" ] && run smp_dbg_tsan thread -O1 -DT_SMP -DAX_SPIN_DEBUG -DAX_ARCH_ENABLE_SMP=1 -DITERS=20000   # dbg_owner under threads, TSan must stay quiet (no longjmp: TSan cannot follow it)
+[ -n "$tsan" ] && run smp_dbg_tsan thread -O1 -DT_SMP -DAX_SPIN_DEBUG -DAX_ARCH_ENABLE_SMP=1 -DITERS=20000   # the T_DBG deadlock-hook suite (longjmp) is NOT run under TSan: TSan cannot follow longjmp
 # Negative control: lock compiled out must lose increments (the test asserts >= 19 of 20 trials lose).
 run neg "" -O1 -DT_NEG -DNO_LOCK -DAX_ARCH_ENABLE_SMP=1
 # Freestanding compile of a TU that includes the header (kernel flags; SMP off, SMP on, SMP on + debug).

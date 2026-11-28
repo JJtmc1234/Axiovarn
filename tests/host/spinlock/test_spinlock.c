@@ -13,10 +13,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <ax/spinlock.h>
-#include "../nocore.h"
+#include <sys/prctl.h>
+#include <sys/resource.h>
 
 /* No core dump, not dumpable, before main: a crash must never pop a desktop notification. */
-__attribute__((constructor)) static void nocore_ctor(void) { ax_test_nocore(); }
+__attribute__((constructor)) static void nocore_ctor(void)
+{
+    struct rlimit rl = { 0, 0 };
+    (void)setrlimit(RLIMIT_CORE, &rl);
+    (void)prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+}
 
 static int n_, fails_;
 static const char *suite_;
@@ -101,6 +107,12 @@ __attribute__((noinline)) static uintptr_t owner_hint(struct ax_spinlock *l, uin
 }
 #endif
 
+__attribute__((unused)) static void *handoff_thread(void *arg)
+{
+    ax_spin_handoff_release(((struct { struct ax_spinlock *l; } *)arg)->l);
+    return NULL;
+}
+
 int main(void)
 {
 #if defined(T_SMP)
@@ -163,6 +175,23 @@ int main(void)
     CHECK(ax_spin_trylock_irqsave(&a, &fx) == 0 && fake_if == 0x200);  /* failed try restores IF */
     ax_spin_unlock(&a);
     CHECK(irq_saves == irq_restores);
+
+    /* hand-off: lock + irqsave in one thread (A), release in another (B) with handoff_release
+     * only, then A restores IF with irq_restore only (the scheduler pairing from the header) */
+    {
+        struct ax_spinlock rq = AX_SPINLOCK_INIT; uint64_t f; pthread_t b;
+        fake_if = 0x200;
+        ax_spin_lock_irqsave(&rq, &f);                       /* A */
+        CHECK(ax_spin_trylock(&rq) == 0);
+        struct { struct ax_spinlock *l; } arg = { &rq };
+        pthread_create(&b, NULL, handoff_thread, &arg);       /* B unlocks, touches no IF */
+        pthread_join(b, NULL);
+        CHECK(fake_if == 0);                                  /* B left interrupts alone */
+        CHECK(ax_spin_trylock(&rq) == 1);                     /* lock free again */
+        ax_spin_unlock_keep_irq(&rq);
+        ax_spin_irq_restore(f);                               /* A resumes: restore only */
+        CHECK(fake_if == 0x200 && rq.next == rq.owner);
+    }
 
 #elif defined(T_UP)
     suite_ = "spinlock_up";

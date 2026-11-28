@@ -43,18 +43,48 @@
  *   3. irqsave nests: each call stores the previous flags, so inner unlock_irqrestore
  *      does not re-enable interrupts that the outer one disabled. Restore in reverse
  *      order (LIFO) of acquisition.
- *   4. Never sleep, yield, or call anything that can schedule while holding a lock.
+ *   4. Never sleep, yield, or call anything that can schedule while holding a lock,
+ *      EXCEPT the run-queue lock handed over by schedule() (see HAND-OFF).
  *   5. Code that is today protected only by "disable interrupts" (ax_sched_irq_save)
  *      is correct on one CPU; on SMP it also needs a lock. Replace it with
  *      ax_spin_lock_irqsave(&lock, &f) where it guards shared data. The audit (W07)
  *      decides where.
  *
- * LOCK ORDER (placeholder levels; W07's audit supplies the real order). Always take
- * locks from lower to higher level, release in reverse:
- *   level 1  scheduler runqueue / waitq locks
- *   level 2  memory manager (pmm, heap, address space)
- *   level 3  device and irq tables
- *   level 4  log / console (taken last, may be taken from anywhere incl. panic paths)
+ * HAND-OFF (scheduler). The run-queue lock is held ACROSS ax_ctx_switch(): the old context
+ * takes it, switches, and the NEW context releases it on the same CPU. The ticket state
+ * {next, owner} does not care who unlocks, so this is legal with exactly this pairing:
+ *     old context A:  ax_spin_lock_irqsave(&rq, &f);   ... ax_ctx_switch(...)
+ *     new context B:  ax_spin_handoff_release(&rq);     (IF stays 0; no irq restore here)
+ *     A, when resumed: ax_spin_irq_restore(f);          (ONLY this, NEVER unlock_irqrestore:
+ *                                                        that would unlock a second time)
+ * A brand-new thread's entry must unlock FIRST and only then enable interrupts (restore
+ * 0x200), never the other way round. ax_spin_handoff_release == ax_spin_unlock_keep_irq ==
+ * plain ax_spin_unlock (they never touch the interrupt flag); the names exist so the
+ * pairing is greppable. AX_SPIN_DEBUG keeps no per-context owner, so it accepts a hand-off.
+ *
+ * BUILD NOTES.
+ *   - On UP builds (AX_ARCH_ENABLE_SMP=0) a plain ax_spin_lock is a silent no-op, so a user
+ *     that wrongly uses plain lock for IRQ-shared data is hidden. UP QEMU runs of lock-using
+ *     code should build with AX_SPIN_DEBUG so recursion is at least caught.
+ *   - AX_ARCH_ENABLE_SMP and AX_SPIN_DEBUG are BUILD-WIDE: struct ax_spinlock changes size
+ *     with AX_SPIN_DEBUG, so every translation unit must agree. A lock field in a public
+ *     struct therefore is an ABI break for anything that embeds it.
+ *   - Watchdog: AX_SPIN_LIMIT defaults to 1<<28 pause iterations, which is seconds to over
+ *     10 s (longer under sanitizers or KVM PAUSE exits); tests override it (about 1<<24).
+ *     It reports the holder hint (dbg_owner). It does not catch a lost wakeup.
+ *   - Later (after per-CPU data exists): store the owner CPU and a per-CPU locks-held count
+ *     so schedule() can assert "exactly the run-queue lock, this CPU, IF=0".
+ *
+ * LOCK ORDER (placeholder; the audit in docs/smp-lock-audit.md supplies the real one once
+ * approved: fs -> waitq -> run-queue -> aspace/kstack/mmio/dma -> heap -> pmm; irq -> ioapic;
+ * leaves: rng, pci cfg, rtc, console/serial). Take lower levels first, release in reverse:
+ *   level 1a  the GLOBAL waitq lock (all wait queues, wait_bind slots, timed list)
+ *   level 1b  run-queue lock. waitq-then-runqueue nesting is REQUIRED: waiter_finish takes
+ *             the waitq lock and then ax_sched_wake takes the run-queue lock.
+ *   above 1a  proc / tty / fs locks are taken before 1a, never while holding 1a or 1b
+ *   level 2   memory manager (pmm, heap, address space)
+ *   level 3   device and irq tables
+ *   level 4   log / console (taken last, may be taken from anywhere incl. panic paths)
  * Two locks at the same level must not be held together unless ordered by address.
  */
 #ifndef AX_SPINLOCK_H
@@ -213,6 +243,10 @@ AX_SPIN_INLINE void ax_spin_assert_held(const struct ax_spinlock *l)
     (void)l;
 #endif
 }
+
+/* Hand-off pairing for the scheduler (see HAND-OFF above). Neither touches interrupts. */
+AX_SPIN_INLINE void ax_spin_unlock_keep_irq(struct ax_spinlock *l) { ax_spin_unlock(l); }
+AX_SPIN_INLINE void ax_spin_handoff_release(struct ax_spinlock *l) { ax_spin_unlock(l); }
 
 /* ---- interrupt-saving variants ---- */
 AX_SPIN_INLINE void ax_spin_lock_irqsave(struct ax_spinlock *l, uint64_t *flags)
