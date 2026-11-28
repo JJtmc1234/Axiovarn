@@ -15,6 +15,7 @@ Not present on main when this was written: any devfs code, any character device 
 - D2. Neither device ever returns output that the generator would refuse. Reads are built on `ax_rng_getrandom`, and no device read ever passes `AX_RNG_INSECURE`.
 - D3. A device write absorbs bytes into the pool and credits nothing unless the writer is privileged (section 3).
 - D4. Of the Linux ioctls, only `RNDGETENTCNT` is in the first cut (read only). `RNDADDTOENTCNT` and `RNDZAPENTCNT` are deferred, with reasons (section 4).
+- D6. (Was O6; L16 decision.) The device layer hashes each written chunk with the exported `rng_blake2s` outside the lock and passes only the 32-byte digest to `rng_add_entropy` with credit 0. Reason: `RNG_LOCK` may run with interrupts off, and this keeps that critical section to about one compression instead of five. The measured lock hold time is not known; no measurement exists yet.
 - D5. Both devices are plain nodes in devfs with ordinary modes; there is no side channel. Seed state is observable through `/dev/random`/ioctl and the boot line, and later through a status file (section 6).
 
 **Open (not decided here; each needs an owner answer):**
@@ -22,7 +23,6 @@ Not present on main when this was written: any devfs code, any character device 
 - O2. What "privileged" means for credited writes and the ioctls, since no credential model exists yet (3.3).
 - O3. Whether to export a debit-on-read entropy estimate at all (4.1).
 - O4. Whether devfs permits `O_NONBLOCK` per open file description and `poll` readiness for these nodes (2.4).
-- O6. Hash chunks outside the lock (W08's proposal, section 3.5), or accept five compressions under `RNG_LOCK`.
 - O5. Whether early userspace needs a way to learn that seeding is stuck (e.g. TCG `-cpu qemu64`) beyond `EAGAIN` (2.5).
 
 ## 2. Read semantics
@@ -83,7 +83,7 @@ Alternative the devfs owner may prefer for `/dev/urandom` only: return insecure 
 Only through the ioctl `RNDADDENTROPY` equivalent, which this note does **not** include in the first cut (section 4). Without it no userspace can credit, and the only credited sources are boot-time hardware sources (RDSEED etc., W01/W03). That is acceptable for the first cut and is the most conservative choice.
 
 ### 3.5 What is not decided
-- Whether mixing must be rate limited so a flood of writes cannot make `RNG_LOCK` hold times unbounded. Each chunk is bounded at 256 bytes, but `rng_add_entropy` hashes 8 + 32 + 256 bytes under `RNG_LOCK`, about five BLAKE2s compressions. W08 suggests (RANDOM-RESEED.md section 7; offered to L16, not decided, O6) that the device layer hash each chunk with the exported `rng_blake2s` outside the lock and pass the 32-byte digest with credit 0, so only one compression runs under the lock. No rate limit is proposed; revisit if profiling shows interrupt latency impact.
+- Whether mixing must be rate limited so a flood of writes cannot make `RNG_LOCK` hold times unbounded. Each chunk is bounded at 256 bytes, but `rng_add_entropy` hashes 8 + 32 + 256 bytes under `RNG_LOCK`, about five BLAKE2s compressions. W08 suggests (RANDOM-RESEED.md section 7) that the device layer hash each chunk with the exported `rng_blake2s` outside the lock and pass the 32-byte digest with credit 0, so only one compression runs under the lock. L16 adopted this: decision D6. No rate limit is proposed; revisit if profiling shows interrupt latency impact.
 - Whether writes should be refused when the opener is not allowed to open the node at all; that is devfs mode bits, not this note.
 
 ## 4. ioctl subset
