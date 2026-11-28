@@ -1,0 +1,5 @@
+# Pinned musl release. Verified 2026-11-28 from musl.libc.org; sha512 also matches Alpine aports APKBUILD for 1.2.6.
+# Signature: musl-1.2.6.tar.gz.asc by key 8364 8929 0BB6 B70F 99FF DA05 56BC DB59 3020 450F (musl libc <musl@libc.org>)
+SHA256 d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
+SHA512 1adad96eddb3a2eb0cacb3e363b0046568925fcdd75cf8b0503f2139df1f693d64730779ca0ce8131b7624ab2d37f4247bb1d3393c523de6e30d2b1d7732555c
+KEYFPR 836489290BB6B70F99FFDA0556BCDB593020450F
