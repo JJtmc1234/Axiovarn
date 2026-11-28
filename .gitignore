@@ -2,3 +2,6 @@ build/
 releases/*.iso
 *.qcow2
 .worktrees/
+agents/_prompts/
+agents/*.log
+agents/SESSIONS.tsv
