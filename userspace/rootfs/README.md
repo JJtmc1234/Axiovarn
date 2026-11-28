@@ -5,10 +5,22 @@ devices. Reproducible: sorted entries, uid/gid 0, mtime 0, so equal inputs give 
 Builder core `mkrootfs.py` and the first manifest and `etc-skel/` come from L05-W12.
 
     BUILD=build [OUT=file] [ALLOW_MISSING=1] [AXV_TEST_MODE=1] sh userspace/rootfs/build.sh
-    sh userspace/rootfs/verify.sh <image> [repo-root] [manifest]      # build.sh runs it for you
+    sh userspace/rootfs/verify.sh <image>      # build.sh runs it for you; works standalone too
 
 Default `OUT` is `$BUILD/userspace/rootfs.cpio` (what `userspace/Makefile.inc` expects).
 Required inputs missing = build fails. `ALLOW_MISSING=1` builds a partial image with a WARNING.
+
+## Verify (what it checks, what files it needs)
+build.sh writes, next to the image, `<image>.manifest` (first line `# axv-rootfs-manifest mode=0|1`)
+and `<image>.listing` (every packed entry with its source). `verify.sh <image>` uses exactly
+those, so it can never compare an image with the manifest of another build or mode. It FAILS if:
+the manifest or listing is missing (no fallback to layout.manifest), the mode header is missing,
+AXV_TEST_MODE is set and disagrees with the manifest, the image's entry count or entry set
+differs from the listing, any packed file differs from its source, or the number of files
+compared differs from the listing's own count or from the regular files in the image. It always
+prints how many files it compared and against which listing and manifest. Negative controls
+(flipped byte in /bin/toybox, mode mismatch, extra unlisted file, missing manifest) were run on
+the host and all fail as intended.
 
 ## Producers (paths are the contract; set by L05)
 | Image path | Source | Producer |

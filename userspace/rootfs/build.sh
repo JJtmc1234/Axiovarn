@@ -17,12 +17,17 @@ case $BUILD in /*) ;; *) BUILD=$root/$BUILD ;; esac
 OUT=${OUT:-$BUILD/userspace/rootfs.cpio}
 case $OUT in /*) ;; *) OUT=$root/$OUT ;; esac
 mkdir -p "$(dirname "$OUT")"
-man=$BUILD/userspace/rootfs.manifest
-sed -e "s|[[:space:]]build/| $BUILD/|" "$here/layout.manifest" > "$man"
-if [ "${AXV_TEST_MODE:-}" = 1 ]; then
-    : > "$BUILD/userspace/rootfs.testmode"
-    echo "file /etc/axv-test-mode 0644 $BUILD/userspace/rootfs.testmode" >> "$man"
+# The manifest and listing sit next to the image, so a verify of this image can never pick up the
+# manifest of a different build (e.g. the other AXV_TEST_MODE).
+base=${OUT%.cpio}
+man=$base.manifest
+lst=$base.listing
+mode=0; [ "${AXV_TEST_MODE:-}" = 1 ] && mode=1
+{ echo "# axv-rootfs-manifest mode=$mode"; sed -e "s|[[:space:]]build/| $BUILD/|" "$here/layout.manifest"; } > "$man"
+if [ "$mode" = 1 ]; then
+    : > "$base.testmode"
+    echo "file /etc/axv-test-mode 0644 $base.testmode" >> "$man"
 fi
 flag=; [ "${ALLOW_MISSING:-}" = 1 ] && flag=--allow-missing
-python3 "$here/mkrootfs.py" --manifest "$man" --root "$root" --out "$OUT" $flag
+python3 "$here/mkrootfs.py" --manifest "$man" --root "$root" --out "$OUT" --listing "$lst" $flag
 sh "$here/verify.sh" "$OUT" "$root" "$man"

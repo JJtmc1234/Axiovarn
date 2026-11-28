@@ -24,10 +24,11 @@ def main():
     ap.add_argument("--manifest", default=os.path.join(here, "layout.manifest"))
     ap.add_argument("--root", default=os.path.abspath(os.path.join(here, "..", "..")))
     ap.add_argument("--out")
+    ap.add_argument("--listing", help="also write a listing of every packed entry (for verify.sh)")
     ap.add_argument("--allow-missing", action="store_true")
     a = ap.parse_args()
     out = a.out or os.path.join(a.root, "build", "rootfs", "initramfs.cpio")
-    ents, missing = {}, []
+    ents, missing, srcs = {}, [], {}
 
     def add(path, mode, data=b"", rdev=(0, 0)):
         if path in ents:
@@ -46,6 +47,7 @@ def main():
                 s = os.path.join(a.root, f[3])
                 if os.path.isfile(s):
                     add(f[1], stat.S_IFREG | int(f[2], 8), open(s, "rb").read())
+                    srcs[f[1]] = os.path.abspath(s)
                 elif k == "file":
                     missing.append(f[3])
             elif k == "glob":
@@ -55,6 +57,7 @@ def main():
                         p = os.path.join(d, nme)
                         if os.path.isfile(p):
                             add(f[1].rstrip("/") + "/" + nme, stat.S_IFREG | int(f[2], 8), open(p, "rb").read())
+                            srcs[f[1].rstrip("/") + "/" + nme] = os.path.abspath(p)
             elif k == "sym":
                 add(f[1], stat.S_IFLNK | 0o777, f[2].encode())
             elif k == "node":
@@ -88,5 +91,15 @@ def main():
     os.makedirs(os.path.dirname(out), exist_ok=True)
     open(out, "wb").write(bytes(blob))
     print("wrote %s: %d entries, %d bytes" % (out, len(ents), len(blob)))
+    if a.listing:
+        nf = sum(1 for m, _, _ in ents.values() if stat.S_ISREG(m))
+        with open(a.listing, "w") as lf:
+            lf.write("# axv-rootfs-listing entries=%d files=%d\n" % (len(ents), nf))
+            for p in sorted(ents):
+                mode, data, rdev = ents[p]
+                if stat.S_ISREG(mode): lf.write("file %s %o %s\n" % (p, mode & 0o7777, srcs[p]))
+                elif stat.S_ISLNK(mode): lf.write("sym %s %o %s\n" % (p, mode & 0o7777, data.decode()))
+                elif stat.S_ISDIR(mode): lf.write("dir %s %o -\n" % (p, mode & 0o7777))
+                else: lf.write("node %s %o -\n" % (p, mode & 0o7777))
 
 main()
