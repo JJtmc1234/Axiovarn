@@ -14,7 +14,7 @@ Same as Linux x86-64, so unmodified musl `syscall_arch.h` applies.
 ## Number space
 | Range | Use |
 |---|---|
-| 0..511 | Linux-compatible. Same numbers and semantics as Linux x86-64. Only the subset in `AX_LINUX_SYSCALLS` may be implemented (105 now). |
+| 0..511 | Linux-compatible. Same numbers and semantics as Linux x86-64. Only the subset in `AX_LINUX_SYSCALLS` may be implemented (107 now). |
 | 512..4095 | Reserved for future Linux numbers. Always ENOSYS. |
 | 4096..8191 | Axiovarn native. Empty. New native numbers are appended, never reused. |
 | above 8191 | Reserved. ENOSYS. |
@@ -72,3 +72,6 @@ Verified by `userspace/tests/abi-check/layout-check.sh`: static asserts on sizeo
 
 ## Include rules
 `syscall.h` includes nothing. `abi_types.h` includes only `<stdint.h>` (compiler header) and compiles with `-ffreestanding -nostdinc`. Both are idempotent and safe in any order with headers that repeat the same `AX_E*`, `AX_NAME_MAX` or `AX_PATH_MAX` `#define` with identical values (errnos are plain macros, not an enum). Checked by `include-compat-check.c` (simulated other header) and `freestanding-check.sh`.
+
+## Added for interactive dash (W05 trace, agent/L05-W05 5380f04)
+`rt_sigsuspend` (130) is needed: dash waits for SIGCHLD with it (seen in the interactive pty trace). `setrlimit` (160) is not in the trace; it is added because dash's `ulimit` builtin uses it per W05's source grep (expected, not observed). The other 31 syscalls of the 32-call trace were already in the subset.

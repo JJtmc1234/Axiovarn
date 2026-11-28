@@ -56,8 +56,14 @@ badM = [(n, v, macros.get(n)) for n, v in errs if macros.get(n) != v]
 case("errno_macros_match_table", not badM, f"AX_E* #define vs AX_ERRNOS mismatches: {badM}")
 case("errno_below_max", all(v <= 4095 for _, v in errs), "errno above 4095")
 case("required_musl_startup_syscalls", all(n in names for n in
-     ["arch_prctl", "set_tid_address", "brk", "mmap", "exit_group", "write", "execve", "wait4", "clone", "fork", "reboot"]),
+     ["arch_prctl", "set_tid_address", "brk", "mmap", "exit_group", "write", "execve", "wait4", "clone", "fork", "reboot", "rt_sigsuspend"]),
      "missing core syscall")
+# W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
+TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
+         "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "
+         "set_tid_address setpgid stat vfork wait4 write").split()
+miss = [n for n in TRACE if n not in names]
+case("w05_interactive_trace_covered", len(TRACE) == 32 and not miss, f"missing from subset: {miss}")
 p = sum(res); f = len(res) - p
 print(f"AXV-TEST END abi pass={p} fail={f} skip=0")
 sys.exit(1 if f else 0)
