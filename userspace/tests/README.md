@@ -16,6 +16,52 @@ Status: HOST-TESTED on musl 1.2.6 (static, clang). NOT QEMU-TESTED.
   Run by `run-host.sh`; not placed in `/tests` (the QEMU runner does not run it).
 - `syscall-inventory`: strace union, output in docs/SYSCALL-INVENTORY.md.
 
+## Reproduce run-host.sh from a clean checkout
+
+`run-host.sh` only runs binaries that already exist. `make userspace` does NOT
+build the tests: today it builds musl only (`userspace: $(AX_MUSL_LIBC)` in
+`userspace/Makefile.inc`). Without a build, `run-host.sh` prints one
+`MISSING build/<name>` line per test (hello, argv_env, malloc_free, string,
+errno_test, stdio), then `FAILURES`, and exits 1.
+
+Needs on the host: clang with lld and llvm-ar, curl, sha256sum/sha512sum, make
+(gpg optional: if present the musl signature is checked too). Run everything
+from the repository root (`BUILD` below is an absolute path).
+
+    # 1. musl 1.2.6 sysroot (pinned in userspace/musl/VERSION). Network is needed
+    #    once: fetch.sh downloads musl.libc.org/releases/musl-1.2.6.tar.gz and
+    #    verifies sha256 + sha512 (+ GPG) before extracting; never commit tarballs.
+    #    The sysroot lands in $BUILD/userspace/musl/sysroot (lib/libc.a crt1.o crti.o crtn.o).
+    export BUILD=$PWD/build
+    sh userspace/musl/fetch.sh && userspace/musl/build.sh      # same as `make musl`
+
+    # 2. build the tests against it (static, non-PIE, clang --target=x86_64-unknown-linux-musl)
+    S=$BUILD/userspace/musl/sysroot; O=$BUILD/userspace/tests-host
+    make -C userspace/tests OUT=$O CC=clang \
+      CFLAGS="--target=x86_64-unknown-linux-musl -nostdinc -isystem $S/include -O2 -Wall -Wextra -static -nostdlib -fno-pie -fuse-ld=lld" \
+      LDLIBS="$S/lib/crt1.o $S/lib/crti.o $S/lib/libc.a $S/lib/crtn.o"
+
+    # 3. run (BUILD names the directory that holds the built tests)
+    BUILD=$O userspace/tests/run-host.sh
+
+Expected: six suites (hello 2/0/0, argv_env 9/0/0, malloc_free 9/0/0, string
+14/0/0, errno 9/0/0, stdio 5/0/0 pass/fail/skip), then the `== sigstatus`
+lines (abort 0x0006, raise(SIGABRT) 0x0006, SIGSEGV 0x000b, SIGQUIT 0x0003),
+then `ALL OK`, exit 0. `sigstatus` crashes children on purpose, after setting
+PR_SET_DUMPABLE 0, so `coredumpctl list` must not grow.
+
+What was actually verified (W07, 2026-11-28, HOST only): steps 2 and 3 from a
+fresh `git worktree` of main 89fe716 (scratch under ~/.cache/axiovarn/L05-W07),
+using musl 1.2.6 sysroot libc.a sha256
+7eac7bd5f8faf695456c5c0cd3b80f79658f9a374f4aa8718eca1b7c53674f8b placed at
+`$BUILD/userspace/musl/sysroot`: the make step took 0.46 s with 0 warnings,
+run-host.sh 0.015 s, output as above, `coredumpctl list | wc -l` 231 before and
+231 after. NOT verified by W07: step 1 (fetch + build of musl). That
+download-and-build was denied by W07's session permission check, so its time and
+network behaviour are unmeasured here; the sysroot above is the copy of W03's
+reproducible 1.2.6 build (same libc.a hash W03/L05 report). Whoever runs step 1
+should compare `sha256sum $S/lib/libc.a` with the hash above.
+
 ## How init / the kernel side runs it
 1. rootfs contains `/tests/axv-run-tests` and the six test binaries beside it
    (all static non-PIE ELF), plus a console on fd 0/1/2.
