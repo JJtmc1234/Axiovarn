@@ -12,6 +12,7 @@
 #include <ax/sched.h>
 #include <ax/printk.h>
 #include <ax/sched_selftest.h>
+#include <ax/cpu_fpu.h>
 
 #define MAX_T   32
 #define STK     8192
@@ -98,6 +99,7 @@ static inline void set_xmm(uint64_t a, uint64_t b)
 { __asm__ volatile("movq %0, %%xmm0\n\tmovq %1, %%xmm1" : : "r"(a), "r"(b) : "xmm0", "xmm1"); }
 static inline void get_xmm(uint64_t *a, uint64_t *b)
 { __asm__ volatile("movq %%xmm0, %0\n\tmovq %%xmm1, %1" : "=r"(*a), "=r"(*b) : : "xmm0", "xmm1"); }
+static int fpu_init_rc = -1;
 static int fpu_ok[2]; static uint32_t fpu_mxcsr[2]; static uint64_t fpu_child_x;
 static void fpu_thr(void *arg)
 {
@@ -114,15 +116,6 @@ static void fpu_thr(void *arg)
 	fpu_ok[me] = ok;
 }
 static void fpu_child(void *arg) { (void)arg; uint64_t y; get_xmm(&fpu_child_x, &y); }
-static void enable_sse_in_cpu(void)      /* normally L04's cpu init; the selftest must stand alone */
-{
-	uint64_t cr0, cr4;
-	__asm__ volatile("movq %%cr0, %0" : "=r"(cr0)); cr0 &= ~(1ULL << 2); cr0 |= (1ULL << 1);   /* EM=0 MP=1 */
-	__asm__ volatile("movq %0, %%cr0" : : "r"(cr0));
-	__asm__ volatile("movq %%cr4, %0" : "=r"(cr4)); cr4 |= (1ULL << 9) | (1ULL << 10);       /* OSFXSR OSXMMEXCPT */
-	__asm__ volatile("movq %0, %%cr4" : : "r"(cr4));
-}
-
 /* --- FS base (musl TLS) and RSP0 are per-thread: switched through ax_sched_arch_ops --- */
 #define MSR_FS_BASE 0xC0000100u
 static inline uint64_t rdmsr_(uint32_t m)
@@ -196,7 +189,7 @@ int ax_sched_selftest(void)
 	drain();
 	result("ping-pong-10-rounds", rounds == 10 && streq(trace, "pPpPpPpPpP"));
 
-	enable_sse_in_cpu();
+	result("cpu-fpu-init", fpu_init_rc == 0);   /* L04 ax_cpu_fpu_init(): CR0.EM=0, CR4.OSFXSR/OSXMMEXCPT */
 	ax_sched_arch_bind();                      /* x86 glue: FXSAVE/FXRSTOR (FS/RSP0 hooks only with W12 headers) */
 	struct ax_thread *f0 = spawn("f0", fpu_thr, (void *)0L);
 	struct ax_thread *f1 = spawn("f1", fpu_thr, (void *)1L);
@@ -272,6 +265,7 @@ static inline void outb_(uint16_t p, uint8_t v) { __asm__ volatile("outb %0, %1"
 
 void ax_sched_selftest_main(void)
 {
+	fpu_init_rc = ax_cpu_fpu_init();            /* the real CPU init, not test scaffolding */
 	int rc = ax_sched_selftest();
 	outb_(0xf4, rc ? 0x11 : 0x10);               /* isa-debug-exit; absent device: fall through */
 	for (;;) __asm__ volatile("cli; hlt");
