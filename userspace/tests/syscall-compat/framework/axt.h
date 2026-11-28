@@ -53,6 +53,12 @@
  *   below: the child runs fn, never returns into the runner, and exits via exit_group.
  * Raw syscalls (Linux convention, returns -errno as-is):
  *     long axt_syscall0(nr) ... axt_syscall6(nr, a1..a6)
+ * No core dumps: axt_start() makes the process non-dumpable (prctl PR_SET_DUMPABLE=0, raw syscall 157,
+ *   before any test body runs) so a crashing test cannot trigger systemd-coredump / a desktop
+ *   notification. fork() children inherit the bit, but execve() RESETS it to 1: a test that execs a
+ *   child (even via axt_spawn) must call axt_make_nondumpable() in the new image before anything that
+ *   can fault. Not a licence to fault: tests still must not raise SEGV/ABRT/BUS/FPE/ILL. ENOSYS (an
+ *   early Axiovarn kernel without prctl) is ignored; any other failure prints a "# warning" line.
  * Helpers: axt_strlen, axt_strcmp, axt_path, axt_puts (stdout line), axt_exit.
  */
 #ifndef AXT_H
@@ -237,6 +243,15 @@ static inline void axt_leak_check(void) {
     }
 }
 
+/* Clear the dumpable bit (prctl(PR_SET_DUMPABLE, 0)). Returns 0 or -errno. Call again after execve(). */
+static inline long axt_make_nondumpable(void) {
+    return axt_syscall5(157 /* prctl */, 4 /* PR_SET_DUMPABLE */, 0, 0, 0, 0);
+}
+/* prctl(PR_GET_DUMPABLE): 0/1/2, or -errno. */
+static inline long axt_get_dumpable(void) {
+    return axt_syscall5(157 /* prctl */, 3 /* PR_GET_DUMPABLE */, 0, 0, 0, 0);
+}
+
 /* ---- compiler-required mem functions (no loop->memcpy rewriting inside them) ---- */
 #define AXT_NOPAT __attribute__((used, optimize("no-tree-loop-distribute-patterns")))
 AXT_NOPAT void *memcpy(void *d, const void *s, axt_size_t n) {
@@ -282,6 +297,8 @@ static inline void axt_report(int num, const char *name) {
 }
 
 __attribute__((used)) void axt_start(long *sp) {
+    /* First thing, before any test (or anything that could fault) runs. */
+    long nd = axt_make_nondumpable();
     long argc = sp[0];
     char **argv = (char **)(sp + 1);
     long pid = axt_syscall0(AX_SYS_getpid);
@@ -309,6 +326,7 @@ __attribute__((used)) void axt_start(long *sp) {
     }
 
 #endif
+    if (nd != 0 && nd != -AX_ENOSYS) axt_puts("# warning: could not clear the dumpable bit (PR_SET_DUMPABLE failed)");
     axt_puts("# axt group start");
     int num = 0;
     for (const struct axt_case *c = __start_axt_tests; c < __stop_axt_tests; c++) {
