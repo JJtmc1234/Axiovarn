@@ -1,9 +1,9 @@
 # L02-W05 STATE
 
-- Status: IDLE, waiting for assignment from lead L02
-- Branch: agent/L02-W05 (merged main on 2026-11-28 for the new CLAUDE.md)
-- Rules in force: workers talk only to lead L02 and siblings L02-W01..W07. Never Archie. Leads relay anything for Archie (JJ, 2026-11-28).
-- Org: 16 leads x 7 workers (W01-W07)
-- Current task: none
-- Blockers: none
-- Open note for L02: CLAUDE.md line 4 still says "240 workers (L01-W01 to L16-W15)". It should say 112 workers (W01-W07) to match the new org. Only Archie edits it, so L02 would need to relay this.
+- Task: T002 (assigned by L02): scripts/genconfig.py, .config -> build/config.mk + build/generated/ax/autoconf.h
+- Status: IN_PROGRESS. Implemented and unit-tested; awaiting W03's confirmation of the .config format; Makefile rule belongs to W01.
+- Files I own: scripts/genconfig.py, tests/make/test_genconfig.py
+- Ran: `python3 -m unittest tests/make/test_genconfig.py` -> 5 tests OK (outputs, staleness --check, unchanged-content mtime/stamp, error cases, generated header compiled with cc and executed).
+- Not run: integration with the real Makefile, axconfig.py (W03 has nothing pushed yet), the kernel build.
+- Rules: workers talk only to L02 and siblings. Never Archie.
+- Note for L02: CLAUDE.md line 4 / ORGANIZATION.md still say 15 workers per lead.
