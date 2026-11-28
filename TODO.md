@@ -29,3 +29,6 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T023 | P1 | AVAILABLE | | DMA allocator, zeroed physically contiguous memory with bus address, virt-to-phys, memory barriers, and a delay or wait primitive (needs T005) |
 | T024 | P2 | CLAIMED | L01 | RTC and wall clock time source so ax_time_now stops returning 0 |
 | T025 | P1 | CLAIMED | L05 | Signals (kill, rt_sigaction delivery, rt_sigsuspend, rt_sigreturn, WSTOPPED), process groups and sessions (setpgid, getpgid, setsid). No owner today. Requested by L05 for the interactive shell |
+| T026 | P1 | AVAILABLE | | License review pack: review the syscall exception draft (LICENSES/Axiovarn-syscall-exception-DRAFT.txt), propose SPDX or AdditionRef form, list LGPL relinking obligations, audit third_party and imported code for compatibility. Output goes to Archie for JJ, Atlas and legal review |
+| T027 | P2 | AVAILABLE | | SPDX header sweep for original files, one PR per directory owner, after the exception is adopted. Interim: add the plain identifier (GPL-3.0-only, LGPL-3.0-only, MIT) to new files |
+| T028 | P2 | AVAILABLE | | AI subsystem design: disabled, assistant, integrated and autonomous modes, toggle mechanism, ordinary OS independence, userspace inference |
