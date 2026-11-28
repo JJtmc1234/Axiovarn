@@ -31,6 +31,14 @@
  *   for those vectors must not use gs: until they have checked, e.g. by reading GS_BASE against
  *   ax_percpu_array. Not solved here.
  *
+ *   WHO WRITES THE MSRs (reconciled with L05-W12's agent/L05-W12-regs1n usermode.c, read from `git show`, not run):
+ *   there, ax_usermode_init() is the ONLY writer on the BSP and writes GS_BASE = &percpu, KERNEL_GS_BASE = 0
+ *   (exactly the ring 0 state above). ax_percpu_install() writes the SAME values for the block it is given, so
+ *   exactly one of them runs per CPU, once: BSP = ax_usermode_init (after the usermode.c conversion it passes
+ *   &ax_percpu_array[0], claimed with ax_percpu_claim) or ax_percpu_install(ax_percpu_claim(..)); APs =
+ *   ax_percpu_install() with the block their BSP claimed for them. Neither may run later with a different block, and
+ *   ax_enter_user* must not rewrite the pair (regs1n's explicit drops do swapgs instead).
+ *
  *   AP bring-up: an AP calls ax_percpu_install() (GS_BASE = its block, KERNEL_GS_BASE = 0) before its
  *   first interrupt can be taken and before its first return to ring 3. Also per AP: EFER.SCE, STAR,
  *   LSTAR, SFMASK (usermode.c's MSRs are per CPU) and its own TSS/GDT.
