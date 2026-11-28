@@ -31,6 +31,13 @@ void __wrap_kmain(void)
 	ax_wrmsr(0xC0000101u, 0x00007f0000001000ULL);   /* a user GS value */
 	CHECK("installed_is_0_user_gs", ax_percpu_installed() == 0);
 	ax_wrmsr(0xC0000101u, (uint64_t)(uintptr_t)p);
+	CHECK("claim_again_same_lapic_same_block", ax_percpu_claim(7, 0) == p);
+#ifdef AX_PERCPU_QTEST_DOUBLE
+	printk("AXV-TEST percpu: second ax_percpu_install follows, it must panic\n");
+	ax_percpu_install(p);                       /* must panic: "called twice" */
+	printk("AXV-TEST FAIL percpu.second_install_returned\n");
+	fails++;
+#endif
 	printk("AXV-TEST %s percpu (fails=%d)\n", fails ? "FAIL" : "PASS", fails);
 	printk("AXV-TEST END percpu\n");
 	__asm__ volatile("outb %0, %1" : : "a"((uint8_t)(fails ? 0x11 : 0x10)), "Nd"((uint16_t)0xf4));
