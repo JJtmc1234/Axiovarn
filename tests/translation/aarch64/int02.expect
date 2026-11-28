@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: MIT
+# int02.expect: expected "V <case> <value>" lines for int02.c, then "END int02".
+# Scope: this tests QEMU's TCG and our harness, not any Axiovarn translator.
+# Provenance of the values:
+#  - Pure integer arithmetic (shifts, rotates, multiply, signed/unsigned divide with truncation toward
+#    zero, extension, bit-field and flag results of adds/subs/ands) was computed by hand and cross-checked
+#    with independent Python integer arithmetic on the host (NOT QEMU output). [computed]
+#  - AArch64-specific behaviour taken from the Arm Architecture Reference Manual as recalled, not
+#    re-read this session: register shift amounts are taken modulo the width; SDIV/UDIV never trap,
+#    divide by zero gives 0, INT_MIN / -1 gives INT_MIN; w-register writes zero the upper 32 bits;
+#    ADDS/SUBS set C as carry out / NOT borrow, ANDS clears C and V. [recalled]
+#  - NZCV values are the 4 bits 31:28 as a number: N=8 Z=4 C=2 V=1.
+# Cross-check: the same source built as a static Linux user-mode binary and run under qemu-aarch64
+# must produce the same lines (run.sh does this). Both use QEMU's TCG, so that is a consistency check
+# of the harness, not an independent oracle for the architecture-specific items above.
+V lsl_1_63 8000000000000000
+V lsl_1_64 0000000000000001
+V lsl_1_65 0000000000000002
+V lsr_msb_63 0000000000000001
+V asr_msb_63 ffffffffffffffff
+V asr_max_62 0000000000000001
+V ror_1_1 8000000000000000
+V ror_pat_16 cdef1234567890ab
+V ror_pat_64 1234567890abcdef
+V lslw_80000001_1 0000000000000002
+V lslw_80000001_32 0000000080000001
+V rorw_80000001_1 00000000c0000000
+V asrw_80000000_31 00000000ffffffff
+V lsrw_ffffffff_4 000000000fffffff
+V crot_l_8 23456789abcdef01
+V mul_lo_ffffffff_sq fffffffe00000001
+V umulh_max_max fffffffffffffffe
+V smulh_min_min 4000000000000000
+V smulh_min_2 ffffffffffffffff
+V smulh_m1_m1 0000000000000000
+V umull_max32_sq fffffffe00000001
+V smull_min32_sq 4000000000000000
+V mul_wrap_smax_2 fffffffffffffffe
+V madd_3_4_5 0000000000000011
+V msub_20_3_4 0000000000000008
+V udiv_100_7 000000000000000e
+V sdiv_m7_2 fffffffffffffffd
+V sdiv_m7_m2 0000000000000003
+V sdiv_7_m2 fffffffffffffffd
+V udiv_by_zero 0000000000000000
+V sdiv_7_by_zero 0000000000000000
+V sdiv_m7_by_zero 0000000000000000
+V sdiv_min_m1 8000000000000000
+V sdivw_min_m1 0000000080000000
+V udivw_by_zero 0000000000000000
+V udiv_max_1 ffffffffffffffff
+V udiv_1_max 0000000000000000
+V rem_17_by_zero 0000000000000011
+V crem_m7_2 ffffffffffffffff
+V sxtb_80 ffffffffffffff80
+V sxth_8000 ffffffffffff8000
+V sxtw_80000000 ffffffff80000000
+V uxtb_1ff 00000000000000ff
+V uxth_1ffff 000000000000ffff
+V movw_zext_max 00000000ffffffff
+V addw_wrap_max32_1 0000000000000000
+V ldrsb_m1 ffffffffffffffff
+V ldrb_ff 00000000000000ff
+V adds_max_1 0000000000000006
+V adds_smax_1 0000000000000009
+V adds_smin_smin 0000000000000007
+V subs_0_1 0000000000000008
+V subs_5_5 0000000000000006
+V subs_smin_1 0000000000000003
+V subs_1_2 0000000000000008
+V subs_2_1 0000000000000002
+V addsw_umax32_1 0000000000000006
+V addsw_smax32_1 0000000000000009
+V ands_f0_0f 0000000000000004
+V ands_msb_msb 0000000000000008
+V adc128_lo 0000000000000000
+V adc128_hi 0000000000000001
+V ubfx_8_12 0000000000000cde
+V sbfx_4_8 ffffffffffffffef
+V bfi_16_16 ffffffff0000ffff
+V bfxil_4_8 ffffffffffffffef
+V ubfiz_4_8 0000000000000ff0
+V sbfiz_4_8 fffffffffffff800
+V extr_8 8899aabbccddeeff
+V rbit_1 8000000000000000
+V rev_64 0807060504030201
+V clz_0 0000000000000040
+V clzw_0 0000000000000020
+V clz_1_shl_20 000000000000002b
+V popcount_f0f0 0000000000000008
+END int02
