@@ -18,7 +18,9 @@ SCHED_SRCS += kernel/sched/wait_bind.c
 ifeq ($(wildcard kernel/fs/include/axfs/wait.h),)
 KSRC_EXCLUDE += kernel/sched/wait_bind.c
 else
-$(or $(BUILD),build)/kobj/sched/wait_bind.o: CFLAGS += -Ikernel/fs/include
+# `override`: a CFLAGS given on the make command line (e.g. tests/qemu/preempt.sh, CI) would otherwise replace this
+# target-specific += and the build would fail with "axfs/wait.h not found".
+$(or $(BUILD),build)/kobj/sched/wait_bind.o: override CFLAGS += -I$(or $(KERNEL_DIR),kernel)/fs/include
 endif
 ifeq ($(wildcard kernel/arch/x86_64/time.c),)
 KSRC_EXCLUDE += kernel/sched/wait_bind.c
