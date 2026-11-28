@@ -260,7 +260,8 @@ help:
 	@echo '  release      clean normal ISO in $(BUILD)/release-work, the full test flow, then packaging into'
 	@echo '               RELEASE_DIR/<version>/: ISO, SHA256SUMS, manifest.json, RELEASE-NOTES.md. Refuses a dirty'
 	@echo '               tree unless ALLOW_DIRTY=1, and a HEAD that is not on origin/main unless ALLOW_UNPUSHED=1.'
-	@echo '               Moves releases/latest-good only when everything is green; releases/ survives make clean'
+	@echo '               Moves RELEASE_DIR/latest-good only when everything is green; RELEASE_DIR survives clean and'
+	@echo '               distclean. Needs tests/boot/axv-test; CASE= is refused. Never overwrites a release'
 	@echo '  release-check  two clean builds with the same SOURCE_DATE_EPOCH; compares kernel and ISO sha256'
 	@echo '  modules      (stub: no modules yet, builds nothing)'
 ifneq ($(wildcard userspace/Makefile.inc),)

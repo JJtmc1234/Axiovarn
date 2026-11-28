@@ -32,8 +32,8 @@ Goals that need a config (`iso`, `run`, `debug`, `test`, `test-iso`, the kernel 
     make release          build, test and package a release
     make release-check    check that two clean builds are byte-identical
 
-`make release` builds a clean normal ISO in `build/release-work`, runs the full test flow, then packages into `releases/<version>/` (`RELEASE_DIR`): the ISO, `SHA256SUMS`, `manifest.json` and `RELEASE-NOTES.md`. `releases/latest-good` moves only when everything passed. `releases/` survives `make clean`.
+`make release` builds a clean normal ISO in `build/release-work`, runs the full test flow, then packages into `releases/<version>/` (`RELEASE_DIR`): the ISO, `SHA256SUMS`, `manifest.json` and `RELEASE-NOTES.md`. `releases/latest-good` (a symlink to the version) moves only when everything passed. `releases/` is outside `build/`, carries a `.axiovarn-releases` marker, and survives `make clean` and `make distclean`; delete it by hand. An existing release is never overwritten. `make release` needs `tests/boot/axv-test` (a smoke-only run is not a release test), and `CASE=` is refused because a release runs every case.
 
-It refuses to run on a dirty tree unless `ALLOW_DIRTY=1`, and when HEAD is not on origin/main unless `ALLOW_UNPUSHED=1`.
+It refuses to run on a dirty tree unless `ALLOW_DIRTY=1`, and when HEAD is not on origin/main unless `ALLOW_UNPUSHED=1`. It never runs `git fetch` or `git push`. `RELEASE_DIR` must not be inside `build/`, `.git` or `.worktrees`; a non-empty directory without the marker is refused.
 
-`make release-check` does two clean builds with the same `SOURCE_DATE_EPOCH` (default: the HEAD commit time) and compares the kernel and ISO sha256.
+`make release-check` does two clean builds in `build/release-check` with the same `SOURCE_DATE_EPOCH` and compares the kernel and ISO sha256. Without a value, `SOURCE_DATE_EPOCH` is the HEAD commit time (`scripts/version.sh --epoch`), never the wall clock.
