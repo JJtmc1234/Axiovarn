@@ -89,6 +89,9 @@
 #ifndef AX_X_OK
 #define AX_X_OK 1
 #endif
+#ifndef AX_AT_EMPTY_PATH
+#define AX_AT_EMPTY_PATH 0x1000
+#endif
 #ifndef AX_AT_SYMLINK_NOFOLLOW
 #define AX_AT_SYMLINK_NOFOLLOW 0x100
 #endif
@@ -106,6 +109,32 @@
 #endif
 #ifndef AX_LOCK_UN
 #define AX_LOCK_UN 8
+#endif
+
+/* ---- MISSING FROM abi_types.h: getdents64 d_type values ---- */
+#ifndef AX_DT_UNKNOWN
+#define AX_DT_UNKNOWN 0
+#endif
+#ifndef AX_DT_FIFO
+#define AX_DT_FIFO 1
+#endif
+#ifndef AX_DT_CHR
+#define AX_DT_CHR 2
+#endif
+#ifndef AX_DT_DIR
+#define AX_DT_DIR 4
+#endif
+#ifndef AX_DT_BLK
+#define AX_DT_BLK 6
+#endif
+#ifndef AX_DT_REG
+#define AX_DT_REG 8
+#endif
+#ifndef AX_DT_LNK
+#define AX_DT_LNK 10
+#endif
+#ifndef AX_DT_SOCK
+#define AX_DT_SOCK 12
 #endif
 
 /* ---- MISSING FROM abi_types.h: clone / futex / arch_prctl ---- */

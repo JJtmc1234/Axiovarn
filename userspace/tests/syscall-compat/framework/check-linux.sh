@@ -14,7 +14,7 @@ run() { # $1 dir with axt_linux.h ; prints failures, returns count
   {
     echo '#define _GNU_SOURCE'
     for h in poll.h sys/select.h sys/resource.h sys/time.h time.h sys/random.h signal.h sys/wait.h sys/mman.h \
-             fcntl.h unistd.h sys/file.h sched.h sys/times.h linux/futex.h asm/prctl.h linux/sched.h; do echo "#include <$h>"; done
+             fcntl.h dirent.h unistd.h sys/file.h sched.h sys/times.h linux/futex.h asm/prctl.h linux/sched.h; do echo "#include <$h>"; done
     echo "#include \"$H\""
     echo '#define AXC(a,b) _Static_assert((long long)(a)==(long long)(b), #a " != " #b);'
     # glibc names that differ or are unsigned long casts: SA_RESETHAND etc. compare as unsigned.
