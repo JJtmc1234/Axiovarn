@@ -5,6 +5,12 @@
  * lock except klog_panic. Host-tested only unless a QEMU run is stated elsewhere. */
 #include <ax/klog.h>
 #include <ax/printk.h>
+#if defined(AX_KLOG_PANIC_TEST) || defined(AX_KLOG_TS_TEST)
+#include <ax/log.h>
+#endif
+#ifdef AX_KLOG_TS_TEST
+#include <ax/refclk.h>   /* ax_refclk_ns, ax_clock_init, ax_tsc_source */
+#endif
 
 #ifndef KLOG_SLOTS
 #define KLOG_SLOTS 256
@@ -100,6 +106,13 @@ static void tee_sink(char c)
 	unlock(fl);
 }
 
+#ifdef AX_KLOG_TS_TEST
+static u64 ts_test_clock(void)
+{
+	return (u64)ax_refclk_ns();
+}
+#endif
+
 void klog_init(void)
 {
 	if (ready || !ax_log_get_sink)
@@ -107,6 +120,9 @@ void klog_init(void)
 	klog_ring_init(&ring, store, KLOG_SLOTS);
 	prev_sink = ax_log_get_sink();
 	ax_log_set_sink(tee_sink);
+#ifdef AX_KLOG_TS_TEST
+	klog_set_clock(ts_test_clock);   /* TEST ONLY, default OFF */
+#endif
 	ready = 1;
 }
 
@@ -224,6 +240,19 @@ void klog_panic(const char *fmt, va_list ap)
 		if (format_text(&rec, line, sizeof line) > 0)
 			emit(line);
 	}
+#ifdef AX_KLOG_PANIC_TEST
+	/* TEST ONLY, default OFF (T011 follow-up, L14-W04): repeat the same bounded tail as JSONL so a
+	 * QEMU test can check panic-level records. Production panic prints the text tail only. */
+	seq = next - first > KLOG_PANIC_TAIL ? next - KLOG_PANIC_TAIL : first;
+	for (; seq < next; seq++) {
+		struct klog_record rec;
+
+		if (klog_ring_read(&ring, seq, &rec) != KLOG_OK)
+			continue;
+		if (klog_format_json(&rec, line, sizeof line) > 0)
+			emit(line);
+	}
+#endif
 	in_emit = saved_emit;
 	if (have)
 		unlock(fl);
@@ -238,11 +267,26 @@ void klog_dump_json(void)
 	u64 c = klog_first_seq();
 	int saved_emit;
 
+#ifdef AX_KLOG_TS_TEST
+	/* TEST ONLY, default OFF: calibrate the reference clock (it is not called by the default
+	 * boot) and log across the boundary; ts must stay non-decreasing and become non-zero. */
+	{
+		int rc = ax_clock_init();
+
+		klog_write(KLOG_INFO, "ts", "ax_clock_init rc=%d src=%s", rc, ax_tsc_source());
+		klog_write(KLOG_INFO, "ts", "after clock init a");
+		klog_write(KLOG_INFO, "ts", "after clock init b");
+	}
+#endif
 	saved_emit = in_emit;
 	in_emit = 1;
 	while (klog_read(&c, line, sizeof line, KLOG_JSON) > 0)
 		emit(line);
 	in_emit = saved_emit;
+#ifdef AX_KLOG_PANIC_TEST
+	/* TEST ONLY, default OFF, never in a default build: deliberate panic after the dump. */
+	ax_panic("klog panic test trigger");
+#endif
 }
 #endif
 
