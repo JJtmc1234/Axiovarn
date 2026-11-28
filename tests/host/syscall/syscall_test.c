@@ -94,6 +94,7 @@ static int64_t b_ioctl(int64_t fd, uint64_t cmd, void *kbuf)
     } else if (kbuf && (cmd == AX_TCSETS || cmd == AX_TIOCSWINSZ || cmd == AX_TIOCSPGRP || cmd == 0x40047211U || cmd == AX_FIONBIO)) {
         size_t n = cmd == AX_TCSETS ? 36 : cmd == AX_TIOCSWINSZ ? 8 : 4; memcpy(io_in, kbuf, n);
     }
+    if (kbuf && cmd == ((2U << 30) | (4096U << 16) | 0x7700)) ((uint8_t *)kbuf)[4095] = 'Z';   /* proves the FULL 4096-byte staging buffer reached the op */
     return cmd == AX_FIONREAD ? 7 : 0;
 }
 static ax_sysret_t dummy(const ax_syscall_frame_t *f) { (void)f; return 0; }
@@ -453,7 +454,9 @@ int main(void)
       memset(um + 100, 'x', 64);
       check("ioctl_generic_tcgets2_out_44", IOC(0x802c542aU, UBASE + 100) == 0 && um[143] == 'T' && um[144] == 'x');
       io_calls = 0;
-      check("ioctl_generic_size_4096_ok_4097_einval", IOC((2U << 30) | (4096U << 16) | 0x7700, UBASE) == 0 && io_calls == 1 && IOC((2U << 30) | (4097U << 16) | 0x7700, UBASE) == -AX_EINVAL && io_calls == 1);
+      check("ioctl_generic_size_4096_full_buffer_reaches_op", IOC((2U << 30) | (4096U << 16) | 0x7700, UBASE + 256) == 0 && io_calls == 1 && um[256 + 4095] == 'Z');
+      check("ioctl_generic_size_4097_einval_op_not_called", IOC((2U << 30) | (4097U << 16) | 0x7700, UBASE + 256) == -AX_EINVAL && io_calls == 1
+            && IOC((3U << 30) | (0x3fffU << 16) | 0x7700, UBASE + 256) == -AX_EINVAL && io_calls == 1);
       check("ioctl_unknown_legacy_enotty_no_op_call", IOC(0x5499, UBASE) == -AX_ENOTTY && io_calls == 1);
       /* errors before the op runs */
       io_calls = 0;
