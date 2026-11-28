@@ -1,4 +1,12 @@
 # L01 STATE
-- Status: read CLAUDE.md, ORGANIZATION.md, TODO.md.
-- Intended claim: T001 (P0) Limine boot of minimal x86-64 kernel in QEMU/OVMF with serial output.
-- Claim sent to Archie; awaiting confirmation. No workers assigned yet.
+- Merged main (new rules: 7 workers per lead, W01-W07; workers talk to lead/siblings only; leads relay to Archie).
+- Team: L01-W01..L01-W07.
+- Claim (sent to Archie in reply, awaiting confirmation): T001 (P0) Limine boot, T002 (P0) Makefile.
+- Proposed split (not dispatched until Archie confirms):
+  - W01 linker script + kernel entry (T001)
+  - W02 Limine config, boot-protocol requests (T001)
+  - W03 serial driver + panic/halt (T001)
+  - W04 ISO build + OVMF/QEMU run script (T001/T002)
+  - W05 Makefile core: iso, run, debug, clean (T002)
+  - W06 defconfig/menuconfig + test target (T002)
+  - W07 QEMU serial-log boot check, review/integration (T001/T002)
