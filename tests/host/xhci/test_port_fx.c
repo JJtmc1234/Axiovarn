@@ -17,6 +17,7 @@
 #include <sys/mman.h>
 
 /* ---- shims for the kernel names the three sources use ---- */
+static struct fakexhci *FX_CUR;
 static int n_warn, n_info; static char last_warn[256]; static int hse_after_info;   /* arm: HSE right after the next INFO line */
 void printk(const char *f, ...) { (void)f; }
 void ax_log(int level, const char *fmt, ...)
@@ -27,7 +28,6 @@ void ax_log(int level, const char *fmt, ...)
 	if (hse_after_info && level > AX_LOG_WARN) { hse_after_info = 0; fx_fault(FX_CUR, FX_F_HSE, 0, 0); }
 	if (getenv("XHCI_TEST_VERBOSE")) printf("    log[%d] %s\n", level, b);
 }
-static struct fakexhci *FX_CUR;
 void ax_udelay(uint32_t us) { if (FX_CUR) fx_advance(FX_CUR, us); }
 void ax_mmio_unmap(void *v, size_t l) { (void)v; (void)l; }
 const struct ax_pci_dev *ax_pci_find_class(u32 c, u32 m, int n) { (void)c; (void)m; (void)n; return NULL; }
