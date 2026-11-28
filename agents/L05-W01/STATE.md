@@ -2,4 +2,5 @@
 - T010 W01 ABI owner. Merge-ready branch agent/L05-W01-merge (on main 60231c9): syscall.h, abi_types.h, docs/SYSCALL-ABI.md, userspace/tests/abi-check/. HOST-TESTED only; NOT QEMU-TESTED (headers only, no kernel code).
 - Draft/unconfirmed: native ax_procinfo (4096).
 - merge2: rt_sigsuspend (130) and setrlimit (160) added for interactive dash.
+- merge3: remaining AX_O_* flags and AX_SEEK_* added (based on merge2).
 - Scratch: ~/.cache/axiovarn/ only.

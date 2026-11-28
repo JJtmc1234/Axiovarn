@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <sys/types.h>
 #include <sys/sysmacros.h>
 #include <ax/syscall.h>
@@ -13,6 +15,14 @@
 #undef AX_MINOR
 #define AX_MINOR(d) ((uint32_t)((uint64_t)(d) & 0xffULL))
 #endif
+
+/* Open flags vs glibc <fcntl.h> (same values as the kernel on x86-64), seek whence vs <unistd.h>. */
+_Static_assert(AX_SEEK_SET == SEEK_SET && AX_SEEK_CUR == SEEK_CUR && AX_SEEK_END == SEEK_END, "AX_SEEK_*");
+_Static_assert(AX_O_DIRECT == O_DIRECT && AX_O_NOFOLLOW == O_NOFOLLOW && AX_O_NOATIME == O_NOATIME &&
+               AX_O_PATH == O_PATH && AX_O_TMPFILE == O_TMPFILE && AX_O_SYNC == O_SYNC &&
+               AX_O_DSYNC == O_DSYNC && AX_O_NOCTTY == O_NOCTTY && AX_O_ACCMODE == O_ACCMODE &&
+               AX_O_DIRECTORY == O_DIRECTORY && AX_O_CLOEXEC == O_CLOEXEC && AX_O_NONBLOCK == O_NONBLOCK,
+               "AX_O_* vs glibc fcntl.h");
 
 static int pass, fail;
 static void t(const char *n, int ok) { printf("AXV-TEST %s abi_libc.%s\n", ok ? "PASS" : "FAIL", n); ok ? pass++ : fail++; }

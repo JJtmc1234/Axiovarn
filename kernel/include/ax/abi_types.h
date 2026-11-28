@@ -116,6 +116,18 @@ struct ax_dirent64 {
 #define AX_O_NONBLOCK  04000
 #define AX_O_DIRECTORY 0200000
 #define AX_O_CLOEXEC   02000000
+#define AX_O_ACCMODE   03
+#define AX_O_NOCTTY    0400
+#define AX_O_DSYNC     010000
+#define AX_O_DIRECT    040000
+#define AX_O_NOFOLLOW  0400000
+#define AX_O_NOATIME   01000000
+#define AX_O_SYNC      04010000   /* __O_SYNC (04000000) | O_DSYNC */
+#define AX_O_PATH      010000000
+#define AX_O_TMPFILE   020200000  /* __O_TMPFILE (020000000) | O_DIRECTORY */
+#define AX_SEEK_SET    0
+#define AX_SEEK_CUR    1
+#define AX_SEEK_END    2
 #define AX_AT_FDCWD    (-100)
 #define AX_PROT_NONE   0
 #define AX_PROT_READ   1

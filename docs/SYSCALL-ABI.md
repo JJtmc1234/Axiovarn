@@ -75,3 +75,6 @@ Verified by `userspace/tests/abi-check/layout-check.sh`: static asserts on sizeo
 
 ## Added for interactive dash (W05 trace, agent/L05-W05 5380f04)
 `rt_sigsuspend` (130) is needed: dash waits for SIGCHLD with it (seen in the interactive pty trace). `setrlimit` (160) is **from source grep, not observed in the trace**: it is not measured. It is kept because dash's `ulimit` builtin uses it per W05's source grep. The other 31 syscalls of the 32-call trace were already in the subset.
+
+## Open flags and seek whence
+`AX_O_*` now cover the full Linux x86-64 set used so far: RDONLY/WRONLY/RDWR/ACCMODE, CREAT, EXCL, NOCTTY, TRUNC, APPEND, NONBLOCK, DSYNC, DIRECT, DIRECTORY, NOFOLLOW, NOATIME, CLOEXEC, SYNC, PATH, TMPFILE (octal values as Linux; SYNC and TMPFILE are composites), plus `AX_SEEK_SET/CUR/END` 0/1/2. Every value is checked against the host (`layout-check.c` vs kernel uapi `fcntl.h`; `libc-check.c` vs glibc `<fcntl.h>` and `<unistd.h>`). `O_LARGEFILE` is intentionally not defined.
