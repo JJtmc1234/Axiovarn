@@ -59,11 +59,37 @@ hits=$(for f in $files; do
 		return trim(out)
 	}
 	BEGIN { curown = 0 }
-	function stripc(x,   i, c, p, sq, dq, out) {       # drop a trailing shell comment: an unquoted # that starts a word (not $# or ${#v})
+	# quote state of x just BEFORE position n (n > length: end of line): 0 outside quotes, 1 inside, 2 uncertain (unterminated at the end).
+	# backslash escapes the next char outside quotes and inside "..." (not inside single quotes); a quote of the other kind is literal;
+	# $'...' honours backslash escapes. Backtick nesting is NOT tracked (known limit).
+	function qpos(x, n,   i, c, sq, dq, ans) {
+		sq = 0; dq = 0; ans = 0
+		for (i = 1; i <= length(x); i++) {
+			if (i == n) ans = (sq || dq) ? 1 : 0
+			c = substr(x, i, 1)
+			if (c == "\\" && !sq) { i++; continue }
+			if (c == "$" && !sq && !dq && substr(x, i + 1, 1) == "\x27") {          # $'...' : escapes honoured
+				i += 2
+				while (i <= length(x) && substr(x, i, 1) != "\x27") { if (substr(x, i, 1) == "\\") i++; i++ }
+				continue
+			}
+			if (c == "\x27" && !dq) sq = !sq
+			else if (c == "\"" && !sq) dq = !dq
+		}
+		if (n > length(x)) ans = (sq || dq) ? 2 : 0
+		return ans
+	}
+	function stripc(x,   i, c, p, sq, dq) {       # drop a trailing shell comment: an unquoted # that starts a word (not $# or ${#v}); uncertain quoting: keep the line
+		if (qpos(x, length(x) + 1) == 2) return x
 		sq = 0; dq = 0; p = ""
 		for (i = 1; i <= length(x); i++) {
 			c = substr(x, i, 1)
 			if (c == "\\" && !sq) { i++; p = "x"; continue }
+			if (c == "$" && !sq && !dq && substr(x, i + 1, 1) == "\x27") {
+				i += 2
+				while (i <= length(x) && substr(x, i, 1) != "\x27") { if (substr(x, i, 1) == "\\") i++; i++ }
+				p = "x"; continue
+			}
 			if (c == "\x27" && !dq) sq = !sq
 			else if (c == "\"" && !sq) dq = !dq
 			else if (c == "#" && !sq && !dq && (i == 1 || p == " " || p == "\t" || p == ";" || p == "&" || p == "|" || p == "(")) return substr(x, 1, i - 1)
@@ -196,8 +222,8 @@ hits=$(for f in $files; do
 			if (F ~ /\.py$/) continue            # python files: class B only
 			sc = stripc(s); tred = 0; rr = sc; roff = 0
 			while (match(rr, /(>>?|(^|[;&| \t])tee[ \t]+(-a[ \t]+)?)[ \t]*["\x27]?\/tmp(\/|[ \t"\x27;)]|$)/)) {
-				pre = substr(sc, 1, roff + RSTART - 1); pq = pre; n1 = gsub(/"/, "", pq); pq = pre; n2 = gsub(/\x27/, "", pq)
-				if (n1 % 2 == 0 && n2 % 2 == 0) { tred = 1; break }
+				qs = qpos(sc, roff + RSTART)
+				if (qs != 1 || qpos(sc, length(sc) + 1) == 2) { tred = 1; break }          # outside quotes, or uncertain (fail-safe: flag)
 				roff = roff + RSTART + RLENGTH - 1; rr = substr(rr, RSTART + RLENGTH)
 			}
 			s0 = sc; gsub(/"[^"\/]*[A-Za-z][ \t][^"]*\/tmp[^"]*"/, "\"MSG\"", s0)     # prose label such as check "no /tmp default" is text, not a path
