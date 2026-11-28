@@ -11,6 +11,9 @@
 #   LIMINE_DIR   Limine data files    (default /usr/share/limine)
 #   LIMINE       limine binary        (default limine)
 #   XORRISO      xorriso binary       (default xorriso)
+#   BOOT_TIMEOUT Limine menu timeout in seconds, applied to the staged config
+#                only (boot/limine.conf is never modified). Default: keep the
+#                value in the config. Use BOOT_TIMEOUT=0 for fast test ISOs.
 #   ISO_ROOT     staging directory    (default <dir of OUT>/iso_root)
 set -euo pipefail
 
@@ -55,6 +58,14 @@ rm -rf "$ISO_ROOT"
 mkdir -p "$ISO_ROOT/boot/limine" "$ISO_ROOT/EFI/BOOT"
 cp "$KERNEL" "$ISO_ROOT/boot/kernel.elf"
 cp "$LIMINE_CONF" "$ISO_ROOT/boot/limine/limine.conf"
+if [ -n "${BOOT_TIMEOUT:-}" ]; then
+    case "$BOOT_TIMEOUT" in
+        ''|*[!0-9]*) die "BOOT_TIMEOUT must be a non-negative integer, got '$BOOT_TIMEOUT'" ;;
+    esac
+    conf="$ISO_ROOT/boot/limine/limine.conf"
+    grep -q '^timeout:' "$conf" || die "no 'timeout:' line in $LIMINE_CONF to rewrite"
+    sed -i "s/^timeout:.*/timeout: $BOOT_TIMEOUT/" "$conf"
+fi
 cp "$LIMINE_DIR/limine-bios.sys" "$LIMINE_DIR/limine-bios-cd.bin" \
    "$LIMINE_DIR/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine/"
 cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/"
