@@ -17,7 +17,9 @@ ax_log_sink_t ax_log_get_sink(void) __attribute__((weak));
 #define KLOG_JSON 0
 #define KLOG_TEXT 1
 
-/* snprintf-like formatter for the printk subset: %s %c %d %u %x %p %%, with l, ll, z.
+/* snprintf-like formatter for the printk subset: %[flags # 0 -][width][l|ll|z]conv with conv
+ * d i u x X o c s p %. '#' gives 0x/0X (non-zero x/X) or a leading 0 (o). Unknown specs are
+ * printed literally and consume no argument. Rules: kernel/log/klog_fmt.c.
  * Always NUL terminates when n > 0. Returns the length the full output needs. */
 int ax_vsnprintk(char *buf, usize n, const char *fmt, va_list ap);
 int ax_snprintk(char *buf, usize n, const char *fmt, ...) AX_PRINTF(3, 4);
