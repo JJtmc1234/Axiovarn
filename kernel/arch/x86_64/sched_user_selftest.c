@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* QEMU test: scheduler + ring 3 (T008, L05-W08). Enable with
  *   CFLAGS=-DAX_SCHED_USER_SELFTEST LDFLAGS=--wrap=kmain   (tests/qemu/sched-user.sh)
  * TEST SCAFFOLDING until T005 gives real address spaces: one private PML4 (kernel half shared),

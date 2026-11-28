@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 # kernel/arch/x86_64/Makefile.inc - x86-64 arch unit (T006). Owner: L04-W14.
 #
 # The kernel build is owned by kernel/Makefile.inc (L06), which globs every

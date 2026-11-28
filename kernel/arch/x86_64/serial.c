@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* 16550 UART driver for COM1. Freestanding, polling, no interrupts. */
 #include <ax/serial.h>
 

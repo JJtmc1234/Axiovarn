@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /*
  * CPU exception handlers (vectors 0-31), register dump and ax_panic.
  * Owner: L04-W03.

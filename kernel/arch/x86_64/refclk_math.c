@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Pure reference clock math and ACPI HPET table validation. No hardware access. */
 #include <ax/refclk.h>
 

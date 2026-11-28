@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* GDT, TSS and IST stacks for x86-64 (T006, L04-W01).
  * Single CPU (BSP) for now: one GDT, one TSS. Per-CPU copies come with SMP. */
 #include <ax/gdt.h>

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* TSC frequency, ax_clock_init and the TSC-based clock/delay (L04-W09). */
 #include <ax/refclk.h>
 #include <ax/log.h>

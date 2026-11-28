@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* MADT glue: see madt_glue.h. Owner: L04-W06. */
 #include <ax/ioapic.h>
 #include <ax/log.h>

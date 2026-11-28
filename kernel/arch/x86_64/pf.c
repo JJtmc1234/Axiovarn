@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* #PF resolution: exception fixup (L05 table), then registered handler. L04-W03. */
 #include <stdint.h>
 #include <ax/cpu.h>

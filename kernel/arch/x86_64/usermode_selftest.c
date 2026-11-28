@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Enable with: make CFLAGS=-DAX_USERMODE_SELFTEST LDFLAGS=--wrap=kmain (see tests/qemu/usermode.sh).
  * Then __wrap_kmain below replaces kmain, so L06's main.c stays untouched.
  *

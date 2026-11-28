@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Legacy 8259 PIC: remap to vectors 32..47, mask everything, handle spurious IRQs.
  * Owner: L04-W04 (T006). Uses inb/outb from ax/cpu.h. */
 #include "pic.h"

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Fixup table lookup (T008, L05-W12). The table lives in section ax_fixup; the linker provides
  * __start_ax_fixup/__stop_ax_fixup for orphan sections whose name is a C identifier. */
 #include <ax/fixup.h>

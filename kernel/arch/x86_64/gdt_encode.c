@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Pure GDT/TSS descriptor encoders: no asm, no globals, host testable (T006, L04-W01). */
 #include <ax/gdt.h>
 

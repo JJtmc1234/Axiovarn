@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* PIT channel 2 one-shot timing. Gate on port 0x61 bit 0, OUT readback on bit 5. */
 #include <ax/refclk.h>
 #include "refclk_hw.h"

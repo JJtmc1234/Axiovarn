@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Axiovarn time API (T006, L04-W11).
  * Monotonic clock: TSC scaled by W09's calibrated frequency when available,
  * otherwise tick count from W08's LAPIC timer (resolution = 1/hz). */

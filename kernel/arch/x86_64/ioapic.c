@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Axiovarn I/O APIC driver (T006, L04-W07). */
 #include <ax/ioapic.h>
 #include <ax/irq.h>  /* ax_lapic_id */
