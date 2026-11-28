@@ -16,13 +16,15 @@ clang -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undef
 fail=0
 check() {  # name, expected-text, args...
   name=$1; want=$2; shift 2
-  ASAN_OPTIONS=detect_leaks=0 timeout 30 "$cache/fuzz_st" "$@" > "$cache/st.out" 2>&1; rc=$?
+  ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:disable_coredump=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30 "$cache/fuzz_st" "$@" > "$cache/st.out" 2>&1; rc=$?
   if [ $rc -ne 0 ] && grep -q "$want" "$cache/st.out" && grep -q 'seed' "$cache/st.out"; then
     echo "PASS  $name (exit $rc, saw '$want', seed printed)"
   else
     echo "FAIL  $name (exit $rc, wanted '$want')"; head -5 "$cache/st.out"; fail=1
   fi
 }
+# core-dump protection: the binary must clear PR_SET_DUMPABLE itself, before main
+if out=$("$cache/fuzz_st" --check-dumpable 2>&1); then echo "PASS  dumpable-cleared ($out)"; else echo "FAIL  dumpable-cleared ($out)"; fail=1; fi
 check hang-budget   'BUG HANG'                 --iters 200 --inject hang
 check hang-alarm    'HANG/TIMEOUT'             --iters 200 --inject spin --wall 3
 check oob-asan      'heap-buffer-overflow'     --iters 200 --inject oob
@@ -32,5 +34,5 @@ check f1-oracle 'BUG synthetic region' --iters 200 --inject wrap
 check f1-mmio-oracle 'ax_mmio_map phys=fffffffffff00000' --iters 200 --inject wrap
 check contract-oob  'out of range or misaligned' --iters 200 --inject badop
 # control: without injection the same seeds must be clean
-ASAN_OPTIONS=detect_leaks=0 timeout 30 "$cache/fuzz_st" --iters 200 > "$cache/st.out" 2>&1 && echo "PASS  control (no injection, exit 0)" || { echo "FAIL  control"; fail=1; }
+ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:disable_coredump=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30 "$cache/fuzz_st" --iters 200 > "$cache/st.out" 2>&1 && echo "PASS  control (no injection, exit 0)" || { echo "FAIL  control"; fail=1; }
 exit $fail

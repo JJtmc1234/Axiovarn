@@ -13,6 +13,7 @@ mkdir -p "$C" || exit 2
 T=$(mktemp -d "$C/pci.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT INT TERM
 export TMPDIR="$T"   # compiler temp files stay in the cache dir, never /tmp
+export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}abort_on_error=0"; export UBSAN_OPTIONS="${UBSAN_OPTIONS:+$UBSAN_OPTIONS:}abort_on_error=0"   # exit with a status, never SIGABRT
 D=tests/host/pci
 SAN=""
 if [ "${AX_SAN:-1}" != 0 ]; then
@@ -31,7 +32,7 @@ for n in $names; do
 FAIL  $n (missing)"; continue; }
   extra=$(sed -n 's/.*AXSRC:[[:space:]]*\(.*[^[:space:]*/]\).*/\1/p' "$src" | head -1 | sed 's/[[:space:]]*\*\/.*//')
   flags=$(sed -n 's/.*AXFLAGS:[[:space:]]*\(.*\)/\1/p' "$src" | head -1 | sed 's/[[:space:]]*\*\/.*//')
-  if $CC -std=gnu11 -Wall -Wextra $SAN -Ikernel/include -I$D $flags \
+  if $CC -std=gnu11 -Wall -Wextra -include tests/host/axnodump.h $SAN -Ikernel/include -I$D $flags \
        "$src" $D/fakebus.c $D/fakebus_ports.c $extra -o "$T/$n" >"$T/$n.log" 2>&1 && "$T/$n" >>"$T/$n.log" 2>&1; then
     pass=$((pass+1)); summary="$summary
 PASS  $n"

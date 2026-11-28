@@ -15,6 +15,17 @@
 #include "fakebus.h"
 #include "../../../kernel/drivers/pci/pci_ecam.h"
 #include <ax/boot.h>
+#include <sys/prctl.h>
+#include <signal.h>
+#include <unistd.h>
+static void ax_crash_exit(int sig) { (void)sig; _exit(99); }   /* a crash exits, it never dumps */
+__attribute__((constructor)) static void ax_nodump(void)
+{
+	prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+	int sigs[] = { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL };
+	for (unsigned i = 0; i < sizeof sigs / sizeof sigs[0]; i++)
+		signal(sigs[i], ax_crash_exit);
+}
 
 #define NBUS 8
 #define ECAM_PHYS 0xE0000000ull
