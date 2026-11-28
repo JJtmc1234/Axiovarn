@@ -37,7 +37,7 @@
  *     waiter blocks until its timeout (or forever). It is safe ONLY when the check and the
  *     wait are one IRQ-off region:   f = ax_sched_irq_save(); while (!cond) ax_waitq_wait(...);
  *     ax_sched_irq_restore(f);   (ax_waitq_wait keeps IF=0 and the recheck after a wake also
- *     runs with IF=0). The right API is ax_waitq_wait_cond() below: PLANNED, NOT CODED YET.
+ *     runs with IF=0). The right API is ax_waitq_wait_cond() below.
  *     This is argued from the single-CPU IRQ-off rule, it is not covered by a test.
  *   - A woken waiter is not guaranteed the condition still holds (another thread may
  *     have consumed it first): always recheck.
@@ -54,17 +54,49 @@
  *     its next scheduling point (yield, block, slice end, preempt_enable).
  *   - Wake on an empty queue returns 0 and does nothing.
  *
- * PLANNED, NOT CODED (approved design, to be written after the preemption branch is merged):
- *   int ax_waitq_wait_cond(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t timeout_ticks);
- *   static inline int ax_wait_until_ms(q, cond, arg, ms);   uint64_t ax_now_ms(void);
- *   Returns 1 = cond true, 0 = timeout with cond false, later -AX_ERESTARTSYS. IRQs are off for the
- *   whole call, so check+enqueue+block cannot be split; the deadline is absolute (spurious wakeups
- *   cannot extend it); cond is tested last on every path and before any interruption.
- *   COND CONTRACT: thread context only; called with IRQs OFF, possibly several times; short; no
- *   blocking, allocation, printk or sleeping lock; may read state written by IRQ handlers (volatile).
- *   PRODUCER CONTRACT: update the state FIRST, then ax_waitq_wake_one/wake_all (any context).
- *   ax_now_ms() = ax_ticks()*1000/ax_timer_hz(): monotonic uptime, resolution 1000/hz ms. It is only
- *   valid if nobody calls ax_timer_set_hz() at runtime (ticks are not rescaled): do not call it.
+ * ax_waitq_wait_cond(q, cond, arg, timeout_ticks)  -> 1 cond true, 0 timeout (cond false), -AX_ERESTARTSYS
+ * ax_waitq_wait_cond_ms(q, cond, arg, ms)           (ms rounded up to ticks, AX_WAIT_FOREVER = none)
+ *   NOT called ax_wait_until_ms: that name belongs to axfs/wait.h (L07, takes a void *chan), which
+ *   kernel/sched/wait_bind.c implements on top of this function.
+ *   - THE way to wait for a condition. IRQs are off for the whole call, so check + enqueue + block cannot
+ *     be split by an IRQ or a tick: a producer that changes the state and then calls wake_one/wake_all
+ *     always finds the waiter. (Closure ARGUED from the single-CPU IRQ-off rule; not covered by a test of
+ *     the window itself.) The deadline is absolute: spurious wakeups cannot extend the wait. The condition
+ *     is tested LAST on every path (after a wake, after a timeout, after an interruption), so a condition
+ *     that became true wins. A waiter that wakes and finds cond false again re-enqueues at the TAIL.
+ *   - COND CONTRACT: thread context; called with IRQs OFF, possibly several times; short; no blocking,
+ *     allocation, printk or sleeping lock; may read state written by IRQ handlers (use volatile).
+ *   - PRODUCER CONTRACT: update the state FIRST, then ax_waitq_wake_one/wake_all (any context).
+ *   - timeout_ticks 0 = test the cond once. Timeouts are lower bounds (see above).
+ *   - ax_now_ms() = ax_ticks()*1000/ax_timer_hz(): monotonic uptime, resolution 1000/hz ms (10 ms at
+ *     100 Hz). Only valid if nobody calls ax_timer_set_hz() at runtime (ticks are not rescaled).
+ *
+ * INTERRUPTIBLE WAITS (signals; scheduler side is ax_sched_block_intr/ax_sched_wake_intr, W08)
+ *   flags (ax_waitq_wait_ex, ax_waitq_wait_cond_ex, ax_sleep_ticks_intr):
+ *     AX_WAITF_INTR   the wait ends with -AX_ERESTARTSYS when the thread has an unblocked pending signal
+ *                     (thread->sig_pending, set by the signal layer) or ax_waitq_interrupt(t, any) is called.
+ *     AX_WAITF_FATAL  only ax_waitq_interrupt(t, 1) ends it. A non-fatal pending signal must NOT, so FATAL
+ *                     waits sleep in plain ax_sched_block and never look at sig_pending. Use it only through
+ *                     ax_waitq_wait_cond_ex with a cond that reports the fatal/resume state: a fatal signal
+ *                     that arrives BEFORE the waiter is linked finds thread->waiter == NULL and is only
+ *                     visible to that cond (which runs IRQ-off after the check).
+ *   - -AX_ERESTARTSYS is kernel-internal: the syscall exit / signal delivery path must convert it
+ *     (restart or -EINTR) before anything reaches user space.
+ *   - ax_waitq_interrupt(thread, fatal) -> 1 if a wait was ended. IRQ-safe, no allocation, never sleeps. The
+ *     waiter is unlinked and thread->waiter cleared BEFORE the wake, so a concurrent wake_one cannot pick it
+ *     (no lost wakeup for the next waiter). Returns 0 and changes nothing if the thread is not waiting or its
+ *     wait does not accept this interruption (plain ax_waitq_wait waits are never interrupted).
+ *   - `remaining` (may be NULL): ticks left of the timeout when the wait ended (0 for no timeout / expired).
+ *   - Condition first: the cond (if any) is tested before an interruption is reported.
+ *   - thread->waiter is non-NULL exactly while the node is linked; every exit path clears it (the scheduler
+ *     panics in ax_thread_exit otherwise).
+ *
+ * USER RETURN HOOK (signal delivery point (b), see docs/SIGNALS-DESIGN.md)
+ *   ax_sched_set_user_return_hook(fn): fn(frame) is called LAST in ax_sched_tick, after any yield, only when the
+ *   interrupted frame is ring 3 (frame->cs & 3), current->sig_pending is set and preemption is enabled. It runs
+ *   in the timer ISR with IF=0: it must not sleep; in PHASE 1 its user-memory copy must be non-sleeping and a
+ *   failure forces SIGSEGV (no demand-paged stacks yet). It returns the frame to resume (same pointer = in
+ *   place; the ISR exit irets from it). Ring-3 ticks hold no kernel locks.
  *
  * ax_preempt_disable / ax_preempt_enable (nestable)
  *   - Only stops INVOLUNTARY switches by the tick. It is not a lock against IRQ handlers
@@ -83,17 +115,11 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <ax/sched.h>
+#include <ax/errno_internal.h>   /* AX_ERESTARTSYS: kernel-internal, never returned to user space */
 
 struct ax_regs;                       /* ax/cpu.h (L04) */
 
-/* L04 timer contract, repeated here so this header does not depend on which ax/time.h
- * (L04's timer API, L07's wall-clock stub, or the merged superset) is on the path.
- * Identical prototypes are legal C. Delete this block once L04's ax/time.h is on main
- * and include <ax/time.h> instead. */
-uint64_t ax_ticks(void);
-uint32_t ax_timer_hz(void);
-void ax_timer_set_tick_hook(struct ax_regs *(*hook)(struct ax_regs *frame));
-
+#include <ax/time.h>              /* L04: ax_ticks, ax_timer_hz, ax_timer_set_tick_hook */
 
 #define AX_SCHED_SLICE_TICKS  10      /* default time slice (100 ms at 100 Hz) */
 #define AX_WAIT_FOREVER       (~0ULL)
@@ -112,6 +138,10 @@ struct ax_regs *ax_sched_tick(struct ax_regs *frame);
 
 /* Internal (waitq.c, used by the tick hook): time out waiters whose deadline <= now. */
 int ax_waitq_expire(uint64_t now);
+
+/* Signal delivery point (b): see the USER RETURN HOOK contract at the top. NULL clears the hook. */
+typedef struct ax_regs *(*ax_user_return_fn)(struct ax_regs *frame);
+void ax_sched_set_user_return_hook(ax_user_return_fn fn);
 
 void ax_sched_set_slice(uint32_t ticks);      /* 1..; 0 is clamped to 1 */
 uint32_t ax_sched_slice(void);
@@ -139,6 +169,29 @@ void ax_waitq_init(struct ax_waitq *q);
  * Must not be called from the idle thread or from an IRQ handler. */
 int ax_waitq_wait(struct ax_waitq *q, uint64_t timeout_ticks);
 
+/* Wait flags (see the INTERRUPTIBLE WAITS contract at the top). 0 = a plain, uninterruptible wait. */
+#define AX_WAITF_INTR   1u
+#define AX_WAITF_FATAL  2u
+
+/* ax_waitq_wait with interruption flags: 0 woken, -1 timeout, -AX_ERESTARTSYS interrupted. */
+int ax_waitq_wait_ex(struct ax_waitq *q, uint64_t timeout_ticks, unsigned flags, uint64_t *remaining);
+
+/* Wait for cond(arg): 1 true, 0 timeout with cond false, -AX_ERESTARTSYS interrupted with cond false.
+ * See ax_waitq_wait_cond in the contract at the top for the cond and producer rules. */
+int ax_waitq_wait_cond(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t timeout_ticks);
+int ax_waitq_wait_cond_ex(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t timeout_ticks,
+                          unsigned flags, uint64_t *remaining);
+int ax_waitq_wait_cond_ms(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t ms);
+uint64_t ax_now_ms(void);
+uint64_t ax_ms_to_ticks(uint64_t ms);   /* ms rounded UP to ticks; AX_WAIT_FOREVER stays forever; huge values saturate */
+
+/* End t's interruptible wait with -AX_ERESTARTSYS (IRQ-safe). fatal=1 also ends AX_WAITF_FATAL waits.
+ * Returns 1 if a wait was ended, else 0. */
+int ax_waitq_interrupt(struct ax_thread *t, int fatal);
+
+/* Interruptible sleep: 0 slept the full time, -AX_ERESTARTSYS interrupted (remaining ticks in *remaining). */
+int ax_sleep_ticks_intr(uint64_t ticks, uint64_t *remaining);
+
 /* Wake the oldest waiter / all waiters. Return the number woken. IRQ-safe. */
 int ax_waitq_wake_one(struct ax_waitq *q);
 int ax_waitq_wake_all(struct ax_waitq *q);
@@ -158,7 +211,8 @@ struct ax_waiter {
 	struct ax_waiter *tnext, *tprev;  /* timed list links */
 	uint64_t deadline;
 	int timed;                        /* on the timed list */
-	int result;                       /* 0 woken, -1 timed out, 1 still waiting */
+	unsigned flags;                   /* AX_WAITF_* of this wait */
+	int result;                       /* 0 woken, -1 timed out, -AX_ERESTARTSYS interrupted, 1 still waiting */
 };
 
 #endif

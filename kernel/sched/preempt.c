@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Timer-tick preemption and time slices. L05-W09. See ax/preempt.h. */
 #include <ax/preempt.h>
+#include <ax/cpu.h>
 
 
 static uint32_t slice_len = AX_SCHED_SLICE_TICKS;
@@ -8,6 +9,9 @@ static uint32_t slice_left = AX_SCHED_SLICE_TICKS;
 static uint64_t last_switches;
 static int preempt_off;
 static int resched_pending;
+static ax_user_return_fn user_return;
+
+void ax_sched_set_user_return_hook(ax_user_return_fn fn) { user_return = fn; }
 
 void ax_sched_set_slice(uint32_t ticks) { slice_len = ticks ? ticks : 1; }
 uint32_t ax_sched_slice(void) { return slice_len; }
@@ -44,6 +48,12 @@ struct ax_regs *ax_sched_tick(struct ax_regs *frame)
 			last_switches = ax_sched_switch_count();
 		}
 	}
+
+	/* Signal delivery point (b). LAST, after any yield: the thread may have been off the CPU for many ticks and
+	 * signals may have arrived meanwhile. Only ring-3 frames (cs RPL != 0); a ring-0 tick (including a syscall in
+	 * progress) never delivers, the syscall exit does. One load on the hot path. */
+	if (user_return && !preempt_off && (frame->cs & 3) && ax_sched_current()->sig_pending)
+		frame = user_return(frame);
 	return frame;
 }
 
