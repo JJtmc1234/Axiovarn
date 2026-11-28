@@ -71,7 +71,7 @@ assert_eq "last line of our output on failure" "make test: SMOKE ONLY (banner ch
 assert_contains "failure still reports status" "$OUT" "tests/boot/smoke.sh exited with status 2"
 
 # ---- (3) ISO outside BUILD that exists is used as-is, never rebuilt
-EXT=$(mktemp -d "${TMPDIR:-/tmp}/axmaketest-ext.XXXXXX"); trap 'rm -rf "$SB" "$EXT"' EXIT
+ax_mktemp_into EXT axmaketest-ext   # removed by lib.sh at exit (its EXIT trap stays installed)
 echo "precious" > "$EXT/other.iso"; touch -d '2000-01-01' "$EXT/other.iso"
 reset; mk run ISO="$EXT/other.iso"
 assert_rc_zero "make run ISO=<external existing> passes (33 = pass)" $RC

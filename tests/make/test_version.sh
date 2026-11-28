@@ -3,7 +3,7 @@
 # Tests for scripts/version.sh config hashing and header stability. Uses only temp dirs and fake data.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 VS=$here/../../scripts/version.sh
-T=$(mktemp -d "${TMPDIR:-/tmp}/axvertest.XXXXXX"); trap 'rm -rf "$T"' EXIT
+. "$here/lib.sh"; ax_mktemp_into T axvertest   # lib.sh removes it at exit; never /tmp
 P=0; F=0
 ok()  { P=$((P+1)); echo "  ok   - $1"; }
 bad() { F=$((F+1)); echo "  FAIL - $1"; }

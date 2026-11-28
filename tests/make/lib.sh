@@ -7,10 +7,50 @@ AX_ROOT=${AX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
 # into our environment. Those would override the sandbox Makefile's ?= defaults, so drop them.
 unset ARCH BUILD KERNEL ISO CONFIG CC LD CFLAGS J V AXV_ISO AXV_BUILD AXV_CONFIG \
       MAKEFLAGS MAKELEVEL MFLAGS MAKEOVERRIDES MAKE_TERMOUT MAKE_TERMERR GNUMAKEFLAGS
-# Scratch space: never /tmp (RAM-backed). Honour TMPDIR, else ~/.cache/axiovarn/L02-W07 (project rule, 5 GB cap per agent).
-: "${TMPDIR:=$HOME/.cache/axiovarn/L02-W07}"; export TMPDIR; mkdir -p "$TMPDIR"
-AX_EXTRA_CLEAN=""
-ax_cleanup() { [ -n "${SB_BASE:-}" ] && rm -rf "$SB_BASE"; [ -n "$AX_EXTRA_CLEAN" ] && rm -rf $AX_EXTRA_CLEAN; return 0; }
+# Scratch space. Rules (CLAUDE.md): never /tmp (RAM tmpfs); never a per-agent default path; never rm -rf a path we did
+# not create. So: ONE private directory $AX_TMP made with mktemp -d under ${AX_TEST_TMP:-$HOME/.cache/axiovarn}, a marker
+# file inside it, and every sandbox/extra dir is a direct child made by ax_mktemp_into (which drops a marker too).
+# Cleanup removes only paths that pass ax_owned_check; anything else aborts loudly (exit 1) and is NOT removed.
+ax_die() { echo "lib.sh: $*" >&2; exit 99; }
+AX_MARK=.axmake-sandbox
+AX_BASE=${AX_TEST_TMP:-$HOME/.cache/axiovarn}
+case $AX_BASE in /*) ;; *) ax_die "AX_TEST_TMP must be an absolute path, got '$AX_BASE'";; esac
+mkdir -p -- "$AX_BASE" || ax_die "cannot create $AX_BASE"
+AX_BASE=$(cd -P -- "$AX_BASE" && pwd -P) || ax_die "cannot resolve $AX_BASE"
+case $AX_BASE in /|/tmp|/tmp/*|/dev/shm|/dev/shm/*|/run/user/*|"$HOME"|/home) ax_die "refusing scratch base '$AX_BASE' (RAM tmpfs or too broad); set AX_TEST_TMP to a dir under ~/.cache";; esac
+AX_TMP=$(mktemp -d -- "$AX_BASE/axmake.XXXXXX") || ax_die "mktemp -d failed under $AX_BASE"
+: > "$AX_TMP/$AX_MARK" || ax_die "cannot write marker in $AX_TMP"
+AX_EXTRA_CLEAN=()    # extra dirs to remove at exit; append with: AX_EXTRA_CLEAN+=("$dir"); each must be a marked child of $AX_TMP
+
+# ax_mktemp_into VAR PREFIX: private marked dir under $AX_TMP, path stored in VAR (no subshell, so it is tracked).
+ax_mktemp_into() { local _d; _d=$(mktemp -d -- "$AX_TMP/$2.XXXXXX") || ax_die "mktemp failed"; : > "$_d/$AX_MARK"; printf -v "$1" %s "$_d"; AX_EXTRA_CLEAN+=("$_d"); }
+
+# ax_owned_check PATH [PARENT]: 0 only if PATH is a non-empty absolute path that is a real (non-symlink) directory,
+# a DIRECT child of PARENT (default $AX_TMP), is not / or $HOME, and holds our marker file.
+ax_owned_check() {
+  local p=$1 par=${2:-$AX_TMP}
+  [ -n "$p" ] && [ -n "$par" ] || return 1
+  case $p in /*) ;; *) return 1;; esac
+  case $p in /|"$HOME"|"$HOME"/) return 1;; esac
+  case $p in */../*|*/..|*/./*|*/.) return 1;; esac
+  [ "$(dirname -- "$p")" = "$par" ] || return 1
+  [ -d "$p" ] && [ ! -L "$p" ] && [ -f "$p/$AX_MARK" ] && [ ! -L "$p/$AX_MARK" ]
+}
+ax_cleanup() {
+  local bad=0 p lst=()
+  [ "${SB_BASE+set}" = set ] && lst+=("$SB_BASE")          # set-but-empty is a corrupted value too: refused below
+  [ "${#AX_EXTRA_CLEAN[@]}" -gt 0 ] && lst+=("${AX_EXTRA_CLEAN[@]}")
+  for p in ${lst[@]+"${lst[@]}"}; do
+    if ax_owned_check "$p"; then rm -rf -- "$p"
+    elif [ -z "$p" ] || [ "${p#/}" = "$p" ] || [ -e "$p" ] || [ -L "$p" ]; then   # empty, relative, or really there
+      echo "lib.sh: REFUSING to remove '$p': not a marked direct child of $AX_TMP" >&2; bad=1
+    fi
+  done
+  # the private base itself: same checks against AX_BASE
+  if ax_owned_check "$AX_TMP" "$AX_BASE"; then rm -rf -- "$AX_TMP"; else echo "lib.sh: REFUSING to remove private base '$AX_TMP'" >&2; bad=1; fi
+  [ "$bad" -eq 0 ] || exit 1
+  return 0
+}
 trap ax_cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 T_PASS=0; T_FAIL=0
 
@@ -32,8 +72,8 @@ $2";; *) pass "$1";; esac; }
 # new_sandbox: creates $SB with the real Makefile + make/, stubs for the delegates, empty $LOG.
 # new_sandbox [SUBPATH]: SUBPATH (e.g. .worktrees/.git-like/sb) puts the sandbox in a nested path.
 new_sandbox() {
-  [ -n "${SB_BASE:-}" ] && AX_EXTRA_CLEAN="$AX_EXTRA_CLEAN $SB_BASE"   # test_guards makes a 2nd sandbox: do not leak the 1st
-  SB_BASE=$(mktemp -d "$TMPDIR/axmaketest.XXXXXX")
+  # every sandbox is tracked in AX_EXTRA_CLEAN by ax_mktemp_into (test_guards makes a 2nd one: do not leak the 1st)
+  ax_mktemp_into SB_BASE axmaketest
   SB=$SB_BASE${1:+/$1}; mkdir -p "$SB"
   LOG=$SB/stub.log; : > "$LOG"
   if [ ! -f "$AX_ROOT/Makefile" ]; then
