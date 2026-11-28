@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <setjmp.h>
 #include <sys/prctl.h>
 #include <ax/preempt.h>
 #include <ax/cpu.h>
@@ -27,14 +28,19 @@ size_t ax_sched_ready_count(void) { return ready_n; }
 uint64_t ax_sched_switch_count(void) { return switches; }
 void ax_sched_yield(void) { yields++; switches++; }
 int ax_sched_wake(struct ax_thread *t) { wakes++; (void)t; return 1; }
-void ax_sched_block(void) { block_calls++; if (on_block) { void (*f)(void) = on_block; f(); } }
+/* Runaway guard: a wait that re-blocks again and again (its on_block script runs each time, so nothing ever ends
+ * it) used to hang the test until the script's timeout. guarded() gives each section a block budget; when it is
+ * spent the stub longjmps back and the section FAILS by name, quickly, as a CHECK. */
+static jmp_buf *runaway_jmp; static int budget_left;
+static void budget_tick(void) { if (runaway_jmp && --budget_left < 0) longjmp(*runaway_jmp, 1); }
+void ax_sched_block(void) { block_calls++; budget_tick(); if (on_block) { void (*f)(void) = on_block; f(); } }
 /* Stub of W08's ax_sched_block_intr: -ERESTARTSYS at once if sig_pending (no sleep, no on_block), else sleeps
  * like block; -ERESTARTSYS if wake_intr was called on us meanwhile. The real one runs in tests/host/sched. */
 static int intr_wakes, intr_block_calls;
 int ax_sched_block_intr(void)
 {
 	if (current->sig_pending) return -AX_ERESTARTSYS;
-	intr_block_calls++; current->intr_hit = 0;
+	intr_block_calls++; current->intr_hit = 0; budget_tick();
 	if (on_block) { void (*f)(void) = on_block; f(); }
 	int rc = current->intr_hit ? -AX_ERESTARTSYS : 0;
 	current->intr_hit = 0;
@@ -403,6 +409,20 @@ static void t_user_return_hook(void)
 	(void)hook_ret_yields;
 }
 
+#define RUNAWAY_BUDGET 200
+/* Run one test section under the runaway budget. Failure ends the run cleanly: the abandoned wait leaves a node on
+ * a dead stack, so nothing after it may touch the queue (same reason as bail_if_failed). */
+static void guarded(const char *label, void (*fn)(void))
+{
+	jmp_buf jb; runaway_jmp = &jb; budget_left = RUNAWAY_BUDGET;
+	if (setjmp(jb) == 0) { fn(); runaway_jmp = NULL; return; }
+	runaway_jmp = NULL;
+	fail++;
+	printf("AXV-TEST FAIL preempt.%s (a wait re-blocked more than %d times in one section: it is looping)\n", label, RUNAWAY_BUDGET);
+	printf("AXV-TEST END preempt pass=%d fail=%d skip=0\n", pass, fail);
+	exit(1);
+}
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);   /* an abort must not swallow the lines printed so far */
@@ -410,8 +430,12 @@ int main(void)
 	if (prctl(PR_GET_DUMPABLE) != 0) { printf("AXV-TEST FAIL preempt.dumpable-not-cleared\n"); return 1; }
 	printf("AXV-TEST BEGIN preempt\n");
 	t_wake_one(); t_timeout(); t_no_stale_timer(); t_wake_all(); t_sleep_order(); t_sleep_ms(); t_slice();
-	t_interrupt(); bail_if_failed(); t_plain_not_interruptible(); t_sig_pending_at_entry(); t_fatal(); t_cond(); t_cond_intr();
-	t_remaining_and_sleep_intr(); t_no_lost_wakeup_after_interrupt(); bail_if_failed(); t_user_return_hook();
+	t_interrupt(); bail_if_failed(); t_plain_not_interruptible(); t_sig_pending_at_entry();
+	guarded("fatal_runaway", t_fatal);
+	guarded("cond_last", t_cond);                 /* cond must be tested LAST on every path, else a woken waiter sleeps again */
+	guarded("cond_last_intr", t_cond_intr);
+	guarded("sleep_intr_runaway", t_remaining_and_sleep_intr);
+	t_no_lost_wakeup_after_interrupt(); bail_if_failed(); t_user_return_hook();
 	printf("AXV-TEST END preempt pass=%d fail=%d skip=0\n", pass, fail);
 	return fail ? 1 : 0;
 }
