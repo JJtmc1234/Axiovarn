@@ -14,3 +14,16 @@ branches' sources; scratch trees go under ~/.cache/axiovarn/L05-W14/, never /tmp
 | ring 3 / real user pointers | | | NOT TESTED (W10 has its own ring-3 selftest) |
 
 Known SKIP: `procinfo_adv.efault_partially_mapped_buffer_nothing_written` is a real spec/implementation gap, see agents/L05-W14/HANDOFF.md.
+
+## Which trees each host target needs (override with ROOT_* on the make command line)
+Verified set (W15's refs, all six targets build and pass): ROOT_SCHED = agent/L05-W08-merge 591d772, ROOT_SYSCALL = W10 merge rev8
+14fefa2 (30169bb is too old: no AX_F_* / AX_ID_*), ROOT_PROC = W11 2a139a8 (also builds and passes with 31a678b), ROOT_EXEC = W13-merge c0c6b1b.
+
+| Target | Needs | Notes |
+|---|---|---|
+| test_sched | ROOT_SCHED: kernel/sched/{sched,switch}.c, kernel/include/ax/{sched,alloc}.h | |
+| test_syscall | ROOT_SYSCALL: kernel/syscall/dispatch.c, kernel/include/ax/syscall*.h | |
+| test_elf_adv | ROOT_EXEC: kernel/exec/elf.c, kernel/include/ax/elf.h | needs the 4f36d54 contract or later |
+| test_dispatch_adv | ROOT_SYSCALL (+ ROOT_PROC headers for abi_types.h if ROOT_SYSCALL lacks them) | |
+| test_procinfo_adv, _plain | ROOT_SYSCALL + ROOT_PROC: proc.c proc_path.c proc_syscall.c proc_info.c tests/fake_normalize.c and W11's tests/include stub headers | links `stub_fs.c`: T008-owned, weak fakes for the L07 vfs/cred calls (ax_fdtable_*, ax_fd_*, ax_dentry_*, ax_cred_*). If a tree's own test support defines the same symbols, theirs win. A future proc tip that needs more L07 symbols will fail to link: add the fake to stub_fs.c, do not drop the target |
+Scratch trees: `mktemp -d -p ~/.cache/axiovarn/L05-W14`, never /tmp.
