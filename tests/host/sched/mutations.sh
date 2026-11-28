@@ -6,16 +6,18 @@
 # A mutant that survives, hangs or dies by sanitizer is reported as BAD and the script exits 1.
 # Safety: refuses to run on a dirty tree (the mutated files are restored with `git checkout --` by a trap, which
 # would destroy uncommitted edits); every pattern must match EXACTLY once or the mutant is reported as BROKEN.
-# Everything generated goes to $AX_TMP (~/.cache/axiovarn/<id>/mut), never /tmp. Core dumps are disabled (ulimit -c 0).
+# Everything generated goes to a private mktemp dir under $AX_TMP or ~/.cache/axiovarn, never /tmp. Core dumps are disabled (ulimit -c 0).
 #   tests/host/sched/mutations.sh            all mutants          tests/host/sched/mutations.sh 6   only mutant 6
 set -u
 cd "$(dirname "$0")/../../.." || exit 2
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then echo "mutations.sh: dirty tree, commit or stash first" >&2; exit 2; fi
 ulimit -c 0
-AX_TMP=${AX_TMP:-$HOME/.cache/axiovarn/${AGENT_ID:-L05-W09}/mut}; export AX_TMP TMPDIR="$AX_TMP"
-mkdir -p "$AX_TMP"
+# Scratch: a PRIVATE mktemp -d (inside the caller's $AX_TMP when set, else under ~/.cache/axiovarn); only it is removed.
+parent=${AX_TMP:-$HOME/.cache/axiovarn}; mkdir -p "$parent" || exit 2
+PRIV=$(mktemp -d "$parent/mut.XXXXXX") || exit 2
+AX_TMP=$PRIV; export AX_TMP TMPDIR="$AX_TMP"
 MAX_SECS=${MAX_SECS:-10}
-trap 'git checkout -- kernel/sched/waitq.c kernel/sched/wait_bind.c; rm -rf "$AX_TMP"' EXIT INT TERM
+trap 'git checkout -- kernel/sched/waitq.c kernel/sched/wait_bind.c; rm -rf "$PRIV"' EXIT INT TERM
 only=${1:-}
 
 # n~name~file~old~new   (\n and \t in old/new are escapes, \& is a literal &; the separator is a tilde, no pattern may contain one)

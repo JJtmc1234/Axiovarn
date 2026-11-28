@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # QEMU test: timer preemption, sleep, wait queues (T008, L05-W09). Builds into
-# ~/.cache/axiovarn/<id>/ (never /tmp). Needs clang, ld.lld, xorriso, limine, qemu, OVMF, KVM
+# a private mktemp dir under ~/.cache/axiovarn (never /tmp). Needs clang, ld.lld, xorriso, limine, qemu, OVMF, KVM
 # (x2APIC via -cpu host: the xAPIC path needs ax_mmio_map, which does not exist yet).
 #   tests/qemu/preempt.sh            pass = QEMU rc 33 and no AXV-TEST FAIL
 #   tests/qemu/preempt.sh nohook     negative control: hook not installed, MUST fail with rc 35
@@ -13,13 +13,19 @@
 set -eu
 cd "$(dirname "$0")/../.."
 mode=${1:-run}
-B=${BUILD_DIR:-$HOME/.cache/axiovarn/${AGENT_ID:-L05-W09}/preempt-$mode}
+# Build dir: a fresh private mktemp -d under ~/.cache/axiovarn, removed after the run, unless the caller gives BUILD_DIR
+# (then it is used as is, never deleted; only this script's own outputs inside it are replaced).
+own=0
+if [ -n "${BUILD_DIR:-}" ]; then B=$BUILD_DIR; mkdir -p "$B"
+else mkdir -p "$HOME/.cache/axiovarn"; B=$(mktemp -d "$HOME/.cache/axiovarn/preempt.XXXXXX"); own=1; fi
+cleanup() { [ "$own" = 1 ] && rm -rf "$B"; return 0; }
+trap cleanup EXIT INT TERM
 FL="-DAX_PREEMPT_SELFTEST"; [ "$mode" = nohook ] && FL="$FL -DAX_PREEMPT_NOHOOK"
 [ "$mode" = noproducer ] && FL="$FL -DAX_PREEMPT_IRQ_NOPRODUCER"
 # axfs/wait.h binder case: runs only when L07's header (kernel/fs/include/axfs/wait.h) is in the tree, which is also
 # what makes kernel/sched/Makefile.inc build wait_bind.c. Without it the case prints SKIP (NOT QEMU-TESTED).
 if [ -f kernel/fs/include/axfs/wait.h ]; then FL="$FL -DAX_WAIT_BIND_SELFTEST -Ikernel/fs/include"; fi
-rm -rf "$B"; mkdir -p "$B"
+rm -f "$B/serial.log" "$B/axiovarn.iso" "$B/kernel.elf"
 # KSRC_EXCLUDE goes through the ENVIRONMENT and is appended to the caller's value: a make
 # command-line variable would override the fragments' own `KSRC_EXCLUDE +=` (kernel/*/Makefile.inc).
 # The normal build objects are used as they are, including *.S (main's Makefile.inc builds isr.S).
@@ -34,19 +40,19 @@ echo "qemu exit code: $rc (33 = pass, 35 = test failed)"
 # This FAIL line is printed by the runner, it is not in the serial log.
 if ! grep -aq 'AXV-TEST END preempt ' "$B/serial.log"; then
 	echo "AXV-TEST FAIL preempt.no-end-marker (guest died, reset or hung before finishing; rc=$rc)"
-	rm -rf "$B"; exit 1
+	exit 1
 fi
 ok=1
 if [ "$mode" = nohook ]; then
 	[ "$rc" = 35 ] && grep -aq 'preempt.watchdog' "$B/serial.log" && ok=0   # expected failure
 	[ "$ok" = 0 ] && echo "negative control OK: failed by watchdog as required"
-	rm -rf "$B"; exit $ok
+	exit $ok
 fi
 if [ "$mode" = noproducer ]; then
 	[ "$rc" = 35 ] && grep -aq 'FAIL preempt.irq-cond-wake-rc' "$B/serial.log" && ok=0
 	case "$FL" in *AX_WAIT_BIND_SELFTEST*) grep -aq 'FAIL preempt.bind-wait-until-woken-by-ax-wake-from-irq' "$B/serial.log" || ok=1;; esac
 	[ "$ok" = 0 ] && echo "negative control OK: no producer, the IRQ-woken wait failed as required"
-	rm -rf "$B"; exit $ok
+	exit $ok
 fi
 [ "$rc" = 33 ] && ! grep -aq 'AXV-TEST FAIL' "$B/serial.log" && ok=0
-rm -rf "$B"; exit $ok
+exit $ok
