@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""supervise.py - run a command (normally QEMU) under a hard timeout.
+
+Usage: supervise.py --timeout S --run-dir D [--grace S] [--ok-codes 0,33]
+                    -- <cmd...>
+
+Exit codes:
+  0    command exited with an accepted code (default: 0)
+  124  timeout: the command was still running after --timeout seconds
+  125  harness error: bad arguments, run dir unusable, command cannot start
+  126  guest crash: command exited with a non-accepted code (other than 125) or
+       was killed by a signal that we did not send. A child exit of 125 is passed
+       through as 125 (the runner's own error, not a guest failure).
+  128+N  supervisor itself received signal N (SIGINT/SIGTERM); teardown done
+
+The command runs in its own session/process group. On timeout, on a signal to
+the supervisor, and after every normal exit, the whole group is torn down
+(SIGTERM, then SIGKILL after --grace seconds) and reaped, so no QEMU or helper
+process is left behind. If the supervisor is SIGKILLed, the kernel sends
+SIGKILL to the direct child (PR_SET_PDEATHSIG), and QEMU takes its own helpers
+with it. A summary is written to <run-dir>/supervise.json. The command's
+stdout/stderr are inherited, so the caller decides where they go.
+"""
+import argparse
+import ctypes
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+EXIT_OK, EXIT_TIMEOUT, EXIT_HARNESS, EXIT_CRASH = 0, 124, 125, 126
+PR_SET_PDEATHSIG = 1
+
+
+def log(msg):
+    print("supervise: " + msg, file=sys.stderr, flush=True)
+
+
+def group_alive(pgid):
+    """True if any process remains in the group (zombies count until reaped)."""
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def teardown(proc, grace):
+    """Kill the whole process group of proc and reap it. Returns True if clean."""
+    pgid = proc.pid  # start_new_session makes pid == pgid
+    if group_alive(pgid):
+        try:
+            os.killpg(pgid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        deadline = time.monotonic() + grace
+        while time.monotonic() < deadline:
+            if proc.poll() is None:
+                pass
+            if not group_alive(pgid):
+                break
+            time.sleep(0.02)
+        if group_alive(pgid):
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    try:
+        proc.wait(timeout=5)  # reap the direct child
+    except subprocess.TimeoutExpired:
+        pass
+    # Reparented grandchildren are reaped by init; give them a moment to vanish.
+    deadline = time.monotonic() + 5
+    while group_alive(pgid) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return not group_alive(pgid)
+
+
+def _child_setup():
+    try:
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(
+            PR_SET_PDEATHSIG, int(signal.SIGKILL), 0, 0, 0)
+    except Exception:
+        pass  # best effort
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(prog="supervise.py", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--timeout", type=float, required=True, help="seconds")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--grace", type=float, default=3.0,
+                   help="seconds between SIGTERM and SIGKILL (default 3)")
+    p.add_argument("--ok-codes", default="0",
+                   help="comma list of exit codes counted as success (default 0); "
+                        "QEMU isa-debug-exit uses (v<<1)|1, e.g. 33")
+    p.add_argument("cmd", nargs=argparse.REMAINDER)
+    a = p.parse_args(argv)
+    if a.cmd and a.cmd[0] == "--":
+        a.cmd = a.cmd[1:]
+    if not a.cmd:
+        p.error("no command given (use: -- <cmd...>)")
+    if a.timeout <= 0 or a.grace < 0:
+        p.error("--timeout must be > 0 and --grace >= 0")
+    try:
+        a.ok = {int(x) for x in a.ok_codes.split(",") if x.strip() != ""}
+    except ValueError:
+        p.error("--ok-codes must be integers")
+    return a
+
+
+def write_summary(run_dir, data):
+    try:
+        with open(os.path.join(run_dir, "supervise.json"), "w") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+    except OSError as e:
+        log("cannot write summary: %s" % e)
+
+
+def main(argv=None):
+    try:
+        a = parse_args(sys.argv[1:] if argv is None else argv)
+    except SystemExit as e:
+        return EXIT_HARNESS if e.code not in (0, None) else 0
+    try:
+        os.makedirs(a.run_dir, exist_ok=True)
+    except OSError as e:
+        log("cannot create run dir: %s" % e)
+        return EXIT_HARNESS
+
+    got = {}
+
+    def on_signal(signum, _frame):
+        got.setdefault("sig", signum)
+
+    old = {s: signal.signal(s, on_signal)
+           for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+
+    t0 = time.monotonic()
+    try:
+        proc = subprocess.Popen(a.cmd, start_new_session=True,
+                                preexec_fn=_child_setup)
+    except (OSError, ValueError) as e:
+        log("cannot start %r: %s" % (a.cmd[0], e))
+        write_summary(a.run_dir, {"cmd": a.cmd, "result": "harness-error",
+                                  "error": str(e), "exit": EXIT_HARNESS})
+        return EXIT_HARNESS
+
+    status, rc = None, None
+    deadline = t0 + a.timeout
+    while True:
+        rc = proc.poll()
+        if rc is not None:
+            break
+        if "sig" in got:
+            status = "interrupted"
+            break
+        if time.monotonic() >= deadline:
+            status = "timeout"
+            break
+        time.sleep(0.02)
+
+    clean = teardown(proc, a.grace)
+    rc = proc.returncode if rc is None else rc
+    elapsed = round(time.monotonic() - t0, 3)
+
+    if status == "interrupted":
+        code = 128 + got["sig"]
+    elif status == "timeout":
+        code = EXIT_TIMEOUT
+    elif rc in a.ok:
+        status, code = "ok", EXIT_OK
+    elif rc == EXIT_HARNESS:  # run.sh reports its own errors (bad image, guard) as 125
+        status, code = "harness-error", EXIT_HARNESS
+    else:
+        status, code = "crash", EXIT_CRASH
+    if not clean:
+        log("WARNING: processes survived teardown in group %d" % proc.pid)
+        if code == EXIT_OK:
+            status, code = "harness-error", EXIT_HARNESS
+
+    desc = ("signal %d" % -rc) if (rc is not None and rc < 0) else rc
+    log("%s: child exit=%s elapsed=%.2fs -> exit %d" % (status, desc, elapsed, code))
+    write_summary(a.run_dir, {"cmd": a.cmd, "result": status, "child_exit": rc,
+                              "timeout_s": a.timeout, "elapsed_s": elapsed,
+                              "teardown_clean": clean, "exit": code})
+    for s, h in old.items():
+        signal.signal(s, h)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
