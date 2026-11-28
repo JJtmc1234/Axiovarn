@@ -4,6 +4,7 @@
  * The arch copy/fs-base functions are host stand-ins with the real names (the real ones are privileged asm). */
 #include <sys/prctl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -12,7 +13,7 @@
 #include <ax/arch_user.h>
 #include <ax/serial.h>
 
-static int pass, fail;
+static int pass, fail, skip;
 static void check(const char *name, int ok) { printf("AXV-TEST %s syscall_boot.%s\n", ok ? "PASS" : "FAIL", name); ok ? pass++ : fail++; }
 
 static uint8_t um[0x2000]; static int copy_calls;
@@ -108,6 +109,14 @@ int main(void)
 #endif
 	check("close_ebadf_no_fd_table", call(AX_SYS_close, 5, 0, 0) == -AX_EBADF);
 	check("fs_base_roundtrip_through_arch_prctl", call(AX_SYS_arch_prctl, 0x1002 /* ARCH_SET_FS */, 0x123000, 0) == 0 && fsb == 0x123000);
-	printf("AXV-TEST END syscall_boot pass=%d fail=%d skip=0\n", pass, fail);
+	/* boot_ops.c must need neither heap nor pmm: its undefined symbols (nm -u of the freestanding object, collected by run.sh) are EXACTLY these;
+	 * counted here so the END line shows a failure. Any extra symbol (kmalloc, a pmm call, even a weak reference) fails it. */
+	{
+		const char *u = getenv("AX_BOOT_NM_UNDEF");
+		static const char want[] = "ax_arch_copy_from_user ax_arch_copy_to_user ax_arch_get_fs_base ax_arch_set_fs_base ax_rng_getrandom ax_syscall_init serial_putc ";
+		if (!u) { printf("AXV-TEST SKIP syscall_boot.no_heap_no_pmm_undefined_symbols_exact (no nm)\n"); skip++; }
+		else { if (strcmp(u, want) != 0) printf("# nm -u got: %s\n", u); check("no_heap_no_pmm_undefined_symbols_exact", strcmp(u, want) == 0); }
+	}
+	printf("AXV-TEST END syscall_boot pass=%d fail=%d skip=%d\n", pass, fail, skip);
 	return fail != 0;
 }
