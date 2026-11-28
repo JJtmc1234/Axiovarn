@@ -1,0 +1,49 @@
+/* SPDX-License-Identifier: MIT */
+/* MOCK: a minimal xHCI controller model for the ring-layer tests. NOT hardware. Owner: L01-W06.
+ * Stopgap until W08's shared fake (tests/host/xhci/fakexhci.h) can take these tests; the assertions in
+ * test_ring.c are written against behaviour (ring contents, ERDP, cycle bits), not against this model. */
+#ifndef AX_TESTS_RING_FAKE_H
+#define AX_TESTS_RING_FAKE_H
+#include <stdint.h>
+#include <stddef.h>
+#include "xhci_core.h"
+#include "xhci_ring.h"
+
+#define RF_MAX_LOG 512
+struct rf_wr { uint32_t off; uint64_t val; };
+
+struct rf {
+	/* registers as the driver programmed them */
+	uint64_t crcr, erstba, erdp; uint32_t erstsz;
+	int crr;                          /* value returned in CRCR bit 3 */
+	struct rf_wr log[RF_MAX_LOG]; unsigned nlog;       /* every register write, in order */
+	/* command ring consumer */
+	uint64_t cdeq; int ccs; int cmd_armed;
+	/* event ring producer */
+	struct xhci_trb *ev; uint32_t ev_n, prod; int pcs;
+	/* knobs */
+	int script_cc, script_cc_n;       /* next n commands complete with this code */
+	int swallow_n;                    /* next n completions are never posted (timeout) */
+	int hold_n;                       /* next n completions are held until rf_release */
+	struct xhci_trb held[8]; int nheld;
+	int slot_override;                /* >=0: Enable Slot returns this slot id */
+	uint8_t next_slot;
+	/* observations */
+	unsigned n_db0, n_db_other, n_cmds, n_links, n_toggles, n_ev_posted, n_ev_full, n_cmd_stalls, n_erdp_writes;
+	unsigned n_erdp_no_ehb, n_erdp_outside, n_bad_width;
+	unsigned long delay_calls; uint64_t now_us;
+	uint32_t last_cmd_type;
+};
+
+struct rf *rf_new(void);
+void rf_free(struct rf *f);
+void rf_attach(struct rf *f, struct ax_xhci *x);
+int rf_post(struct rf *f, struct xhci_trb t);                       /* post a valid event now; 0 or -1 if full */
+void rf_release(struct rf *f);                                      /* post held completions */
+
+/* Memory mock knobs (global, shared by all instances) */
+struct rfmem { unsigned allocs, frees; uint32_t last_flags; int fail_after; int force_cross; unsigned live; };
+extern struct rfmem rfmem;
+void rfmem_reset(void);
+unsigned rf_printk_lines_get(void);
+#endif

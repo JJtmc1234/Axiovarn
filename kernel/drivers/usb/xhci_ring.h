@@ -109,7 +109,7 @@ int xhci_ring_enqueue(struct xhci_ring *r, u64 param, u32 status, u32 control, u
  * make all TRBs free again. There is no hardware dequeue tracking in stage 1. */
 void xhci_ring_reclaim(struct xhci_ring *r);
 
-/* ---- per-controller state this layer keeps (embedded in struct ax_xhci as `struct xhci_rings rings`) ---- */
+/* ---- per-controller state this layer keeps (allocated by xhci_rings_init, reached through x->rings) ---- */
 #define XHCI_STASH_XFER   32u    /* transfer events held for a later xhci_xfer_wait */
 struct xhci_rings {
 	struct xhci_ring *cmd;                 /* command ring */
@@ -123,7 +123,7 @@ struct xhci_rings {
 	u8  ev_ccs;                            /* consumer cycle state */
 	/* command bookkeeping */
 	u64 cmd_pending_phys;                  /* phys of a command whose completion has not been seen, 0 = none */
-	u32 cmd_timeout_us;                    /* default 5 000 000 */
+	u32 cmd_timeout_us;                    /* default 5 000 000, in xhci_delay_us steps */
 	/* unexpected-event handling */
 	void (*port_cb)(void *ctx, u8 port_id);/* optional, called from xhci_cmd/xhci_xfer_wait/xhci_events_drain */
 	void *port_ctx;
@@ -135,22 +135,24 @@ struct xhci_rings {
 	u32 n_bad_cycle_stop, n_unknown_type, n_stale_cmd, n_bad_ptr, n_bad_slot, n_stash_drop, n_unexpected;
 };
 
-/* ---- what this layer needs from struct ax_xhci (W05, header "xhci_core.h") -------------------
- *   struct ax_xhci_hw hw;   register interface agreed with W05/W08: hw.read/hw.write(ctx, offset, width, value),
- *                           hw.delay_us(ctx, us), hw.now_us(ctx). Offsets are bytes from the MMIO base.
- *                           This file only uses width 4 (64-bit registers as two 32-bit writes, low half first).
- *   u32  op_off;            operational registers offset (CAPLENGTH)   -> CRCR at op_off+0x18
- *   u32  rt_off;            runtime registers offset (RTSOFF)          -> interrupter 0 at rt_off+0x20
- *   u32  db_off;            doorbell array offset (DBOFF)              -> doorbell n at db_off+4*n, 0 = commands
- *   u8   max_slots;         HCSPARAMS1.MaxSlots (valid slot ids 1..max_slots)
- *   bool ac64;              HCCPARAMS1.AC64 (false: ring memory comes from AX_DMA_32BIT)
- *   struct xhci_rings rings;
- * All waiting uses hw.delay_us/hw.now_us, so tests with fake time finish instantly. */
+/* ---- what this layer needs from W05's xhci_core.h (struct ax_xhci and accessors) -------------
+ *   fields:  op_off, rt_off, db_off (byte offsets from the BAR base), max_slots, ac64, and `void *rings`
+ *            (opaque, owned by this file: set by xhci_rings_init, cleared by xhci_rings_free; it points to a
+ *            struct xhci_rings that is allocated with ax_kzalloc).
+ *   accessors (all take byte offsets from the BAR base): xhci_rd32, xhci_wr32, xhci_wr64 (low dword first),
+ *            xhci_delay_us, xhci_ring_doorbell(x, slot, target). No raw readl/writel here: W08's fake intercepts
+ *            every register access.
+ * Registers I touch: CRCR (op_off+0x18), interrupter 0 at rt_off+0x20 (ERSTSZ +8, ERSTBA +0x10, ERDP +0x18),
+ * doorbells. Time is counted only in xhci_delay_us steps (20 us each), so tests with fake time finish instantly.
+ * Order contract: W05 resets and halts the controller (CRR must be 0), sets DCBAAP and CONFIG; then calls
+ * xhci_rings_init(); only then sets USBCMD.RS. */
+#define XHCI_RINGS(x) ((struct xhci_rings *)(x)->rings)
 
-/* Create command ring (cmd_trbs) and event ring + ERST (ev_trbs), program CRCR, ERSTSZ, ERDP, ERSTBA
- * (in that order, ERSTBA last as the spec requires). Call after reset, before setting USBCMD.RS.
- * cmd_trbs and ev_trbs each 16..256. Returns 0 or a negative XHCI_E_*; nothing is leaked on failure. */
+/* Create the command ring (cmd_trbs) and the event ring + ERST (ev_trbs, one segment), both 16..256 TRBs; program
+ * CRCR (RCS=1), ERSTSZ, ERDP, ERSTBA (ERSTBA last). Interrupter 0 is only programmed, IMAN.IE untouched (polled
+ * mode). Returns 0 or a negative XHCI_E_*, logs one reason line, and leaks nothing on failure. */
 int xhci_rings_init(struct ax_xhci *x, u32 cmd_trbs, u32 ev_trbs);
+/* Free everything with the original sizes. The controller must be halted. Safe to call twice. */
 void xhci_rings_free(struct ax_xhci *x);
 
 /* ---- commands ---------------------------------------------------------------------------- */
