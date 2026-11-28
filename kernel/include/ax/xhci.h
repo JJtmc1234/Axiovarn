@@ -32,4 +32,7 @@ int ax_xhci_init(void);
 int ax_xhci_port_count(void);
 /* Fill *out for root port index n (0-based); 0 on success, -1 if n is out of range or nothing is attached. */
 int ax_xhci_dev_info(int n, struct ax_usb_devinfo *out);
+/* Implemented in kernel/drivers/usb/xhci_selftest.c, only with -DAX_BOOT_TEST (see that file for the line format).
+ * Prints the AXV-TEST xhci suite from the driver's real results; returns the number of failed cases. */
+int ax_xhci_selftest(void);
 #endif

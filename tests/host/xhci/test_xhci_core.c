@@ -83,8 +83,9 @@ struct model {
     uint32_t xecp_dw;                     /* first extended capability, in dwords from BAR base */
     int ticks;
     uint32_t last_dcbaap_lo, last_dcbaap_hi; int dcbaap_hi_after_lo;
-    int bad_width, hch_stuck, cnr_at_hcrst;
+    int bad_width, hch_stuck, cnr_at_hcrst, zero_delays;
 };
+static uint32_t pre_config;   /* initial CONFIG register value (reserved/RW bits the driver must keep) */
 static struct model M;
 #define OPR(r) (M.op + (r))
 
@@ -124,7 +125,7 @@ static void m_write(void *c, uint32_t off, uint8_t w, uint64_t v)
 }
 static void m_delay(void *c, uint32_t us)
 {
-    (void)c; (void)us; M.ticks++;
+    (void)c; M.ticks++; if (us == 0) M.zero_delays++;
     if (M.hcrst_left > 0 && --M.hcrst_left == 0) { M.cmd = 0; M.hch = M.hch_stuck ? 0 : 1; M.cnr = 1; M.cnr_left = M.cnr_steps >= 0 ? M.cnr_steps + 1 : 0; }
     if (M.cnr && M.cnr_left > 0 && --M.cnr_left == 0) M.cnr = 0;
     if (M.halt_left > 0 && --M.halt_left == 0) M.hch = 1;
@@ -153,6 +154,7 @@ static void model_init(const struct cfg *c)
     M.reg[4] = (uint32_t)c->ac64 | ((uint32_t)c->csz << 2) | (M.xecp_dw << 16);
     M.reg[5] = M.db; M.reg[6] = M.rt;
     M.reg[M.op / 4 + 2] = c->pagesize_4k ? 1u : 2u;
+    M.reg[M.op / 4 + XHCI_OP_CONFIG / 4] = pre_config;
     M.hcrst_steps = c->hcrst; M.cnr_steps = c->cnr; M.halt_steps = c->halt; M.run_steps = c->run; M.bios_steps = c->bios;
     M.hch = c->running ? 0 : 1; M.cmd = c->running ? XHCI_CMD_RS : 0;
     if (c->legacy) {
@@ -209,6 +211,10 @@ int main(void)
     CHECK(X.dcbaa && (X.dcbaa_phys & 63) == 0 && X.dcbaa_size == 9 * 8 && X.dcbaa[0] == 0);
     CHECK((M.reg[OPR(XHCI_OP_DCBAAP) / 4] | 0) == (uint32_t)X.dcbaa_phys && M.reg[OPR(XHCI_OP_DCBAAP) / 4 + 1] == (uint32_t)(X.dcbaa_phys >> 32));
     CHECK((M.reg[OPR(XHCI_OP_CONFIG) / 4] & 0xFF) == 8);
+    CHECK(M.zero_delays == 0);                                     /* every bounded wait really sleeps */
+    xhci_core_teardown(&X);
+    pre_config = 0x300u; c = C(); r = run_setup(&c); pre_config = 0;  /* U3E|CIE are kept, only MaxSlotsEn is replaced */
+    CHECK(r == 0 && M.reg[OPR(XHCI_OP_CONFIG) / 4] == 0x308u);
     CHECK(M.hch == 1 && !(M.cmd & XHCI_CMD_RS) && M.cnr == 0);     /* left halted for the ring layer */
     CHECK(log_lines == 1 && strstr(log_last, "version") != NULL);  /* one info line, no failure lines */
     CHECK(M.bad_width == 0 && live_blocks() == 1);
@@ -279,6 +285,8 @@ int main(void)
     c = C(); c.legacy = 1; c.bios_owned = 1; c.bios = 5; r = run_setup(&c);
     CHECK(r == 0 && !(M.reg[M.xecp_dw] & XHCI_LEGSUP_BIOS) && (M.reg[M.xecp_dw] & XHCI_LEGSUP_OS));
     CHECK((M.reg[M.xecp_dw + 1] & 1u) == 0 && (M.reg[M.xecp_dw + 1] & XHCI_LEGCTL_KEEP) == (0x0000FFFFu & XHCI_LEGCTL_KEEP));
+    /* literal expectation (not via the driver's own mask): SMI enables 0,4,13,14,15 off, other RW bits kept */
+    CHECK(M.reg[M.xecp_dw + 1] == 0x1FE6u);
     xhci_core_teardown(&X);
     c = C(); c.legacy = 1; c.bios_owned = 1; c.bios = -1; r = run_setup(&c);   /* BIOS never lets go: take over, one log line */
     CHECK(r == 0 && !(M.reg[M.xecp_dw] & XHCI_LEGSUP_BIOS) && (M.reg[M.xecp_dw] & XHCI_LEGSUP_OS));
@@ -333,6 +341,8 @@ int main(void)
     c = C(); r = run_setup(&c);
     CHECK(r == 0 && xhci_start(&X) == 0 && X.state == XHCI_ST_RUNNING && M.hch == 0);
     CHECK(xhci_halt(&X) == 0 && M.hch == 1); xhci_core_teardown(&X);
+    c = C(); c.running = 1; r = run_setup(&c); M.cmd = XHCI_CMD_RS | XHCI_CMD_INTE;   /* halt clears RS only */
+    CHECK(r == 0 && xhci_halt(&X) == 0 && M.cmd == XHCI_CMD_INTE); xhci_core_teardown(&X);
     c = C(); c.run = -1; r = run_setup(&c); CHECK(r == 0 && xhci_start(&X) < 0 && log_lines == 2); xhci_core_teardown(&X);
 
 #ifdef XHCI_TEST_NOPORT
