@@ -17,6 +17,11 @@ void ax_log_set_sink(ax_log_sink_t s)
 	sink = s ? s : default_sink;
 }
 
+ax_log_sink_t ax_log_get_sink(void)
+{
+	return sink;
+}
+
 static void puts_s(const char *s)
 {
 	if (!s)
