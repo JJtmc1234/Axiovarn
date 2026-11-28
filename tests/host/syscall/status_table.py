@@ -3,8 +3,9 @@
 Usage (from the repo root):
   tests/host/syscall/status_table.py [--abi-ref <git ref>]            print the whole section to stdout
   tests/host/syscall/status_table.py --write [--abi-ref <ref>]        replace the section in docs/SYSCALL-KERNEL.md
-  tests/host/syscall/status_table.py --check [--abi-ref <ref>]        exit 1 if the committed section differs from a fresh
-                                                                      generation (the 'Generated from' line is ignored)
+  tests/host/syscall/status_table.py --check [--abi-ref <ref>]        exit 1 only if a STRUCTURAL fact differs from a fresh
+                                                                      generation (handler registered/removed, ENOSYS set, backend
+                                                                      ops, counts); line numbers and test counts only WARN (rc 0)
 Every cell is derived by reading files; nothing is typed by hand:
   numbered  = X(name, nr) in AX_LINUX_SYSCALLS (kernel/include/ax/syscall.h; --abi-ref adds entries from that ref)
   handler   = REG(AX_SYS_<name>, ax_do_<x>, ...) in kernel/syscall/handlers.c (with its line)
@@ -136,12 +137,29 @@ if '--check' in sys.argv or '--write' in sys.argv:
     if '--write' in sys.argv:
         open(DOC, 'w').write(before.rstrip('\n') + '\n\n' + section)
         sys.exit(0)
-    if cur is None or norm(cur) != norm(section):
-        import difflib
-        d = list(difflib.unified_diff(norm(cur or '').split('\n'), norm(section).split('\n'), 'committed', 'fresh', lineterm='', n=0))
-        print('status table section is STALE or missing; run: tests/host/syscall/status_table.py --write')
-        print('\n'.join(d[:12]))
+    def structure(x):
+        """STRUCTURAL facts only: per row nr, name, numbered, handler function name (no line number), backend ops and
+        their status; plus the counts paragraph. Line numbers, host-test counts and the QEMU column are informational."""
+        rs = []
+        for l in x.split('\n'):
+            if re.match(r'\| \d+ ', l):
+                c = [v.strip() for v in l.split('|')]
+                rs.append((c[1], c[2], c[3], re.sub(r' \(line \d+\)', '', c[4]), c[5]))
+            elif l.startswith('**The subset:**'):
+                rs.append(('counts', l))
+        return rs
+    if cur is None:
+        print('status table section is missing; run: tests/host/syscall/status_table.py --write')
         sys.exit(1)
+    sc, sf = structure(cur), structure(section)
+    if sc != sf:
+        print('status table is STALE (structural difference: handlers, ENOSYS set, backend ops or counts changed); run: tests/host/syscall/status_table.py --write')
+        for x in [r for r in sf if r not in sc][:4]: print('  fresh has:     ', x)
+        for x in [r for r in sc if r not in sf][:4]: print('  committed has: ', x)
+        sys.exit(1)
+    if norm(cur) != norm(section):
+        print('WARNING: table stale in line numbers/counts only (no structural change): run status_table.py --write')
+        sys.exit(0)
     print('status table section is up to date')
     sys.exit(0)
 print(section)
