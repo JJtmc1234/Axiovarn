@@ -12,6 +12,7 @@ if [ -z "${AX_TMP:-}" ]; then
 	AX_TMP=$(mktemp -d "$parent/preempt.XXXXXX") || exit 2
 	trap 'rm -rf "$AX_TMP"' EXIT
 fi
+export TMPDIR="$AX_TMP"   # compiler temporaries (cc1/as/ld) go here too, never to /tmp (RAM-backed tmpfs)
 "$CC" -std=gnu11 -DAX_HOST_TEST -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -Ikernel/include \
 	kernel/sched/preempt.c kernel/sched/waitq.c tests/host/sched/test_preempt.c -o "$AX_TMP/test_preempt" || exit 1
 timeout "${HOST_TEST_TIMEOUT:-100}" "$AX_TMP/test_preempt"
