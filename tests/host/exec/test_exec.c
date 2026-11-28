@@ -160,6 +160,15 @@ static void expect(const char *name, uint8_t *img, size_t len, int want)
     char n[80]; snprintf(n, sizeof n, "%s", name);
     if (r != want) printf("# %s: got %d (%s), wanted %d\n", name, r, ax_elf_strerror(r), want);
     CHECK("exec.reject", n, r == want);
+    if (want < 0) {   /* the kernel entry point maps EVERY parse error to -ENOEXEC and maps nothing (the first-user boot returns this errno) */
+        const char *av[] = { "/init", NULL }; struct ax_exec_args ea = { av, NULL, "/init", {0}, 0, 0, 0, 0 };
+        struct fas f = { .n = 0, .fail_map_at = -1 }; struct ax_exec_result er;
+        int lr = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &ea, &er);
+        snprintf(n, sizeof n, "%s_load_is_enoexec_nothing_mapped", name);
+        if (lr != AX_EXEC_ENOEXEC || f.n != 0) printf("# %s: load returned %d, mapped %d\n", name, lr, (int)f.n);
+        CHECK("exec.reject", n, lr == AX_EXEC_ENOEXEC && f.n == 0);
+        f_free(&f);
+    }
 }
 static void p16(uint8_t *b, size_t o, uint16_t v) { memcpy(b + o, &v, 2); }
 static void p32(uint8_t *b, size_t o, uint32_t v) { memcpy(b + o, &v, 4); }
@@ -183,6 +192,11 @@ static void test_reject(const uint8_t *orig, size_t len)
     memcpy(b, orig, len); b[7] = 9; expect("osabi", b, len, AX_ELF_E_OSABI);
     memcpy(b, orig, len); p16(b, 16, 3); expect("et_dyn", b, len, AX_ELF_E_TYPE);
     memcpy(b, orig, len); p16(b, 18, 183); expect("aarch64", b, len, AX_ELF_E_MACHINE);
+    /* the first-user QEMU cases (tests/qemu/first-user): distinct parser codes here, all -ENOEXEC at the kernel entry */
+    memcpy(b, orig, len); p64(b, 24, 0xffffffff80001000ULL); expect("entry_in_kernel_half", b, len, AX_ELF_E_ENTRY);
+    memcpy(b, orig, len); p64(b, 24, 0x0001000000000000ULL); expect("entry_noncanonical", b, len, AX_ELF_E_ENTRY);
+    memcpy(b, orig, len); expect("truncated_0x120", b, len < 0x120 ? len : 0x120, len > 0x120 ? AX_ELF_E_TRUNC : 0);
+    memcpy(b, orig, len); for (unsigned i = 0; i < phnum; i++) p32(b, PH(i), 0); expect("all_phdrs_pt_null", b, len, AX_ELF_E_NOLOAD);
     memcpy(b, orig, len); p16(b, 54, 32); expect("bad_phentsize", b, len, AX_ELF_E_PHDR);
     memcpy(b, orig, len); p16(b, 56, 0); expect("zero_phnum", b, len, AX_ELF_E_PHDR);
     memcpy(b, orig, len); p64(b, 32, ~0ULL - 20); expect("phoff_overflow", b, len, AX_ELF_E_PHDR);
@@ -344,6 +358,12 @@ static void test_glue(const char *path)
         int r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
         CHECK("exec.rng", "seeded_one_call_flags_0_no_warning", r == 0 && rng_ncalls == 1 && rng_flags[0] == 0 && log_warns == 0);
         f_free(&f);
+#ifndef AX_TEST_EXPECT_INSECURE   /* DEFAULT policy (no AX_EXEC_INSECURE_AT_RANDOM): unseeded pool refuses the exec */
+        rng_mode = 1; rng_ncalls = 0; f = (struct fas){ .n = 0, .fail_map_at = -1 };
+        r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
+        CHECK("exec.rng", "default_unseeded_refuses_eagain_no_insecure_call", r == -AX_EAGAIN && rng_ncalls == 1 && rng_flags[0] == 0 && f.n == 0 && log_warns == 0);
+        f_free(&f);
+#else
         rng_mode = 1; rng_ncalls = 0; f = (struct fas){ .n = 0, .fail_map_at = -1 };
         r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
         CHECK("exec.rng", "unseeded_retries_with_insecure", r == 0 && rng_ncalls == 2 && rng_flags[0] == 0 && rng_flags[1] == AX_RNG_INSECURE);
@@ -358,6 +378,7 @@ static void test_glue(const char *path)
         r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
         CHECK("exec.rng", "negative_control_unseeded_even_insecure_fails_eagain", r == -AX_EAGAIN && rng_ncalls == 2 && f.n == 0 && log_warns == 1);
         f_free(&f);
+#endif
         rng_mode = 2; rng_err = -AX_EINVAL; rng_ncalls = 0; f = (struct fas){ .n = 0, .fail_map_at = -1 };
         r = ax_exec_load_aspace((struct ax_aspace *)&f, img, len, &a, &res);
         CHECK("exec.rng", "hard_error_passed_through_nothing_mapped", r == -AX_EINVAL && rng_ncalls == 1 && f.n == 0);

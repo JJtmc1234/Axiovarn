@@ -29,8 +29,17 @@ if [ -f "$root/kernel/include/ax/syscall.h" ]; then inc="-DAX_HAVE_SYSCALL_H"; e
 else echo "errno static asserts: SKIPPED (no kernel/include/ax/syscall.h in this tree)"; fi
 # real paging.h wins once it exists in the tree; until then the host stand-in is used
 pinc="-I$here/include"; [ -f "$root/kernel/include/ax/paging.h" ] && pinc=""
-gcc -std=gnu11 -Wall -Wextra -O1 -g -DAX_EXEC_ENABLE -DAX_EXEC_OP_ENABLE -fsanitize=address,undefined -fno-sanitize-recover=undefined $inc $pinc \
-    -I"$root/kernel/include" -o "$out/test_exec" "$here/test_exec.c" "$root/kernel/exec/elf.c" "$root/kernel/exec/exec.c" "$root/kernel/exec/exec_glue.c" "$root/kernel/exec/exec_random.c" "$root/kernel/exec/exec_op.c"
+# build_t NAME TESTFLAGS SRCFLAGS: test_exec.c compiled with the expectations TESTFLAGS, exec_random.c with the policy SRCFLAGS
+build_t() {
+  n=$1; tf=$2; sf=$3
+  gcc -std=gnu11 -Wall -Wextra -O1 -g -DAX_EXEC_ENABLE -DAX_EXEC_OP_ENABLE -fsanitize=address,undefined -fno-sanitize-recover=undefined $inc $pinc \
+      -I"$root/kernel/include" $tf -c -o "$out/$n.t.o" "$here/test_exec.c"
+  gcc -std=gnu11 -Wall -Wextra -O1 -g -DAX_EXEC_ENABLE -fsanitize=address,undefined -I"$root/kernel/include" $sf -c -o "$out/$n.r.o" "$root/kernel/exec/exec_random.c"
+  gcc -std=gnu11 -Wall -Wextra -O1 -g -DAX_EXEC_ENABLE -DAX_EXEC_OP_ENABLE -fsanitize=address,undefined -fno-sanitize-recover=undefined $inc $pinc \
+      -I"$root/kernel/include" -o "$out/$n" "$out/$n.t.o" "$out/$n.r.o" "$root/kernel/exec/elf.c" "$root/kernel/exec/exec.c" "$root/kernel/exec/exec_glue.c" "$root/kernel/exec/exec_op.c"
+}
+# main binary = TEST-BUILD policy (INSECURE retry on): build_t test_exec "-DAX_TEST_EXPECT_INSECURE" "-DAX_EXEC_INSECURE_AT_RANDOM"
+build_t test_exec "-DAX_TEST_EXPECT_INSECURE" "-DAX_EXEC_INSECURE_AT_RANDOM"
 # AT_RANDOM comes from ax_rng_getrandom; test_exec links a FAKE of it (seeded / unseeded -> INSECURE retry / hard error), not kernel/core/random.c
 # embed-elf round trip: ELF -> C array -> compiled -> bytes identical to the input and still passes elf-check
 "$root/scripts/embed-elf.py" "$out/fixture" "$out/embedded.c" ax_test_elf
@@ -52,6 +61,15 @@ if [ -z "$real" ]; then for f in ${AX_REAL_ELF_DIR:-/nonexistent}/*; do [ -x "$f
 # fixture first: the mutation tests run on the first file
 rc=${embed_rc:-0}
 "$out/test_exec" "$out/fixture" $real > "$out/test_exec.log" || rc=1
+# DEFAULT policy (no AX_EXEC_INSECURE_AT_RANDOM): unseeded pool must refuse with -EAGAIN. Fixture only (the policy lives in the rng cases).
+build_t test_exec_default "" ""
+if "$out/test_exec_default" "$out/fixture" > "$out/test_exec_default.log"; then echo "$(rg -o '^# pass=[0-9]+ fail=[0-9]+' "$out/test_exec_default.log") (default policy, fixture only)"
+else echo "default-policy run FAILED"; rg -v '^AXV-TEST PASS' "$out/test_exec_default.log" | head; rc=1; fi
+# negative controls: expectations and source disagree, so the suite MUST fail (proves each policy test can fail)
+build_t mut_a "-DAX_TEST_EXPECT_INSECURE" ""
+if "$out/mut_a" "$out/fixture" > "$out/mut_a.log" 2>&1; then echo "AXV-TEST FAIL policy.control_expect_insecure_vs_default_source_not_detected"; rc=1; else echo "AXV-TEST PASS policy.control_expect_insecure_vs_default_source_fails"; fi
+build_t mut_b "" "-DAX_EXEC_INSECURE_AT_RANDOM"
+if "$out/mut_b" "$out/fixture" > "$out/mut_b.log" 2>&1; then echo "AXV-TEST FAIL policy.control_expect_default_vs_insecure_source_not_detected"; rc=1; else echo "AXV-TEST PASS policy.control_expect_default_vs_insecure_source_fails"; fi
 rg -v '^AXV-TEST PASS' "$out/test_exec.log" || true
 for f in "$out/fixture" $real; do
   want=$(readelf -hW "$f" | awk '/Entry point/{print $4}')
