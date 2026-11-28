@@ -1,0 +1,5 @@
+#!/bin/sh
+g= tmp=
+g=$(mktemp -d "$X/g.XXXXXX")
+cleanup() { for d in "$g" "$tmp"; do [ -n "$d" ] && rm -rf -- "$d"; done; }
+tmp=$(mktemp -d "$X/t.XXXXXX")

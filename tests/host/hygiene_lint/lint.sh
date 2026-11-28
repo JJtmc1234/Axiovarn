@@ -119,7 +119,8 @@ hits=$(for f in $files; do
 			if (s ~ /(^|[;&| \t])mkdir[ \t]/) { ms = s; sub(/^.*mkdir[ \t]/, "", ms); while (match(ms, /\$\{?[A-Za-z_][A-Za-z0-9_]*/)) { mv = substr(ms, RSTART, RLENGTH); ms = substr(ms, RSTART + RLENGTH); gsub(/[\$\{]/, "", mv); mk[mv] = 1 } }
 			# ownership flag idiom: FLAG=1 must directly follow a mktemp assignment (B=$(mktemp ...); own=1) EVERYWHERE it is set to 1
 			prevname = ""; prevrhs = ""
-			nseg = split(s, seg, /;|&&|\|\|/)       # several assignments may share a line
+			sx = s; while (match(sx, /=[ \t]+[A-Za-z_][A-Za-z0-9_]*=/)) sx = substr(sx, 1, RSTART) ";" substr(sx, RSTART + 1)   # `a= b= c=` are three empty assignments
+			nseg = split(sx, seg, /;|&&|\|\|/)       # several assignments may share a line
 			for (q = 1; q <= nseg; q++) {
 				t0 = seg[q]; sub(/^[ \t]*((then|else|do|elif)[ \t]+|[{(][ \t]*)+/, "", t0)
 				if (t0 ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*=1[ \t]*$/) { fn = t0; gsub(/[ \t]|=1$/, "", fn); sq++; if (prevrhs ~ /mktemp/ && prevname != "") { okflag[fn] = 1; if (!(fn in flagseq)) flagseq[fn] = sq } else badflag[fn] = 1 }
