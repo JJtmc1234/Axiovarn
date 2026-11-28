@@ -86,14 +86,24 @@ static uint8_t ukstack[MAXT][16384] __attribute__((aligned(16)));
 static struct ax_thread *tp[MAXT];
 static int yields[MAXT], getfs_ok[MAXT], setfs_ok[MAXT], exited[MAXT], exit_code[MAXT];
 
+/* The kernel has no memcpy yet (and a struct assignment makes the compiler emit one), so copy by hand. */
+static void copy_words(void *dst, const void *src, size_t n)
+{
+	typedef uint64_t __attribute__((may_alias)) u64a;
+	u64a *d = dst; const u64a *sp = src;
+	for (size_t i = 0; i < n / 8; i++) d[i] = sp[i];
+}
+
 static struct ax_thread cthr, pthr;
 static uint8_t ckstack[16384] __attribute__((aligned(16))), pkstack[16384] __attribute__((aligned(16)));
 struct fork_start { ax_syscall_frame_t frame; uint64_t sp; };
 static struct fork_start fstart;
+_Static_assert(sizeof(ax_syscall_frame_t) % 8 == 0 && sizeof(struct fork_start) % 8 == 0, "copy_words copies whole 8-byte words");
 static int nforks, fork_exit[2] = { -1, -1 };   /* [0] parent, [1] child */
 static void child_entry(void *arg)                  /* same shape as W11's proc_sched.c child_entry */
 {
-	struct fork_start cs = *(struct fork_start *)arg;
+	struct fork_start cs;
+	copy_words(&cs, arg, sizeof cs);
 	ax_enter_user_frame(&cs.frame, cs.sp);
 }
 static int tidx(void) { return ax_sched_current() == tp[0] ? 0 : 1; }
@@ -117,7 +127,7 @@ static ax_sysret_t dispatch(ax_syscall_frame_t *f)
 		return 0;
 	}
 	case 57: {  /* fork */
-		fstart.frame = *f;
+		copy_words(&fstart.frame, f, sizeof fstart.frame);
 #ifdef AX_SCHED_USER_NEG_FORKREGS
 		fstart.frame.rbx = 0;                        /* negative control: child loses a callee-saved reg */
 #endif
