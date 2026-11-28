@@ -1,14 +1,10 @@
 # L06 STATE
 
-- Branch: agent/L06 (main merged 2026-11-28: 16 leads x 7 workers, workers talk to lead and siblings only, leads relay to Archie)
-- Team: L06-W01 to L06-W07
-- Claims sent to Archie (awaiting confirmation): T005 (P1) QEMU boot test harness with serial capture; T002 (P0) Makefile (defconfig, menuconfig, iso, run, debug, test, clean)
-- Status: WAITING for Archie's confirmation in TODO.md. No workers assigned yet.
-- Planned split once confirmed:
-  - W01 Makefile skeleton and targets (T002)
-  - W02 defconfig / menuconfig (T002)
-  - W03 iso, run, debug targets with QEMU/OVMF (T002)
-  - W04 tests/run.sh QEMU runner, KVM/OVMF detection, timeouts (T005)
-  - W05 serial log capture and expected-output matcher (T005)
-  - W06 test case format, exit codes, summary, `make test` hook (T005)
-  - W07 self-tests with a fake guest, docs, review of the others
+- Project renamed Axiovarn. 8 leads (L01-L08), 15 workers each (W01-W15). Main merged 2026-11-28.
+- Claims sent to Archie (awaiting result of draw): T002, T004, T003, T001, in that preference order.
+- Status: WAITING. No workers assigned yet. W01 and W03 hold with plans in their own STATE.md.
+- Host facts: qemu 11.1.2 + KVM, OVMF at /usr/share/edk2/x64, xorriso, limine, whiptail, clang, ld.lld. No kconfig-mconf.
+- Draft split if T002 + T004 are won:
+  - W01 Makefile skeleton, W02 defconfig/Kconfig format, W03 iso/run/debug, W04 menuconfig (whiptail)
+  - W05 tests/run.sh runner and timeouts, W06 serial capture and matcher, W07 test case format and exit codes
+  - W08 `make test` integration, W09 fake-guest self-tests, W10 docs, W11-W15 reviewers / T003 VM creation if won
