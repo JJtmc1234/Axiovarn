@@ -1,0 +1,100 @@
+# Axiovarn root Kconfig.
+# Syntax subset (see agents/L02-W02/HANDOFF.md): mainmenu, config, bool, int, string,
+# prompt, default [if], depends on, select, range, help, menu/endmenu, source.
+# Conditions are limited to: SYM, !SYM, A && B, A || B (no comparisons).
+
+mainmenu "Axiovarn kernel configuration"
+
+menu "Architecture"
+
+config ARCH_X86_64
+	bool "x86-64 (AMD64)"
+	default y
+	help
+	  Build the kernel for 64-bit x86. Currently the only supported architecture.
+
+config ARCH
+	string
+	default "x86_64"
+	help
+	  Architecture name, derived from the ARCH_* choice above. Not user editable.
+
+endmenu
+
+menu "Kernel hacking"
+
+config DEBUG
+	bool "Debug build"
+	default n
+	help
+	  Enable assertions and extra runtime checks. Larger and slower.
+	  If unsure, say N.
+
+config LOG_LEVEL
+	int "Default kernel log level (0=emergency .. 7=debug)"
+	range 0 7
+	default 6 if !DEBUG
+	default 7 if DEBUG
+	help
+	  Messages with a level numerically above this value are dropped.
+	  0 emergency, 1 alert, 2 critical, 3 error, 4 warning, 5 notice,
+	  6 info, 7 debug.
+
+endmenu
+
+menu "Console"
+
+config SERIAL_CONSOLE
+	bool "Serial console (COM1)"
+	default y
+	help
+	  Send kernel log output to the first serial port. The automated QEMU
+	  boot tests read this port, so keep it enabled for test builds.
+
+config SERIAL_BAUD
+	int "Serial baud rate"
+	depends on SERIAL_CONSOLE
+	range 1200 115200
+	default 115200
+
+endmenu
+
+menu "Privacy"
+
+config TELEMETRY_LEVEL
+	int "Telemetry level (0=none .. 9=full), opt in"
+	range 0 9
+	default 0
+	help
+	  Telemetry is opt in. Level 0 sends and records nothing and is the
+	  default. Higher levels only ever apply if the owner raises this value.
+	  If unsure, leave at 0.
+
+endmenu
+
+menu "Security"
+
+config KASLR
+	bool "Kernel address space layout randomization (stub)"
+	default n
+	help
+	  Placeholder. Selecting it currently has no effect; the kernel is
+	  still loaded at a fixed address.
+
+endmenu
+
+menu "Loadable module support"
+
+config MODULES
+	bool "Enable loadable kernel modules"
+	default y
+	help
+	  Build the kernel with support for loading and unloading modules at
+	  runtime. Modules are built by `make modules`.
+
+config MODULE_UNLOAD
+	bool "Allow modules to be unloaded"
+	depends on MODULES
+	default y
+
+endmenu
