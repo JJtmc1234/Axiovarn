@@ -67,3 +67,9 @@ Hybrid ISO: limine-bios-cd.bin (El Torito) + `limine bios-install` MBR stage for
 - UEFI: cp /usr/share/edk2/x64/OVMF_VARS.4m.fd to a temp file, then add -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd -drive if=pflash,format=raw,file=<temp vars copy>
 - Which path ran: Limine's version line in the serial log ends "(x86-64, BIOS)" or "(x86-64, UEFI)" (seen: "Limine 12.9.4 (x86-64, UEFI)").
 - The stub halts: use a timeout or isa-debug-exit; rc 124 is not a failure with the stub.
+
+### Update: BOOT_TIMEOUT (2026-11-28)
+- Measured BIOS+KVM, single runs (two each), stub-free real kernel: limine.conf timeout 3 -> banner at 3.2 s; timeout 0 -> 0.32 s. So Limine's menu timeout was the boot-time cost.
+- mkiso.sh now accepts optional BOOT_TIMEOUT=<int> (env or arg): rewrites the `timeout:` line in the STAGED config only. boot/limine.conf is untouched; default keeps the config value (3). Non-integer values are rejected (rc 1); a config without a timeout line is rejected.
+- Verified: BOOT_TIMEOUT=0 ISO boots in 0.32 s with banner; default ISO still 3.2 s; staged conf shows `timeout: 0`, source conf still `timeout: 3`.
+- Not tested: UEFI with timeout 0; BOOT_TIMEOUT with a custom conf using other timeout syntax.
