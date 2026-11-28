@@ -1,6 +1,10 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Boot ops table of the syscall dispatcher (L05-W10)
 
+**Status: default OFF, nothing in default boot.** The table and `ax_syscall_boot_init()` are compiled into every kernel, but nothing
+calls them unless the kernel is built with `-DAX_SYSCALL_BOOT` (the one kmain call, a separate commit owned by L06). A default
+build still has no installed syscall backend, and a default boot log is byte-identical to a kernel without this work.
+
 `kernel/syscall/boot_ops.c` defines `const ax_syscall_ops_t ax_syscall_ops_boot` and `unsigned ax_syscall_boot_init(void)`
 (`kernel/include/ax/syscall_boot.h`). The table is built ONLY from backends that exist in main. Every other slot stays NULL,
 which the dispatcher answers with -ENOSYS (EBADF for close/dup/dup2 and for unbound fds): a missing backend is never faked.
@@ -24,7 +28,7 @@ which the dispatcher answers with -ENOSYS (EBADF for close/dup/dup2 and for unbo
 | arch_copy_from_user, arch_copy_to_user | **wired** | `ax_arch_copy_from/to_user`, kernel/arch/x86_64/usercopy_arch.c (W12): fault-safe (fixup), SMAP stac/clac. Same signatures as the ops, no adapter. |
 | set_fs_base, get_fs_base | **wired** | `ax_arch_set/get_fs_base`, same file, `<ax/arch_user.h>`. Same signatures, no adapter. |
 | random_fill | **wired** | `ax_rng_getrandom` (L16 T020, kernel/core/random.c). The RNG is UNSEEDED until `random_boot_init()` runs: flags without GRND_INSECURE give -EAGAIN, INSECURE gives best-effort bytes (NOT secure). |
-| console_write | **wired, INTERIM** | polled serial loop over `serial_putc` (fd 1 and 2 while `fds_bound == 0`); to be replaced by the T007 console (L03/L06). Optional: `-DAX_BOOT_NO_CONSOLE` leaves it NULL. |
+| console_write | **wired, INTERIM** | polled serial loop over `serial_putc` (fd 1 and 2 while `fds_bound == 0`); **the interim `console_write` is L06/L03's to replace** (T007 console); until then it is a polled `serial_putc` loop. Optional: `-DAX_BOOT_NO_CONSOLE` leaves it NULL. |
 | shutdown | NULL | only the test-only `ax_test_shutdown` behind `-DAX_TEST_BUILD` exists; there is no real reboot/power-off backend in main. |
 | console_read, console_winsize, ioctl | NULL | tty/console input: L07 T021, L03 T007 (not in main). |
 | getpid, getppid, exit, fork, clone, execve, wait4, fd_close, dup, dup2, set_tid_address, procinfo, fcntl, getid, umask, setuid, setgid | NULL | process model: W11 (`ax_proc_sys_*`, `<ax/proc.h>` not in main). |
