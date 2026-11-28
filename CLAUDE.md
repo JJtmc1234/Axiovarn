@@ -23,6 +23,7 @@ Archie plus 16 leads (L01 to L16) plus 240 workers (L01-W01 to L16-W15), 15 per 
 - Report errors and risks honestly to whoever ranks above you, with evidence.
 - Work in your own git worktree and branch. Archie alone merges into main.
 - No secrets, tokens, credentials or private logs in the repo. Session IDs stay local.
+- Never commit real disk serial numbers, device names, hostnames, home paths or personal data. Tests use fake values. Audit a branch before it goes to Archie.
 - Do not publish, change DNS or touch hosting without JJ's authorization.
 
 ## Chain of command
