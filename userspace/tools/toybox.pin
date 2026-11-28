@@ -1,0 +1,20 @@
+# Pinned toybox source (W07 decision, W04 license check: 0BSD).
+#
+# Provenance of TOYBOX_SHA256, stated plainly:
+# - Trust on first use. W07 computed the sha256 after downloading from landley.net.
+#   No signature or upstream-published checksum was compared.
+# - 2026-11-28 re-fetch by W06 from the exact URL below (curl, HTTP 200, 3600320 bytes,
+#   Last-Modified Sat, 18 Jan 2025 23:46:14 GMT): sha256 MATCHES this pin. That shows the URL
+#   serves this file and the file has not changed since W07's download. It is NOT an
+#   independent reference: it is the same server.
+# - Upstream checks (read only, same day): the directory listing
+#   https://landley.net/toybox/downloads/ shows tarballs, binaries/ and old/ and no checksum or
+#   signature file; toybox-0.8.12.tar.gz.asc, .sig and .sha256 and toybox-0.8.12.sha256
+#   all return HTTP 404; the pages /toybox/, /toybox/faq.html and /toybox/code.html do not mention
+#   checksums or signatures. NOT checked: the binaries/ directory, the git repository's tags and
+#   the release notes for 0.8.12, so absence there is unknown. A distro package checksum was not
+#   compared either.
+# - Upstream's current release on 2026-11-28 is 0.8.15; 0.8.12 is a deliberate older pin.
+TOYBOX_VERSION=0.8.12
+TOYBOX_URL=https://landley.net/toybox/downloads/toybox-0.8.12.tar.gz
+TOYBOX_SHA256=ad88a921133ae2231d9f2df875ec0bd42af4429145caea7d7db9e02208a6fd2e

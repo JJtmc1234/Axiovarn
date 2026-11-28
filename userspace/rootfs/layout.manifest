@@ -1,0 +1,60 @@
+# Axiovarn initramfs layout (T010, L05-W12). One entry per line, '#' comments.
+#   dir   <path> <mode>
+#   file  <path> <mode> <source>      source relative to the repo root, usually build/...
+#   optfile same as file, skipped silently if source is absent (inputs not built yet)
+#   glob  <destdir> <mode> <srcdir>   every regular file in srcdir (if it exists) -> destdir
+#   sym   <path> <target>
+#   node  <path> <mode> <c|b> <major> <minor>
+# Owner is always 0:0, mtime always 0 (reproducible image).
+
+dir  /                 0755
+dir  /sbin             0755
+dir  /bin              0755
+dir  /etc              0755
+dir  /dev              0755
+dir  /proc             0555
+dir  /sys              0555
+dir  /run              0755
+dir  /tmp              1777
+dir  /root             0700
+dir  /usr              0755
+dir  /usr/bin          0755
+dir  /usr/lib          0755
+dir  /usr/share        0755
+dir  /var              0755
+dir  /tests            0755
+
+# Static config (no secrets). Everything is a plain text file.
+file /etc/os-release   0644 userspace/rootfs/etc-skel/os-release
+file /etc/passwd       0644 userspace/rootfs/etc-skel/passwd
+file /etc/group        0644 userspace/rootfs/etc-skel/group
+file /etc/shells       0644 userspace/rootfs/etc-skel/shells
+file /etc/motd         0644 userspace/rootfs/etc-skel/motd
+
+# Console node so init can open stdio before any devtmpfs exists.
+# 5:1 is a PLACEHOLDER numbering (Linux-style); the kernel owner (T008/T007) may change it.
+node /dev/console      0600 c 5 1
+
+# Producers: W08 init, W06 shell, W07 tools, W11 tests. Paths are the contract.
+file /sbin/init        0755 build/userspace/init/init
+file /bin/sh           0755 build/userspace/shell/sh
+# toybox is ONE multicall binary; the applets are symlinks to it. This needs the kernel's cpio
+# loader to handle symlink entries (S_IFLNK, target in the data): L07 confirmed agent/L07-W09 does.
+file /bin/toybox       0755 build/userspace/tools/toybox
+sym  /bin/ls           toybox
+sym  /bin/cat          toybox
+sym  /bin/echo         toybox
+sym  /bin/mkdir        toybox
+optfile /bin/ps        0755 build/userspace/tools/ps
+# Tests: every executable in build/userspace/tests/ is packed into /tests (glob entry).
+glob /tests            0755 build/userspace/tests
+
+# Third-party license notices, copied verbatim from upstream by notices/gen-notices.py.
+# Required: musl is linked into every binary and its COPYRIGHT is not installed by `make install`.
+dir  /usr/share/licenses           0755
+file /usr/share/licenses/NOTICES              0644 userspace/rootfs/notices/NOTICES
+file /usr/share/licenses/SOURCES              0644 userspace/rootfs/notices/SOURCES
+file /usr/share/licenses/musl-COPYRIGHT       0644 userspace/rootfs/notices/musl-COPYRIGHT
+file /usr/share/licenses/musl-third-party.txt 0644 userspace/rootfs/notices/musl-third-party.txt
+file /usr/share/licenses/dash-COPYING         0644 userspace/rootfs/notices/dash-COPYING
+file /usr/share/licenses/toybox-LICENSE       0644 userspace/rootfs/notices/toybox-LICENSE

@@ -1,0 +1,22 @@
+# L05-W06 STATE
+- Status: IDLE, waiting for assignment from lead L05
+- Merged main (new comms rule, JJ 2026-11-28): workers talk only to lead L05 and siblings L05-W01..W07. Never Archie. Leads relay to Archie.
+- Known doc inconsistency: CLAUDE.md still says 240 workers / W01-W15; org is now 16 leads x 7 workers (W01-W07). Flag to L05.
+- TODO.md: T001-T005 AVAILABLE, unowned. Not claiming; claims go through L05.
+- Current task: none
+- Updated: 2026-11-28
+- ROLE CHANGE (L05, T010 REV2): I do userspace/tools/ + userspace/rootfs/. Shell is W05's. My dash fetch/checksum prep was moved out of the repo (scratchpad) and offered to W05.
+- userspace/rootfs: mkcpio.py/build.sh/verify.sh HOST-TESTED (list, extract, bsdtar read, reproducible). NOT QEMU-TESTED.
+- userspace/tools: not started. Blocked on musl (W02/W03). Attempt to build a scratch musl myself was denied by the permission classifier; not retried.
+- 2026-11-28 rootfs reconciled: W12's mkrootfs.py/layout.manifest/etc-skel/verify adopted, my mkcpio dropped. build.sh honours BUILD/OUT (W03 Makefile.inc). HOST-TESTED with real W08 init (built with cc) + stub sh (/usr/bin/true, a stub). NOT QEMU-TESTED.
+- musl 1.2.6 built via W03 build.sh from W02's source: sysroot in build/userspace/musl/sysroot (libc.a, crt*.o). HOST-built only.
+- toybox: BLOCKED. Copying W07's tarball + extracting/configuring was denied by the classifier; not retried. Need L05/JJ decision.
+- Mismatch to resolve: W12 layout expects /bin/sh from build/userspace/shell/sh, W05 builds build/shell/dash.
+- 2026-11-28 tools prepped, NOT BUILT (Q93 awaits JJ): toybox.pin, applets.list, build.sh (only --check run), PS-PLAN.md. Commit a8585ee.
+- axps (ps replacement via ax_procinfo): mock-tested 11/11, real binary runs on host (ENOSYS path). build-axps.sh. Toybox ps dropped from applets.list. /tmp quota exhausted by another agent's 90G (L07-W12); I deleted nothing.
+- notices shipped in rootfs (ac5c3f8): gen-notices.py from verified tarballs; verify.sh checks; negative test (image without notices) fails verify. /tmp: my dir is 1.3M, TMPDIR=build/tmp (in worktree under /home).
+- W07 moved toybox tarball to ~/.cache/axiovarn/L05-W07/toybox-0.8.12.tar.gz (sha256 ad88a921...fd). Not copied yet: toybox work waits for Q93 (earlier copy+extract+configure was classifier-denied). gen-notices.py --toybox needs that path.
+- AXV_TEST_MODE=1 option (marker /etc/axv-test-mode), verify checks /tests/axv-run-tests + marker. Host-verified with real W08 init, real W07 runner (musl static), stub sh. Runner extracted from the cpio ran on host: runner pass=6 fail=0. NOT QEMU-TESTED.
+- 2026-11-28 toybox 0.8.12 BUILT (Q93 A): sha256 6048d62d86c4b0d6b18441b09a9303d2a027b251059e67936b4348d349b3bb6e, 116232 B, static musl, reproducible x3. Syscalls 24, all in W01 table. rootfs with real toybox+axps+init+runner VERIFY OK (18 files), stub sh. Scratch deleted.
+- dash from W05 merged, rebuilt (sha 4f26be5c... matches W05), rootfs verify both modes with real sh, 18/19 files. scratch deleted.
+- rootfs: toybox applets are sym entries (needs cpio loader symlinks, L07-W09 confirmed); verify checks symlinks; real dash; image verified both modes (15/16 files).
