@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # QEMU test: timer ticks taken in RING 3 reach ax_sched_tick (and, later steps, the signal user-return hook), T008, L05-W09.
-# Builds into ~/.cache/axiovarn/<id>/ (never /tmp). Needs clang, ld.lld, xorriso, limine, qemu, OVMF, KVM.
+# Builds into a private mktemp dir under ~/.cache/axiovarn (never /tmp). Needs clang, ld.lld, xorriso, limine, qemu, OVMF, KVM.
 # NOT x2APIC-independent: needs KVM with -cpu host (the xAPIC path needs ax_mmio_map, which does not exist yet).
 #   tests/qemu/preempt-user.sh             pass = QEMU rc 33 and no AXV-TEST FAIL
 #   tests/qemu/preempt-user.sh nohook      negative control: hook not installed, MUST fail with rc 35 (hook-called-once-after-sigpending)
@@ -12,7 +12,14 @@
 set -eu
 cd "$(dirname "$0")/../.."
 mode=${1:-run}
-B=${BUILD_DIR:-$HOME/.cache/axiovarn/${AGENT_ID:-L05-W09}/preempt-user-$mode}
+# Build dir: a fresh private mktemp -d under ~/.cache/axiovarn, removed after the run, unless the caller gives BUILD_DIR
+# (then it is used as is and never deleted; only this script's own outputs inside it are replaced).
+own=0
+if [ -n "${BUILD_DIR:-}" ]; then B=$BUILD_DIR; mkdir -p "$B"
+else mkdir -p "$HOME/.cache/axiovarn"; B=$(mktemp -d "$HOME/.cache/axiovarn/preempt-user.XXXXXX"); own=1; fi
+restore_pre=0
+cleanup() { [ "$restore_pre" = 1 ] && git checkout -- kernel/sched/preempt.c; [ "$own" = 1 ] && rm -rf "$B"; return 0; }
+trap cleanup EXIT INT TERM
 FL="-DAX_PREEMPT_USER_SELFTEST"
 case "$mode" in
 run) ;;
@@ -20,7 +27,7 @@ nohook) FL="$FL -DAX_PREEMPT_USER_NOHOOK" ;;
 corrupt) FL="$FL -DAX_PREEMPT_USER_CORRUPT" ;;
 nogate)
 	if [ -n "$(git status --porcelain --untracked-files=no)" ]; then echo "nogate: dirty tree, commit or stash first" >&2; exit 2; fi
-	trap 'git checkout -- kernel/sched/preempt.c' EXIT INT TERM
+	restore_pre=1
 	python3 -I - <<'PY'
 f = "kernel/sched/preempt.c"
 old = " && (frame->cs & 3) && ax_sched_current()->sig_pending)"
@@ -31,7 +38,7 @@ PY
 	;;
 *) echo "unknown mode $mode" >&2; exit 2 ;;
 esac
-rm -rf "$B"; mkdir -p "$B"
+rm -f "$B/serial.log" "$B/axiovarn.iso" "$B/kernel.elf"
 KSRC_EXCLUDE="${KSRC_EXCLUDE:-}" \
 make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$FL" LDFLAGS=--wrap=kmain "$B/kernel.elf"
 KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" BUILD="$B" scripts/mkiso.sh >"$B/mkiso.log" 2>&1 || { cat "$B/mkiso.log"; exit 1; }
@@ -42,7 +49,7 @@ echo "qemu exit code: $rc (33 = pass, 35 = test failed)"
 # A guest that faults or hangs before its END marker dies silently (triple fault = QEMU reset, or timeout).
 if ! grep -aq 'AXV-TEST END preempt_user ' "$B/serial.log"; then
 	echo "AXV-TEST FAIL preempt_user.no-end-marker (guest died, reset or hung before finishing; rc=$rc)"
-	rm -rf "$B"; exit 1
+	exit 1
 fi
 ok=1
 case "$mode" in
@@ -54,7 +61,7 @@ esac
 if [ -n "$want" ]; then
 	[ "$rc" = 35 ] && grep -aq "AXV-TEST FAIL preempt_user.$want" "$B/serial.log" && ok=0
 	[ "$ok" = 0 ] && echo "negative control OK ($mode): failed by 'preempt_user.$want' as required"
-	rm -rf "$B"; exit $ok
+	exit $ok
 fi
 [ "$rc" = 33 ] && ! grep -aq 'AXV-TEST FAIL' "$B/serial.log" && ok=0
-rm -rf "$B"; exit $ok
+exit $ok
