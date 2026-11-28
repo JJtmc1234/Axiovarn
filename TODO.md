@@ -43,3 +43,6 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 
 ## T044 futex and threads in proc (P1, owner L05, added by Archie 2026-11-28)
 State AVAILABLE. Depends on T043 merged, T025 design review, L04 spinlock and percpu, L07 docs/fs/VFS-LOCKING.md. Today futex is ENOSYS and the proc adapter rejects every clone flag beyond VM|FILES, so musl pthread_create fails. First deliverable is a design note (clone flags CLONE_THREAD/SIGHAND/SETTLS/PARENT_SETTID/CHILD_CLEARTID/FS, FUTEX_WAIT/WAKE PRIVATE only for stage 1, timeouts, error table, SMP lock rules, wait primitive that hands the lock across the switch). No code before the note is merged.
+
+## T045 spawn-compat (P1, owner L05, added by Archie 2026-11-28)
+State AVAILABLE. musl posix_spawn, system() and popen() use clone(CLONE_VM|CLONE_VFORK|SIGCHLD = 0x4111) and wait4 __WCLONE; the proc adapter rejects both with EINVAL today. Small step ahead of T044: VM|VFORK|SIGCHLD plus __WCLONE, own QEMU or host-oracle evidence. Design note first, no code before it is merged.
