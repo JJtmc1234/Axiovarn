@@ -25,7 +25,7 @@ KCFLAGS_BASE := --target=$(KTARGET) -std=gnu11 -ffreestanding -fno-stack-protect
 CFLAGS  ?=
 # Config feed from the top-level Makefile (L02): -I$(BUILD)/generated -include ax/autoconf.h
 AX_CONFIG_CFLAGS ?=
-KLDFLAGS_BASE := -nostdlib -static -z max-page-size=0x1000 -T $(KLINKER) --no-dynamic-linker
+KLDFLAGS_BASE := -nostdlib -static -z max-page-size=0x1000 -T $(KLINKER) --no-dynamic-linker --fatal-warnings
 LDFLAGS ?=
 
 KSRC := $(shell find $(KERNEL_DIR) -name '*.c' 2>/dev/null | sort)
