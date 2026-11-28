@@ -27,11 +27,22 @@ OBJS += ioapic_impl.o
 IOAPIC_DEF := -DHAVE_IOAPIC
 endif
 OBJ = $(addprefix $(OUT)/,$(OBJS))
+# Core dumps: host-tests links the shared non-dumpable constructor (tests/common/ax_nodump.c, built by
+# make/hosttest.mk) by default. Opt out with NODUMP=0; a test that cannot link it must say why next to its rule.
+NODUMP ?= 1
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
+ifneq ($(NODUMP),0)
+AX_NODUMP_SRC := $(ROOT)/tests/common/ax_nodump.c
+AX_NODUMP_OBJ := $(OUT)/ax_nodump.o
+include $(ROOT)/make/hosttest.mk
+NODUMP_OBJ := $(AX_NODUMP_OBJ)
+endif
+.DEFAULT_GOAL := test
 .PHONY: test clean
 test: $(OUT)/host-tests
 	$(OUT)/host-tests $(SUITE)
-$(OUT)/host-tests: $(OBJ)
-	$(CC) $(CFLAGS) -o $@ $(OBJ)
+$(OUT)/host-tests: $(OBJ) $(NODUMP_OBJ)
+	$(CC) $(CFLAGS) -o $@ $(OBJ) $(NODUMP_OBJ)
 $(OUT)/%.o: %.c axtest.h
 	$(CC) $(CFLAGS) -I$(KSRC)/include -idirafter stubs -c -o $@ $<
 $(OUT)/test_gdt.o: test_gdt.c axtest.h
