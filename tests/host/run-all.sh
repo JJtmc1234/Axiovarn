@@ -22,7 +22,8 @@
 # removed on exit, including on INT/TERM/HUP.
 # Exit status: 0 if nothing failed (skips are fine), 1 if any failed, 2 on setup error.
 #
-# Env: CC (host compiler, default clang), TEST_TIMEOUT (seconds, default 120),
+# Env: AX_NODUMP_OBJ is exported to every run.sh (when the build succeeded): link it into the test binary.
+#      CC (host compiler, default clang), TEST_TIMEOUT (seconds, default 120),
 #      AX_HOST_TESTS_DIR (test root to scan, default tests/host; built-in
 #      printk/serial are only run when this is unset).
 
@@ -59,6 +60,16 @@ trap cleanup EXIT
 trap 'on_signal 130' INT
 trap 'on_signal 143' TERM
 trap 'on_signal 129' HUP
+
+# Shared non-dumpable constructor (tests/common/ax_nodump.c): built ONCE per run into the run's private scratch
+# dir and handed to every run.sh as $AX_NODUMP_OBJ (add it to the test's link line). A failed build only warns.
+if [ -f "$ROOT/tests/common/ax_nodump.c" ] && $CC -O2 -c -o "$T/ax_nodump.o" "$ROOT/tests/common/ax_nodump.c" 2>"$T/ax_nodump.err"; then
+  AX_NODUMP_OBJ=$T/ax_nodump.o; export AX_NODUMP_OBJ
+else
+  unset AX_NODUMP_OBJ
+  echo "run-all: warning: could not build tests/common/ax_nodump.o with $CC; AX_NODUMP_OBJ is not set" >&2
+  [ -s "$T/ax_nodump.err" ] && sed 's/^/  /' "$T/ax_nodump.err" >&2
+fi
 
 pass=0; fail=0; skip=0
 
