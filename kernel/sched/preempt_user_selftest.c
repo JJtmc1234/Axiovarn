@@ -45,14 +45,11 @@
 #include <ax/serial.h>
 #include <ax/limine.h>
 
-/* The hook receives L04's struct ax_regs *. W12's docs/USER-REGS-DESIGN.md says ax_user_regs has the identical 176-byte
- * layout; ax_user_regs stage 1 may rename or move the type, so pin exactly what this file relies on. */
-_Static_assert(sizeof(struct ax_regs) == 176, "ax_regs size");
-_Static_assert(offsetof(struct ax_regs, r13) == 16 && offsetof(struct ax_regs, r12) == 24, "ax_regs r13/r12");
-_Static_assert(offsetof(struct ax_regs, rdx) == 88, "ax_regs rdx");
-_Static_assert(offsetof(struct ax_regs, vector) == 120 && offsetof(struct ax_regs, error_code) == 128, "ax_regs vector/error_code");
-_Static_assert(offsetof(struct ax_regs, rip) == 136 && offsetof(struct ax_regs, cs) == 144, "ax_regs rip/cs");
-_Static_assert(offsetof(struct ax_regs, rflags) == 152 && offsetof(struct ax_regs, rsp) == 160 && offsetof(struct ax_regs, ss) == 168, "ax_regs rflags/rsp/ss");
+/* The hook receives L04's struct ax_regs * (W12: the hook type stays struct ax_regs *; ax_user_regs is only an overlay of the
+ * same 176 bytes). This file reads/writes r12, r13, rdx, rip, cs, rflags, rsp and ss of that frame: their offsets and
+ * the size are pinned by <ax/regs_layout.h> (AX_REGS_*, _Static_assert against the real struct), which every user of the
+ * frame layout includes, so this file repeats no numbers. */
+#include <ax/regs_layout.h>
 
 void ax_idt_init(void);
 void ax_exceptions_init(void);
