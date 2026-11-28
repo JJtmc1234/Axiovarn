@@ -35,7 +35,7 @@ while getopts "i:t:l:b:c:p" o; do
   case $o in
     i) ISO=$OPTARG ;; t) TIMEOUT=$OPTARG ;; l) LOG=$OPTARG ;;
     b) BANNER=$OPTARG ;; c) CHECK_ONLY=$OPTARG ;; p) NO_PANIC=1 ;;
-    *) sed -n '2,19p' "$0"; exit 1 ;;
+    *) awk 'NR>2 { if (/^#/) { sub(/^# ?/, ""); print } else exit }' "$0"; exit 1 ;;
   esac
 done
 
