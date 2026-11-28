@@ -161,7 +161,7 @@ int main(void)
     memset(um, 0, sizeof um);
     check("ioctl_tcgets_console", call(AX_SYS_ioctl, 1, AX_TCGETS, UBASE) == 0 && (um[12] & 0x0A) == 0x0A /* ICANON|ECHO */);
     check("ioctl_winsz_default", call(AX_SYS_ioctl, 1, AX_TIOCGWINSZ, UBASE + 64) == 0 && um[64] == 25 && um[66] == 80);
-    check("ioctl_nonconsole_enotty", call(AX_SYS_ioctl, 9, AX_TCGETS, UBASE) == -AX_ENOTTY);
+    check("ioctl_unbound_fd9_ebadf", call(AX_SYS_ioctl, 9, AX_TCGETS, UBASE) == -AX_EBADF);
     check("ioctl_tcgets_efault", call(AX_SYS_ioctl, 1, AX_TCGETS, 0x5000) == -AX_EFAULT);
     check("arch_prctl_set_get_fs", call(AX_SYS_arch_prctl, AX_ARCH_SET_FS, 0x7000, 0) == 0 && fsb == 0x7000
           && call(AX_SYS_arch_prctl, AX_ARCH_GET_FS, UBASE + 128, 0) == 0 && um[128] == 0 && um[129] == 0x70);
@@ -383,6 +383,24 @@ int main(void)
       check("rev8_without_backends_enosys", call(AX_SYS_fcntl, 0, AX_F_GETFD, 0) == -AX_ENOSYS && call(AX_SYS_geteuid,0,0,0) == -AX_ENOSYS && call(AX_SYS_umask,0,0,0) == -AX_ENOSYS
           && call(AX_SYS_stat, UBASE + 2500, UBASE + 2600, 0) == -AX_ENOSYS && call(AX_SYS_getcwd, UBASE, 8, 0) == -AX_ENOSYS && call(AX_SYS_chdir, UBASE + 2900, 0, 0) == -AX_ENOSYS
           && call(AX_SYS_vfork, 0, 0, 0) == -AX_ENOSYS);
+    }
+    /* ---- L10-W12 findings (1)-(3): behaviour probes against the Linux oracle ---- */
+    {
+      uint64_t iv[2];
+      iv[0] = UBASE; iv[1] = 1ULL << 63; memcpy(um + 4000, iv, 16);
+      check("writev_single_len_2p63_einval", call(AX_SYS_writev, 1, UBASE + 4000, 1) == -AX_EINVAL);
+      iv[1] = UINT64_MAX; memcpy(um + 4000, iv, 16);
+      check("writev_single_len_u64max_einval", call(AX_SYS_writev, 1, UBASE + 4000, 1) == -AX_EINVAL);
+      iv[1] = (uint64_t)INT64_MAX; memcpy(um + 4000, iv, 16);
+      check("writev_single_len_int64max_efault", call(AX_SYS_writev, 1, UBASE + 4000, 1) == -AX_EFAULT);
+      { uint64_t two[4] = { UBASE, (uint64_t)INT64_MAX, UBASE, 1 }; memcpy(um + 4016, two, 32);
+        check("writev_sum_overflow_first_iov_efault_not_einval", call(AX_SYS_writev, 1, UBASE + 4016, 2) == -AX_EFAULT); }
+      iv[0] = 1; iv[1] = 4; memcpy(um + 4000, iv, 16);
+      check("writev_base_0x1_efault_via_fixup", call(AX_SYS_writev, 1, UBASE + 4000, 1) == -AX_EFAULT);
+      check("write_ptr_0x1_efault_via_fixup", call(AX_SYS_write, 1, 1, 4) == -AX_EFAULT);
+      check("ioctl_fd_minus1_ebadf", call(AX_SYS_ioctl, (uint64_t)-1, AX_TCGETS, UBASE) == -AX_EBADF);
+      check("ioctl_fd_int_max_plus1_ebadf", call(AX_SYS_ioctl, 1ULL << 31, AX_TCGETS, UBASE) == -AX_EBADF);
+      check("ioctl_fd_minus1_ebadf_even_with_ioctl_op", call(AX_SYS_ioctl, (uint64_t)-1, 0x5401, UBASE) == -AX_EBADF);
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);

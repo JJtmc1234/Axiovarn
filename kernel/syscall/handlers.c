@@ -444,6 +444,7 @@ ax_sysret_t ax_do_ioctl(const ax_syscall_frame_t *f)
     int64_t fd = (int64_t)f->arg[0];
     uint64_t cmd = f->arg[1] & 0xFFFFFFFFu, uarg = f->arg[2];
     int console = OPS && OPS->console_write && fd >= 0 && fd <= 2;
+    if (f->arg[0] > 0x7fffffffu) return AX_ERR(AX_EBADF);   /* fd -1 or above INT_MAX: EBADF before any lookup, as Linux */
     if (console && cmd == AX_TCGETS) {
         uint8_t t[36];
         default_termios(t);
@@ -456,6 +457,7 @@ ax_sysret_t ax_do_ioctl(const ax_syscall_frame_t *f)
         return ax_copy_to_user(uarg, ws, sizeof ws) < 0 ? AX_ERR(AX_EFAULT) : 0;
     }
     if (OPS && OPS->ioctl) return OPS->ioctl(fd, cmd, uarg);
+    if (!OPS->fds_bound && !console) return AX_ERR(AX_EBADF);   /* no fd table: fd 3.. is not open, as read/write/lseek say */
     return console ? AX_ERR(AX_EINVAL) : AX_ERR(AX_ENOTTY);
 }
 
