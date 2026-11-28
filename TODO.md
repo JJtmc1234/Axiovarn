@@ -24,3 +24,4 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T018 | P3 | AVAILABLE | | Wayland, desktop and PipeWire research notes |
 | T019 | P4 | AVAILABLE | | Cross architecture executable translation research |
 | T020 | P1 | AVAILABLE | | Kernel random number generator and entropy source, needed for AT_RANDOM and stack protection (requested by L05-W13) |
+| T021 | P1 | CLAIMED | L07 | tty layer: struct tty, termios, winsize, line discipline, pty pair, console binding (needs T007) |

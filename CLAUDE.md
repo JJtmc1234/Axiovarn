@@ -26,6 +26,7 @@ Archie plus 16 leads (L01 to L16) plus 240 workers (L01-W01 to L16-W15), 15 per 
 - Never commit real disk serial numbers, device names, hostnames, home paths or personal data. Tests use fake values. Audit a branch before it goes to Archie.
 - /tmp is a RAM-backed tmpfs on Mother. Never write generated images, ISOs, fuzz corpora, QEMU logs or scratch worktrees there. Use ~/.cache/axiovarn/<your id>/ instead, keep it under 5 GB per agent, and delete it after each run. Fuzzers and test generators must take an output size cap.
 - Never open GUI windows. Run QEMU with `-display none` (or `-nographic`) and a serial log. Never start virt-manager, virt-viewer or any desktop program. The desktop belongs to JJ and a stolen focus interrupts him.
+- Tests that crash a process on purpose (kill -SEGV, abort, null deref) must run with `ulimit -c 0` so no core dump is written. Core dumps trigger crash notifications on JJ's desktop. Agent sessions now start with core dumps off.
 - Do not publish, change DNS or touch hosting without JJ's authorization.
 
 ## Chain of command
