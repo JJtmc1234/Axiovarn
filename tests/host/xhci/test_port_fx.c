@@ -133,8 +133,8 @@ static void t_good(int ctx64)
 
 static void t_reset(void)
 {
-	uint8_t desc[18]; int k, modes[2] = { FX_PR_NEVER, FX_PR_FAIL };
-	for (k = 0; k < 2; k++) {
+	uint8_t desc[18]; int k, modes[4] = { FX_PR_NEVER, FX_PR_FAIL, FX_PR_NOPED, FX_PR_BADPLS };
+	for (k = 0; k < 4; k++) {
 		printf("MOCK TEST port reset mode %d (fake xHCI model, not hardware)\n", modes[k]);
 		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 		fx_port_set_reset(FX_CUR, 1, modes[k], 50000);
@@ -153,12 +153,16 @@ static void t_reset_timing_and_speed(void)
 	fx_port_set_reset(FX_CUR, 1, FX_PR_OK, 30000);
 	CHECK_EQ(bring(), 0); CHECK_EQ(ax_xhci_dev_info(0, &d), 0); CHECK_EQ(d.vendor, 7); CHECK_EQ(n_warn, 0);
 	clean(); done(); CHECK_EQ(live, 0);
-	SUITE("port reports an undefined speed id (6) after reset");
-	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 7, 8, desc);
-	if (fx_port_attach(FX_CUR, 1, (enum fx_speed)6, desc) == 0) {
-		CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_get_stats(FX_CUR)->doorbell_slot, 0);
-	} else printf("  NOT RUN: W08 fake rejects speed id 6 in fx_port_attach (needs a post-reset speed override)\n");
-	clean(); done(); CHECK_EQ(live, 0);
+	{
+		int ids[3] = { 0, 6, 15 }, k;
+		for (k = 0; k < 3; k++) {
+			printf("MOCK TEST port reports speed id %d after reset (fake xHCI model, not hardware)\n", ids[k]);
+			fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 7, 8, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+			fx_port_set_speed_after_reset(FX_CUR, 1, ids[k]);
+			CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_get_stats(FX_CUR)->doorbell_slot, 0);
+			clean(); done(); CHECK_EQ(live, 0);
+		}
+	}
 }
 
 static void t_cmd_fail(void)
@@ -181,11 +185,11 @@ static void t_cmd_fail(void)
 
 static void t_bad_slot_id(void)
 {
-	uint8_t desc[18]; uint8_t ids[1] = { 200 }; int k;
-	for (k = 0; k < 1; k++) {
+	uint8_t desc[18]; uint8_t ids[2] = { 0, 200 }; int k;
+	for (k = 0; k < 2; k++) {
 		printf("MOCK TEST Enable Slot returns slot id %u (fake xHCI model, not hardware)\n", ids[k]);
 		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
-		fx_script_slot_id(FX_CUR, ids[k]);
+		fx_script_slot_id_force(FX_CUR, ids[k]);
 		CHECK_EQ(bring(), 0); NOINFO(0); CHECK(n_warn >= 1);
 		CHECK_EQ(fx_addr_count(FX_CUR), 0);                            /* never got as far as Address Device */
 		clean(); done(); CHECK_EQ(live, 0);
@@ -231,6 +235,11 @@ static void t_xfer_faults(void)
 		NOINFO(0); CHECK(n_warn >= 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0);
 		clean(); done(); CHECK_EQ(live, 0);
 	}
+	printf("MOCK TEST transfer event reports a residual larger than the request (fake xHCI model, not hardware)\n");
+	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+	fx_fault(FX_CUR, FX_F_XFER_RESIDUAL, 1000, 1);
+	xhci_enumerate_ports(&X); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0); clean(); done(); CHECK_EQ(live, 0);
 	printf("MOCK TEST stale transfer event for a TRB we did not enqueue (fake xHCI model, not hardware)\n");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
