@@ -6,9 +6,12 @@
 #include <ax/arch_user.h>
 static int fails;
 #define CHECK(name, cond) do { int ok = !!(cond); printf("AXV-TEST %s host-fixup.%s\n", ok ? "PASS" : "FAIL", name); if (!ok) fails++; } while (0)
+/* host tests never leave core dumps: set in an early constructor (before main, after the sanitizer runtime init), because a crash between
+ * sanitizer init and main would otherwise still dump. Verified with `coredumpctl list --since -1min`. */
+static void __attribute__((constructor(101))) no_core_dump(void) { prctl(PR_SET_DUMPABLE, 0); }
+
 int main(void)
 {
-	prctl(PR_SET_DUMPABLE, 0);   /* host tests never leave core dumps */
 	printf("AXV-TEST BEGIN host-fixup\n");
 	const struct ax_fixup t[] = { { 0x1000, 0x1010 }, { 0x2000, 0x2008 }, { 0x3000, 0x3004 } };
 	const struct ax_fixup *e = t + 3;

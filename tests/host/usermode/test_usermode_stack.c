@@ -9,9 +9,12 @@
 static int fails;
 #define CHECK(name, cond) do { int ok = !!(cond); printf("AXV-TEST %s host-usermode.%s\n", ok ? "PASS" : "FAIL", name); if (!ok) fails++; } while (0)
 
+/* host tests never leave core dumps: set in an early constructor (before main, after the sanitizer runtime init), because a crash between
+ * sanitizer init and main would otherwise still dump. Verified with `coredumpctl list --since -1min`. */
+static void __attribute__((constructor(101))) no_core_dump(void) { prctl(PR_SET_DUMPABLE, 0); }
+
 int main(void)
 {
-	prctl(PR_SET_DUMPABLE, 0);   /* host tests never leave core dumps */
 	printf("AXV-TEST BEGIN host-usermode\n");
 	CHECK("star", AX_STAR_VALUE == 0x0013000800000000ULL);
 	CHECK("sysret_ss", ((AX_STAR_VALUE >> 48) + 8) == AX_SEL_UDATA);   /* exact: STAR must carry RPL 3 itself (SS was 0x18 after SYSRET with base 0x10, measured on AMD) */
