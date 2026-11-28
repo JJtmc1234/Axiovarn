@@ -21,8 +21,9 @@ fi
 # Real kernel headers win over the stubs when present (quoted includes also find kernel/drivers/usb first).
 INC="-Ikernel/include -Ikernel/drivers/usb -Itests/host/usb/stubs"
 # xhci_port.c's own directory is searched first for quoted includes; when SRC is a copy, add the real dir explicitly.
-$CC -std=gnu11 -g -O1 -Wall -Wextra -Werror -Wno-unused-parameter $SAN $INC -o "$T/test_port" tests/host/usb/test_port.c "$SRC" || exit 1
+$CC -std=gnu11 -g -O1 -fno-pie -no-pie -Wall -Wextra -Werror -Wno-unused-parameter $SAN $INC -o "$T/test_port" tests/host/usb/test_port.c "$SRC" || exit 1
 ulimit -c 0
+[ -z "${BIN_OUT:-}" ] || cp "$T/test_port" "$BIN_OUT"
 # The mock keeps successful devices' rings/contexts between scenarios on purpose; leak accounting is done by live_dma/live_rings checks.
-export ASAN_OPTIONS=detect_leaks=0
+export ASAN_OPTIONS=detect_leaks=0:handle_segv=0:handle_abort=0:handle_sigbus=0:handle_sigill=0:handle_sigfpe=0
 "$T/test_port"

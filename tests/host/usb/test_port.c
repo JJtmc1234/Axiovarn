@@ -5,13 +5,15 @@
  * transfers that DMA a scripted device descriptor. It is independent of W08's fake controller and of
  * W05/W06's real code: it replaces W05's accessors and W06's ring layer with scripted stand-ins.
  * Build/run: tests/host/usb/run.sh. Mutants: tests/host/usb/mutate.sh. */
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 #include <stdint.h>
-#include <sys/prctl.h>
+#define _GNU_SOURCE
 #include <signal.h>
+#include <ucontext.h>
 #include <unistd.h>
 #include <ax/types.h>
 #include <ax/log.h>
@@ -20,13 +22,27 @@
 #include "xhci_core.h"
 #include "xhci_ring.h"
 
-/* No core dumps ever (a dump pops a notification on the desktop): first action of the process, before main. */
-static void crash_exit(int sig) { (void)sig; _exit(99); }   /* a broken mutant exits with 99 instead of dying by signal */
-static void __attribute__((constructor)) no_dumps(void)
+/* No core dumps ever (a dump pops a notification on the desktop). nodump.h: prctl(PR_SET_DUMPABLE,0) and
+ * RLIMIT_CORE=0 from a constructor, before main. On top of that, crash signals become exit 99 with one line
+ * naming the signal, the faulting address and the instruction pointer, so a broken mutant is reported, not dumped. */
+#include "../random/nodump.h"
+static void put_hex(char *d, unsigned long v) { int i; for (i = 15; i >= 0; i--) { *d++ = "0123456789abcdef"[(v >> (i * 4)) & 15]; } *d = 0; }
+static void crash_exit(int sig, siginfo_t *si, void *uc_)
 {
-	int sigs[] = { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL }; unsigned k;
-	prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
-	for (k = 0; k < sizeof sigs / sizeof sigs[0]; k++) signal(sigs[k], crash_exit);
+	ucontext_t *uc = uc_; char m[96] = "CRASH sig=  addr=0x"; char h[17]; unsigned long rip = 0;
+#ifdef REG_RIP
+	rip = (unsigned long)uc->uc_mcontext.gregs[REG_RIP];
+#endif
+	m[11] = (char)('0' + sig / 10); m[12] = (char)('0' + sig % 10);
+	put_hex(h, (unsigned long)si->si_addr);
+	{ size_t n = strlen(m); memcpy(m + n, h, 16); n += 16; memcpy(m + n, " rip=0x", 7); n += 7; put_hex(h, rip); memcpy(m + n, h, 16); n += 16; m[n++] = '\n'; (void)!write(1, m, n); }
+	_exit(99);
+}
+static void __attribute__((constructor)) crash_handlers(void)
+{
+	int sigs[] = { SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL }; unsigned k; struct sigaction sa;
+	memset(&sa, 0, sizeof sa); sa.sa_sigaction = crash_exit; sa.sa_flags = SA_SIGINFO; sigemptyset(&sa.sa_mask);
+	for (k = 0; k < sizeof sigs / sizeof sigs[0]; k++) sigaction(sigs[k], &sa, NULL);
 }
 
 static int n_pass, n_fail;

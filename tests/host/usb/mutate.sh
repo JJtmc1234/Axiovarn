@@ -18,10 +18,14 @@ while IFS='|' read -r name expr; do
   idx=$((idx+1)); [ -z "${ONE:-}" ] || [ "$ONE" = "$idx" ] || continue
   sed "$expr" "$SRC" > "$T/mut.c"
   if cmp -s "$SRC" "$T/mut.c"; then echo "BAD MUTANT (no change): $name"; bad=$((bad+1)); continue; fi
-  SRC="$T/mut.c" AX_SAN=0 tests/host/usb/run.sh >"$T/out.txt" 2>&1; rc=$?
+  BIN_OUT="$T/mutbin" SRC="$T/mut.c" AX_SAN=0 tests/host/usb/run.sh >"$T/out.txt" 2>&1; rc=$?
   if [ "$rc" -eq 0 ]; then
     echo "MISSED:  $name"; missed=$((missed+1))
-  elif grep -q '  FAIL \|RUNAWAY' "$T/out.txt" || [ "$rc" -eq 99 ]; then
+  elif [ "$rc" -eq 99 ]; then
+    rip=$(sed -n 's/.*rip=0x\([0-9a-f]*\).*/\1/p' "$T/out.txt" | head -1)
+    where=$(addr2line -f -e "$T/mutbin" "0x$rip" 2>/dev/null | tr '\n' ' ')
+    echo "caught:  $name (crash exit 99; $(grep -m1 CRASH "$T/out.txt"); at: $where)"; caught=$((caught+1))
+  elif grep -q '  FAIL \|RUNAWAY' "$T/out.txt"; then
     echo "caught:  $name ($(grep -c '  FAIL \|RUNAWAY' "$T/out.txt") failing checks, exit $rc)"; caught=$((caught+1))
   else
     echo "BAD MUTANT (does not build or crashed, not a test failure): $name"; bad=$((bad+1))
