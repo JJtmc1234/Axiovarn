@@ -2,6 +2,8 @@
  * Pure FIFO round-robin on one CPU. All entry points run with IRQs off. */
 #include <ax/sched.h>
 #include <ax/alloc.h>
+#include <ax/errno_internal.h>
+#include <ax/log.h>
 
 /* The allocator (T005) may not exist yet: reference it weakly so the scheduler links and
  * works with ax_thread_create_static() alone. ax_thread_create() fails (NULL) without it. */
@@ -242,10 +244,52 @@ int ax_sched_wake(struct ax_thread *t)
 	return woke;
 }
 
+int ax_sched_block_intr(void)
+{
+	uint64_t f = ax_sched_irq_save();
+	int rc = 0;
+	if (current->sig_pending) {            /* checked with IRQs off: a signal cannot slip in before we sleep */
+		rc = -AX_ERESTARTSYS;
+	} else if (current->wake_pending) {    /* stale plain-wake token: consume, return 0 (caller re-checks) */
+		current->wake_pending = 0;
+	} else {
+		current->intr_hit = 0;
+#ifndef AX_SCHED_TEST_STALE_INTR           /* negative control only: leaves intr_ok set after the sleep */
+		current->intr_ok = 1;
+		current->state = AX_THREAD_BLOCKED;
+		schedule();
+		current->intr_ok = 0;
+#else
+		current->intr_ok = 1;
+		current->state = AX_THREAD_BLOCKED;
+		schedule();
+#endif
+		if (current->intr_hit) rc = -AX_ERESTARTSYS;
+	}
+	current->intr_hit = 0;
+	ax_sched_irq_restore(f);
+	return rc;
+}
+
+int ax_sched_wake_intr(struct ax_thread *t)
+{
+	int woke = 0;
+	uint64_t f = ax_sched_irq_save();
+	if (t && t != &idle_thread && t->state == AX_THREAD_BLOCKED && t->intr_ok) {
+		t->intr_ok = 0;
+		t->intr_hit = 1;
+		rq_push(t);
+		woke = 1;
+	}
+	ax_sched_irq_restore(f);
+	return woke;
+}
+
 void ax_thread_exit(int code)
 {
 	(void)ax_sched_irq_save();       /* never restored: this thread is gone */
 	struct ax_thread *me = current;
+	if (me->waiter) ax_panic("ax_thread_exit: thread %lu still linked on a wait queue", (unsigned long)me->id);
 	me->exit_code = code;
 	me->state = AX_THREAD_ZOMBIE;
 	me->next = zombies; zombies = me;

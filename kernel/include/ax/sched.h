@@ -28,6 +28,8 @@ enum ax_thread_state {
 
 struct ax_task;          /* process object, defined by the process model (W11) */
 
+struct ax_waiter;                /* W09 wait-queue node (ax/preempt.h), only a pointer is kept here */
+
 struct ax_thread {
 	uint64_t rsp;                    /* MUST be first: saved kernel RSP, used by switch asm */
 	uint64_t id;                     /* 0 = idle/boot thread */
@@ -45,6 +47,10 @@ struct ax_thread {
 	uint64_t fs_base;                /* saved user FS base (musl TLS), valid when has_user */
 	uint64_t kstack_top;             /* RSP0 value for this thread's kernel stack, set at create */
 	int wake_pending;                /* a wake arrived while not BLOCKED: next block() returns at once */
+	uint8_t sig_pending;             /* set/cleared by the signal layer (pending & ~blocked != 0); read by block_intr */
+	uint8_t intr_ok;                 /* 1 only while inside ax_sched_block_intr's sleep: wake_intr may wake us */
+	uint8_t intr_hit;                /* wake_intr woke us: block_intr returns -AX_ERESTARTSYS */
+	struct ax_waiter *waiter;        /* owned by waitq (W09); must be NULL when the thread exits */
 	int static_mem;                  /* 1: struct and stack are caller-owned, never freed */
 	uint64_t switches;               /* times this thread was switched in (diagnostics) */
 };
@@ -119,6 +125,18 @@ void ax_thread_exit(int code) __attribute__((noreturn));
 /* Block the calling thread (state BLOCKED, not on the run queue) and run another.
  * Returns after another context calls ax_sched_wake() on it. */
 void ax_sched_block(void);
+
+/* Interruptible block. With IRQs off: if current->sig_pending return -AX_ERESTARTSYS at once (no sleep);
+ * else sleep like ax_sched_block() with intr_ok set. Returns -AX_ERESTARTSYS if ax_sched_wake_intr() woke
+ * us, else 0 (plain wake, or a stale wake_pending token consumed: like block(), callers must loop on their
+ * condition). intr_ok/intr_hit are cleared on EVERY return path. -AX_ERESTARTSYS is kernel-internal and
+ * must be converted before reaching user space. Lock order: waitq -> sched only; sched never calls waitq. */
+int ax_sched_block_intr(void);
+
+/* Signal wake: if t is BLOCKED inside block_intr (intr_ok) make it READY, set intr_hit, return 1. Otherwise
+ * do nothing and return 0: it never sets wake_pending (a running thread sees sig_pending on its next
+ * block_intr). IRQ-safe, no allocation. */
+int ax_sched_wake_intr(struct ax_thread *t);
 
 /* Make a BLOCKED thread READY and return 1. If the thread is not BLOCKED (READY or RUNNING) the wake is
  * remembered (wake_pending) and 0 is returned: the thread's next ax_sched_block() returns immediately
