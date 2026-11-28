@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # syscall-compat: time group (T014, L10-W14)
 
 Source: `time.c`, one static freestanding executable built with `framework/common.sh` flags.

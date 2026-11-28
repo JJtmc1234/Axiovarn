@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ps on Axiovarn (plan, L05-W06)
 
 Status: step 2 DONE (axps.c, build-axps.sh): HOST-TESTED against a MOCK kernel only (11 AXV-TEST pass); the real static musl binary also runs on this Linux host and takes the ENOSYS path. Kernel side of ax_procinfo does not exist; NOT QEMU-TESTED. Archie confirmed the 4096 draft as a documented native extension.
