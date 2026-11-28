@@ -13,6 +13,7 @@ SRC=kernel/drivers/usb/xhci_port.c
 killed=0; crashed=0; missed=0; known=0; bad=0; idx=0
 # Survivors we understand. Anything else that survives is a failure. Reasons are printed with each.
 why() { case "$1" in
+  'no health check before each command'|'Disable Slot sent to a dead controller') echo 'equivalent since W06 xhci_cmd refuses to ring DB0 on HCH/HSE (XHCI_E_DEAD); our check is a second line of defence and keeps the log line ours' ;;
   'slot id range not checked') echo 'equivalent: W06 xhci_cmd already rejects slot ids outside 1..max_slots (XHCI_E_PROTO); ours is a second line of defence' ;;
   'short 8-byte header accepted') echo 'equivalent while the descriptor buffer is zeroed: bMaxPacketSize0 then reads 0 and is rejected anyway' ;;
   'no reclaim of EP0 ring') echo 'not observable through the public API: 6 TRBs of a 64-TRB ring are used per device' ;;
