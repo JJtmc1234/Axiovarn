@@ -18,6 +18,11 @@ done
 chk "pass: exit 0" '[ "$(cat $W/pass.rc)" = 0 ]'
 chk "pass: SUMMARY pass=8 fail=0 skip=1" 'grep -qx "SUMMARY pass=8 fail=0 skip=1" $W/pass.out'
 chk "pass: scratch removed" '[ -z "$(ls -A $W/s-pass)" ]'
+# -Werror include-both proof: axt.h + <ax/abi_types.h> + axt_linux.h, no redefinition.
+$AXT_CC $AXT_CFLAGS -Werror "$FW_DIR/selftest/includeboth.c" -o "$W/incboth" 2>"$W/incboth.err"; ibrc=$?
+chk "include-both: compiles under -Werror" '[ $ibrc = 0 ]'
+[ $ibrc = 0 ] && { "$W/incboth" "$W/ib-root" >"$W/incboth.out" 2>&1; chk "include-both: runs, pass=1" 'grep -qx "SUMMARY pass=1 fail=0 skip=0" $W/incboth.out'; }
+[ $ibrc = 0 ] || cat "$W/incboth.err"
 # run-host.sh timeout: a hanging group (with a hanging child) must be TIMEOUT, rc != 0, no process left.
 AXT_CACHE=$W AXT_TIMEOUT=2 bash "$FW_DIR/run-host.sh" "$FW_DIR/selftest/hang.c" >"$W/hang.out" 2>&1; echo $? >"$W/hang.rc"
 chk "timeout: reported TIMEOUT" 'grep -q "^TIMEOUT selftest-hang" $W/hang.out'
