@@ -7,7 +7,7 @@ CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra -static -fno-pie -no-pie
 LDLIBS ?=
 OUT ?= build
-TESTS = hello argv_env malloc_free string errno_test stdio axv-run-tests
+TESTS = hello argv_env malloc_free string errno_test stdio sigstatus axv-run-tests
 
 all: $(addprefix $(OUT)/,$(TESTS))
 $(OUT)/axv-run-tests: runner.c

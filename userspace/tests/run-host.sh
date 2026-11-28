@@ -33,5 +33,8 @@ for t in $TESTS; do
     }
     function bad(m) { print "  BAD " m; bad_n++ }' || rc=1
 done
+# Wait-status oracle for crashing children. Crash-safe: each child sets and verifies
+# PR_SET_DUMPABLE 0 before crashing (no core / coredump entry). Plain output, not AXV-TEST.
+if [ -x "$BUILD/sigstatus" ]; then echo "== sigstatus"; "$BUILD/sigstatus" || rc=1; fi
 [ $rc -eq 0 ] && echo "ALL OK" || echo "FAILURES"
 exit $rc
