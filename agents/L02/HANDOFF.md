@@ -1,4 +1,4 @@
 # L02 HANDOFF
-On confirmation, assign: W01 linker/entry, W02 Limine config+ISO, W03 serial+kprintf, W04 Makefile,
-W05 Kconfig, W06 OVMF run/debug scripts, W07 test harness, W08 serial log capture, W09 test runner,
-W10 docs, W11-W15 review/integration. Relay Axiovarn rename and rules (CLAUDE.md) to workers.
+Waiting on W01..W10 to commit. Then: ping reviewers W11-W14, ping W15 for integration, collect real output of
+make defconfig/menuconfig/oldconfig/modules/iso/run/debug/test/clean and the 4 profiles, send Archie branch + output.
+Note: harness exit code 3 (harness error) must pass through make test unchanged.
