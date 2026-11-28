@@ -17,3 +17,5 @@ FL="-std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel/inclu
 "$CC" $FL tests/host/usermode/test_usermode_stack.c kernel/arch/x86_64/usermode_stack.c -o "$T/stack"
 "$T/fixup"
 "$T/stack"
+"$CC" $FL tests/host/usermode/test_user_range.c -o "$T/urange"
+"$T/urange"

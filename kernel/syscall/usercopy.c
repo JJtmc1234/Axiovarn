@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* User memory access: range check here, fault-safe copy via the arch primitive. */
 #include <ax/syscall_dispatch.h>
+#include <ax/paging.h>
+
+_Static_assert(AX_USER_RANGE_MIN == AX_USER_MIN && AX_USER_RANGE_MAX == AX_USER_MAX, "user range constants must match paging.h");
 
 extern const ax_syscall_ops_t *ax_ops;
 #define PAGE_SZ 4096ULL

@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include <ax/syscall.h>
 #include <ax/abi_types.h>
+#include <ax/user_range.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -114,7 +115,7 @@ const ax_syscall_entry_t *ax_syscall_lookup(uint64_t nr);
  */
 static inline int ax_user_range_ok(uint64_t p, uint64_t len)
 {
-    return p <= AX_USER_TOP && len <= AX_USER_TOP - p;
+    return ax_user_range_valid(p, len);   /* shared predicate, <ax/user_range.h> */
 }
 
 /*

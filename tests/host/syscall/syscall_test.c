@@ -270,7 +270,7 @@ int main(void)
       check("pipe2_backend_error_passthrough", call(AX_SYS_pipe2, UBASE, AX_O_NONBLOCK, 0) == -AX_EMFILE);
       check("pipe_range_efault_before_backend", call(AX_SYS_pipe, AX_USER_TOP - 4, 0, 0) == -AX_EFAULT);
       nclosed = 0;
-      check("pipe_copy_fault_closes_both_fds", call(AX_SYS_pipe, 0x5000, 0, 0) == -AX_EFAULT && nclosed == 2 && closed[0] == 3 && closed[1] == 4);
+      check("pipe_copy_fault_closes_both_fds", call(AX_SYS_pipe, 0x400000, 0, 0) == -AX_EFAULT && nclosed == 2 && closed[0] == 3 && closed[1] == 4);
       check("dup3_same_fd_einval", call(AX_SYS_dup3, 5, 5, 0) == -AX_EINVAL);
       check("dup3_bad_flags_einval", call(AX_SYS_dup3, 5, 6, 0x1) == -AX_EINVAL);
       check("dup3_no_op_falls_back_to_dup2", call(AX_SYS_dup3, 5, 6, 0) == 1006);
@@ -485,7 +485,7 @@ int main(void)
       check("ioctl_bad_range_efault_no_op", IOC(AX_TCGETS, AX_USER_TOP - 8) == -AX_EFAULT && io_calls == 0);
       check("ioctl_copy_in_fault_efault_no_op", IOC(AX_TCSETS, 0x5000) == -AX_EFAULT && io_calls == 0);
       /* copy-out fault: the op ran */
-      check("ioctl_copy_out_fault_efault_op_ran", IOC(AX_TCGETS, 0x5000) == -AX_EFAULT && io_calls == 1);
+      check("ioctl_copy_out_fault_efault_op_ran", IOC(AX_TCGETS, 0x400000) == -AX_EFAULT && io_calls == 1);
       /* op error: no copy-out, error passed; absurd result clamped */
       memset(um + 100, 'x', 64); io_ret = -AX_EPERM;
       check("ioctl_op_error_passthrough_no_copy_out", IOC(AX_TCGETS, UBASE + 100) == -AX_EPERM && um[100] == 'x');

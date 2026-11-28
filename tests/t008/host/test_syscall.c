@@ -80,7 +80,8 @@ int main(void)
 
 	/* --- user pointer range check (pure logic) --- */
 	T_CHECK("range_ok_basic", ax_user_range_ok(0x10000, 4096) && ax_user_range_ok(0, 0));
-	T_CHECK("range_ends_at_top", ax_user_range_ok(AX_USER_TOP - 1, 1) && !ax_user_range_ok(AX_USER_TOP - 1, 2));
+	/* usercheck: the last mappable user byte is below AX_USER_MAX = 0x7FFFFFFFF000 (shared predicate, kernel/include/ax/user_range.h); AX_USER_TOP (0x800000000000) is only the len == 0 limit */
+	T_CHECK("range_ends_at_top", ax_user_range_ok(0x00007FFFFFFFF000ULL - 1, 1) && !ax_user_range_ok(0x00007FFFFFFFF000ULL - 1, 2) && !ax_user_range_ok(AX_USER_TOP - 1, 1));
 	T_CHECK("range_top_len0", ax_user_range_ok(AX_USER_TOP, 0) && !ax_user_range_ok(AX_USER_TOP + 1, 0));
 	T_CHECK("range_kernel_addr_rejected", !ax_user_range_ok(0xFFFF800000000000ULL, 1) && !ax_user_range_ok(0xFFFFFFFFFFFFFFFFULL, 1));
 	T_CHECK("range_wrap_rejected", !ax_user_range_ok(0x1000, 0xFFFFFFFFFFFFFFFFULL) && !ax_user_range_ok(0xFFFFFFFFFFFFF000ULL, 0x2000));

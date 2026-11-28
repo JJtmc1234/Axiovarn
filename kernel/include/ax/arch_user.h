@@ -7,6 +7,7 @@
 #define AX_ARCH_USER_H
 #include <stddef.h>
 #include <stdint.h>
+#include <ax/user_range.h>
 
 int ax_arch_copy_from_user(void *kdst, uint64_t usrc, size_t n);
 int ax_arch_copy_to_user(uint64_t udst, const void *ksrc, size_t n);
@@ -20,6 +21,6 @@ uint64_t ax_arch_get_fs_base(void);
 /* Pure helper, host testable: is [p, p+len) wholly in the user half? */
 static inline int ax_arch_user_range_ok(uint64_t p, uint64_t len)
 {
-	return p <= 0x0000800000000000ULL && len <= 0x0000800000000000ULL - p;
+	return ax_user_range_valid(p, len);   /* shared predicate, <ax/user_range.h> */
 }
 #endif

@@ -341,7 +341,7 @@ ax_sysret_t ax_do_brk(const ax_syscall_frame_t *f)
 ax_sysret_t ax_do_mmap(const ax_syscall_frame_t *f)
 {
     if (!OPS || !OPS->mmap) return ENOSYS_R;
-    if (f->arg[1] == 0 || !ax_user_range_ok(f->arg[0], f->arg[1])) return AX_ERR(AX_EINVAL);
+    if (f->arg[1] == 0 || (f->arg[0] && !ax_user_range_ok(f->arg[0], f->arg[1]))) return AX_ERR(AX_EINVAL);   /* hint 0 = kernel chooses (musl malloc) */
     return OPS->mmap(f->arg[0], f->arg[1], f->arg[2], f->arg[3], (int64_t)f->arg[4], f->arg[5]);
 }
 
