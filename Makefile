@@ -230,7 +230,8 @@ help:
 	@echo '  run          boot the ISO in QEMU, always headless (-display none); ends with status 124'
 	@echo '               (failure) unless the guest writes debug-exit 0x10 (status 33 = pass)'
 	@echo '  debug        like run, and additionally waits for a debugger'
-	@echo '  test         run the boot tests; any delegate failure makes make exit 2'
+	@echo '  test         boot tests: axv-test on a boot-test ISO built in build/test; without axv-test:'
+	@echo '               normal ISO + smoke.sh (banner check only). Any delegate failure makes make exit 2'
 	@echo '  modules      (stub: no modules yet, builds nothing)'
 ifneq ($(wildcard userspace/Makefile.inc),)
 	@echo '  userspace    build userspace programs'
@@ -245,4 +246,6 @@ endif
 	@echo
 	@echo 'Variables (override as VAR=value): ARCH=$(ARCH) BUILD=$(BUILD) KERNEL=$(KERNEL)'
 	@echo '  ISO=$(ISO) CONFIG=$(CONFIG) CC=$(CC) LD=$(LD) CFLAGS=$(CFLAGS) J=$(J) V=$(V)'
+	@echo '  test only: TEST_BUILD (default BUILD/test), TEST_CFLAGS (default -DAX_BOOT_TEST=1), SMOKE_TIMEOUT (60)'
+	@echo '  BOOT_TIMEOUT (seconds), if set in the environment, reaches mkiso.sh untouched; unset keeps the config value'
 	@echo '  V=1 shows full commands. Parallel: make -j$(J)'
