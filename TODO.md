@@ -4,8 +4,8 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 
 | ID | Pri | State | Owner | Task |
 |---|---|---|---|---|
-| T005 | P1 | IN_PROGRESS | L04 | Physical memory manager and page tables (0.0.2). Mapper and NX verified in QEMU on a trial tree (not yet a commit). Waiting for clean agent/L04-combo. pmm, aspace, heap host-tested only |
-| T006 | P1 | IN_PROGRESS | L04 | IDT, exceptions, APIC and timer (0.0.2). Slice 1 (GDT, IDT, exceptions) merged, not called from main.c. LAPIC, IOAPIC, timer pass in QEMU on trial tree only. Needs L06's arch_init call |
+| T005 | P1 | IN_PROGRESS | L04 | Physical memory manager and page tables (0.0.2). Merged 2026-11-28 (agent/L04-queue3): pmm, map, aspace, copy, kstack, heap, mmio, NX, PAT in QEMU, 197 selftest PASS, 0 FAIL. Gaps: mm failure path, SMP and TLB shootdown, real hardware |
+| T006 | P1 | IN_PROGRESS | L04 | IDT, exceptions, APIC and timer (0.0.2). Merged: GDT, IDT, exceptions, FPU, #PF fixup. LAPIC, IOAPIC, timer pass in QEMU behind AX_ARCH_ENABLE_INTERRUPTS=1 (default 0). HPET unwired, no SMP |
 | T007 | P1 | CLAIMED | L03 | Interactive serial and framebuffer console (0.0.2) |
 | T008 | P1 | IN_PROGRESS | L05 | Scheduler, threads and ELF loading (0.0.3). Scheduler, ring 3 and syscall selftests pass in QEMU per worker branch. Per-worker merges queued, exec needs T005 |
 | T009 | P1 | IN_PROGRESS | L07 | VFS and first filesystems (tmpfs, FAT32, ISO 9660, ext4). Host-tested only, never run in a kernel. Staged merge after L05's ABI headers |
