@@ -6,6 +6,11 @@ AX_ROOT=${AX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
 # into our environment. Those would override the sandbox Makefile's ?= defaults, so drop them.
 unset ARCH BUILD KERNEL ISO CONFIG CC LD CFLAGS J V AXV_ISO AXV_BUILD AXV_CONFIG \
       MAKEFLAGS MAKELEVEL MFLAGS MAKEOVERRIDES MAKE_TERMOUT MAKE_TERMERR GNUMAKEFLAGS
+# Scratch space: never /tmp (RAM-backed). Honour TMPDIR, else ~/.cache/axiovarn/L02-W07 (project rule, 5 GB cap per agent).
+: "${TMPDIR:=$HOME/.cache/axiovarn/L02-W07}"; export TMPDIR; mkdir -p "$TMPDIR"
+AX_EXTRA_CLEAN=""
+ax_cleanup() { [ -n "${SB_BASE:-}" ] && rm -rf "$SB_BASE"; [ -n "$AX_EXTRA_CLEAN" ] && rm -rf $AX_EXTRA_CLEAN; return 0; }
+trap ax_cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 T_PASS=0; T_FAIL=0
 
 pass() { T_PASS=$((T_PASS+1)); echo "  ok   - $1"; }
@@ -24,8 +29,11 @@ assert_not_contains() { case $2 in *"$3"*) fail "$1" "unexpected '$3' in output:
 $2";; *) pass "$1";; esac; }
 
 # new_sandbox: creates $SB with the real Makefile + make/, stubs for the delegates, empty $LOG.
+# new_sandbox [SUBPATH]: SUBPATH (e.g. .worktrees/.git-like/sb) puts the sandbox in a nested path.
 new_sandbox() {
-  SB=$(mktemp -d "${TMPDIR:-/tmp}/axmaketest.XXXXXX")
+  [ -n "${SB_BASE:-}" ] && AX_EXTRA_CLEAN="$AX_EXTRA_CLEAN $SB_BASE"   # test_guards makes a 2nd sandbox: do not leak the 1st
+  SB_BASE=$(mktemp -d "$TMPDIR/axmaketest.XXXXXX")
+  SB=$SB_BASE${1:+/$1}; mkdir -p "$SB"
   LOG=$SB/stub.log; : > "$LOG"
   if [ ! -f "$AX_ROOT/Makefile" ]; then
     fail "top-level Makefile exists at $AX_ROOT/Makefile (owner L02-W01)"; return 1
@@ -39,7 +47,14 @@ new_sandbox() {
   # The real Makefile makes iso/run/debug/test depend on $(KERNEL) and `version`: stub those (L06/L10 own the real ones).
   mkdir -p "$SB/kernel"
   printf '%s\n' '$(KERNEL):' '	@mkdir -p $(dir $@) && echo stub-kernel > $@' > "$SB/kernel/Makefile.inc"
-  printf '#!/bin/sh\nmkdir -p "$BUILD/generated/ax" && echo "#define AX_VERSION \\"stub\\"" > "$BUILD/generated/ax/version.h"\n' > "$SB/scripts/version.sh"; chmod +x "$SB/scripts/version.sh"
+  # Like the real version.sh (L02-W10): rewrite version.h ONLY when its content changed, so an unchanged tree is a no-op.
+  cat > "$SB/scripts/version.sh" <<'VER'
+#!/bin/sh
+d="$BUILD/generated/ax"; mkdir -p "$d"
+echo '#define AX_VERSION "stub"' > "$d/version.h.tmp"
+if cmp -s "$d/version.h.tmp" "$d/version.h"; then rm -f "$d/version.h.tmp"; else mv "$d/version.h.tmp" "$d/version.h"; fi
+VER
+  chmod +x "$SB/scripts/version.sh"
   cat > "$SB/scripts/genconfig.py" <<'GEN'
 import sys
 a = sys.argv
@@ -51,16 +66,16 @@ for p, t in ((mk, 'CONFIG_STUB=y\n'), (hdr, '#define CONFIG_STUB 1\n')):
 GEN
   echo 'CONFIG_STUB=y' > "$SB/.config"
   echo 'int main(void){return 0;}' > "$SB/keep_source.c"
-  trap 'rm -rf "$SB"' EXIT
 }
 # make_stub PATH NAME VARNAME: exit code from STUB_RC_<VARNAME> if set, else STUB_RC.
 # (old doc:) logs "NAME args | env" (one atomic line), sleeps $STUB_SLEEP, exits $STUB_RC (default 0).
 make_stub() {
   cat > "$1" <<STUB
 #!/bin/sh
-printf '%s args=[%s] AXV_ISO=%s AXV_BUILD=%s AXV_CONFIG=%s ISO=%s KERNEL=%s BUILD=%s\n' \
-  "$2" "\$*" "\$AXV_ISO" "\$AXV_BUILD" "\$AXV_CONFIG" "\$ISO" "\$KERNEL" "\$BUILD" >> "\$STUB_LOG"
+printf '%s args=[%s] AXV_ISO=%s AXV_BUILD=%s AXV_CONFIG=%s ISO=%s KERNEL=%s BUILD=%s LIMINE_DIR=%s LIMINE_CONF=%s\n' \
+  "$2" "\$*" "\$AXV_ISO" "\$AXV_BUILD" "\$AXV_CONFIG" "\$ISO" "\$KERNEL" "\$BUILD" "\$LIMINE_DIR" "\$LIMINE_CONF" >> "\$STUB_LOG"
 [ -n "\$STUB_SLEEP" ] && sleep "\$STUB_SLEEP"
+[ -n "\$STUB_MAKE_ISO" ] && [ "$2" = mkiso ] && { mkdir -p "\$(dirname "\$ISO")"; : > "\$ISO"; }
 exit \${STUB_RC_$3:-\${STUB_RC:-0}}
 STUB
   chmod +x "$1"
