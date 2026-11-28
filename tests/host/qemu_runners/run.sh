@@ -38,4 +38,11 @@ for r in sched sched-user sched-boot; do
 	run "$r" mkiso-fails    "scripts/mkiso.sh failed" "$A/b-$r-mkiso" "$A/shim/make-ok"
 	rm -rf -- "$ROOT/$rel"    # only exists if a mutated runner created it
 done
+# A caller-given BUILD dir must never be deleted: a failing run (make shim) leaves its sentinel file and the dir in place.
+for r in sched sched-user sched-boot; do
+	mkdir -p "$A/owned-$r"; : > "$A/owned-$r/SENTINEL"
+	run "$r" owned-build-kept "kernel build failed" "$A/owned-$r" "$A/shim/make-fail"
+	if [ -f "$A/owned-$r/SENTINEL" ]; then echo "AXV-TEST PASS qemu_runners.$r.caller-build-dir-survives"
+	else echo "AXV-TEST FAIL qemu_runners.$r.caller-build-dir-survives (sentinel gone)"; fail=1; fi
+done
 exit $fail

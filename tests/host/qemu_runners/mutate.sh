@@ -25,7 +25,9 @@ mut() {   # mut <runner> <site> <sed expression>   (own variable names: the call
 	else echo "MUTATION $mr.$site: SURVIVED (rc=$rc, failures: ${got:-none})"; fi
 }
 if [ "${1:-}" = stale ]; then
-	mkdir -p "$ROOT/relative-leaf" "$ROOT/relative/path"       # the old stale names
+	# never delete a directory we did not create: refuse if the stale names already exist
+	[ ! -e "$ROOT/relative-leaf" ] && [ ! -e "$ROOT/relative" ] || { echo "refusing: ./relative-leaf or ./relative already exists in $ROOT (not ours)"; exit 2; }
+	mkdir -p "$ROOT/relative-leaf" "$ROOT/relative/path"       # the old stale names (created by us, removed by us)
 	trap 'restore; rm -rf -- "$T" "$ROOT/relative-leaf" "$ROOT/relative"' EXIT INT TERM
 	mut sched-boot absolute-build '/BUILD must be an absolute path/d'
 	exit 0
