@@ -21,6 +21,13 @@ fi
 mkdir -p "$AX_TMP/t008" || exit 2
 export TMPDIR="$AX_TMP"
 FUZZ=${FUZZ:-50000}
+# Shared non-dumpable constructor (tests/common/ax_nodump.c) linked into every test binary. run-all exports AX_NODUMP_OBJ;
+# standalone, or if that file is missing, build our own copy into $AX_TMP. No dependence on the env var.
+NODUMP_OBJ=${AX_NODUMP_OBJ:-}
+if [ -z "$NODUMP_OBJ" ] || [ ! -f "$NODUMP_OBJ" ]; then
+  NODUMP_OBJ=$AX_TMP/ax_nodump.o
+  cc -O2 -c -o "$NODUMP_OBJ" tests/common/ax_nodump.c || { echo "FAIL t008: cannot build tests/common/ax_nodump.c"; exit 1; }
+fi
 
 RS=${ROOT_SCHED:-$ROOTDIR}; RY=${ROOT_SYSCALL:-$ROOTDIR}; RP=${ROOT_PROC:-$ROOTDIR}; RE=${ROOT_EXEC:-$ROOTDIR}
 run=""; skipped=""
@@ -40,7 +47,7 @@ want test_procinfo_adv "process model not in tree" "$RY/kernel/syscall/handlers.
 case " $run " in *" test_procinfo_adv "*) run="$run test_procinfo_adv_plain" ;; *) skipped="$skipped test_procinfo_adv_plain" ;; esac
 
 if [ -z "$run" ]; then echo "SKIP t008: no target has its sources in this tree"; exit 77; fi
-timeout 110 make -s -C tests/t008/host check OUT="$AX_TMP/t008" FUZZ="$FUZZ" TESTS="${run# }" \
+timeout 110 make -s -C tests/t008/host check OUT="$AX_TMP/t008" FUZZ="$FUZZ" NODUMP_OBJ="$NODUMP_OBJ" TESTS="${run# }" \
   ROOT_SCHED="$RS" ROOT_SYSCALL="$RY" ROOT_PROC="$RP" ROOT_EXEC="$RE" >"$AX_TMP/t008.log" 2>&1
 rc=$?
 grep -a -E '^(==|AXV-TEST (BEGIN|FAIL|SKIP|END)|# )' "$AX_TMP/t008.log"
