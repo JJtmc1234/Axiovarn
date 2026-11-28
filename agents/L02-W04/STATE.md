@@ -1,9 +1,8 @@
 # L02-W04 STATE
 
-- Branch: agent/L02-W04
-- Task: T002 part: scripts/axmenuconfig.py (curses stdlib menuconfig UI + plain list mode when no tty), on top of W03's scripts/axconfig.py API
-- Assigned by L02 on 2026-11-28 (plan: .worktrees/L02/agents/L02/T002-PLAN.md)
-- Status: IN_PROGRESS. Sent API proposal to L02-W03, awaiting reply. Nothing written/tested yet.
-- Owned files: scripts/axmenuconfig.py, tests/make/test_axmenuconfig.py
-- Blockers: W03's axconfig.py not yet visible
-- Updated: 2026-11-28
+- Task: T002 scripts/axmenuconfig.py (curses UI + list mode) on W03's axconfig API
+- Status: REVIEW-ready against a STUB API. NOT yet run against W03's real axconfig.py (not on any branch when checked).
+- CLI: axmenuconfig.py [--config .config] [--kconfig Kconfig] [--list]. Exit 0 ok, 1 error (stderr msg), 2 bad usage.
+- Tests: cd tests/make && python3 -m unittest test_axmenuconfig (5 pass: list mode, edit logic, no-tty, load error, real pty curses drive with toggle+save+quit, all with stub)
+- Open: W03 has not confirmed the API names (see proposal sent to L02-W03). Integration with real axconfig + real Kconfig pending.
+- Owned: scripts/axmenuconfig.py, tests/make/test_axmenuconfig.py
