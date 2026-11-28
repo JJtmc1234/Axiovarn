@@ -8,6 +8,22 @@
 #include <ax/mmio_limit.h>
 #include <ax/log.h>
 
+/* T042 follow-up (L04-W03): the first MMIO mapping (LAPIC) must not sit at a known address. ax_mmio_init moves the bump pointer to a
+ * random page-aligned offset inside the LOWER half of the 64 GiB window (23 bits; mm_nx_test uses the last two pages of the window,
+ * so the offset stays below half). It needs the RNG seeded (kmain runs random_boot_init before arch_init since 87fcd0cd): if
+ * rng_get_bytes fails (unseeded or weak, e.g. TCG qemu64) the offset stays 0 and ONE log line says so, without any offset or address.
+ * Pinned to 0 (no RNG reference) for host builds and with -DAX_MMIO_NO_RAND=1 (control build of tests/qemu/mmio-rand.sh). */
+#if !defined(AX_MMIO_RAND)
+#if defined(AX_HOST_TEST) || defined(AX_MMIO_NO_RAND)
+#define AX_MMIO_RAND 0
+#else
+#define AX_MMIO_RAND 1
+#endif
+#endif
+#if AX_MMIO_RAND
+#include <ax/random.h>
+#endif
+
 #define PTE_P    (1ull << 0)
 #define PTE_RW   (1ull << 1)
 #define PTE_PWT  (1ull << 3)
@@ -105,6 +121,20 @@ void ax_mmio_init(uint64_t hhdm_offset)
 {
 	hhdm = hhdm_offset;
 	ready = 1;
+#if AX_MMIO_RAND
+	{
+		uint64_t r = 0;
+
+		if (nrecs == 0 && va_next == AX_MMIO_BASE) {
+			if (rng_get_bytes(&r, sizeof r) == 0)
+				va_next += (r % ((AX_MMIO_SIZE / 2) / PAGE)) * PAGE;
+			else
+				ax_log(AX_LOG_WARN, "mmio: RNG not seeded, MMIO window start not randomised");
+		}
+		r = 0;
+		__asm__ volatile("" : : "r"(r) : "memory");   /* keep the wipe */
+	}
+#endif
 }
 
 static struct map_rec *find_rec(uint64_t first, uint64_t npages, int ro)
