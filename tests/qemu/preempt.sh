@@ -16,6 +16,9 @@ mode=${1:-run}
 B=${BUILD_DIR:-$HOME/.cache/axiovarn/${AGENT_ID:-L05-W09}/preempt-$mode}
 FL="-DAX_PREEMPT_SELFTEST"; [ "$mode" = nohook ] && FL="$FL -DAX_PREEMPT_NOHOOK"
 [ "$mode" = noproducer ] && FL="$FL -DAX_PREEMPT_IRQ_NOPRODUCER"
+# axfs/wait.h binder case: runs only when L07's header (kernel/fs/include/axfs/wait.h) is in the tree, which is also
+# what makes kernel/sched/Makefile.inc build wait_bind.c. Without it the case prints SKIP (NOT QEMU-TESTED).
+if [ -f kernel/fs/include/axfs/wait.h ]; then FL="$FL -DAX_WAIT_BIND_SELFTEST -Ikernel/fs/include"; fi
 rm -rf "$B"; mkdir -p "$B"
 # KSRC_EXCLUDE goes through the ENVIRONMENT and is appended to the caller's value: a make
 # command-line variable would override the fragments' own `KSRC_EXCLUDE +=` (kernel/*/Makefile.inc).
@@ -41,6 +44,7 @@ if [ "$mode" = nohook ]; then
 fi
 if [ "$mode" = noproducer ]; then
 	[ "$rc" = 35 ] && grep -aq 'FAIL preempt.irq-cond-wake-rc' "$B/serial.log" && ok=0
+	case "$FL" in *AX_WAIT_BIND_SELFTEST*) grep -aq 'FAIL preempt.bind-wait-until-woken-by-ax-wake-from-irq' "$B/serial.log" || ok=1;; esac
 	[ "$ok" = 0 ] && echo "negative control OK: no producer, the IRQ-woken wait failed as required"
 	rm -rf "$B"; exit $ok
 fi

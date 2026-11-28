@@ -219,6 +219,18 @@ static void irq_handler(struct ax_regs *r, void *arg)
 #ifndef AX_PREEMPT_IRQ_NOPRODUCER
 		irq_r1 = ax_waitq_wake_one(&wq2);             /* ... then the wake */
 #endif
+#ifdef AX_WAIT_BIND_SELFTEST
+	} else if (irq_mode == 4) {
+		bind_irq_runs++;
+		bind_flag = 1;                                /* state first ... */
+#ifndef AX_PREEMPT_IRQ_NOPRODUCER
+		ax_wake(&bind_chan_a);                        /* ... then the binder's wake (wake_all of the slot) */
+#endif
+	} else if (irq_mode == 5) {
+		bind_irq_runs++;
+		bind_i_target->sig_pending = 1;               /* signal layer: pending bit ... */
+		irq_r1 = ax_waitq_interrupt(bind_i_target, 0);/* ... then the wake: -AX_EINTR, not -AX_ERESTARTSYS */
+#endif
 	} else if (irq_mode == 3) {
 		irq_r1 = ax_waitq_interrupt(irq_target, 0);   /* first waiter: interrupted, unlinked ... */
 		irq_r2 = ax_waitq_wake_one(&wq2);             /* ... so this wake reaches the second one */
@@ -266,6 +278,31 @@ static void hk_thread(void *arg)
 	hk_done = 1;
 }
 
+
+#ifdef AX_WAIT_BIND_SELFTEST
+/* --- test 7: the axfs/wait.h binder (kernel/sched/wait_bind.c) --------------------------------------------------
+ * Built only when L07's axfs/wait.h is in the tree (tests/qemu/preempt.sh adds -DAX_WAIT_BIND_SELFTEST then).
+ * A channel waiter sleeps FOREVER in ax_wait_until; only the self-IPI handler's ax_wake can end it. */
+#include <axfs/wait.h>
+uint64_t ax_tty_now_ms(void);
+static volatile int bind_flag, bind_rc = 99, bind_done, bind_irq_runs;
+static volatile int bind_i_rc = 99, bind_i_done;
+static struct ax_thread *bind_i_target;
+static int bind_chan_a, bind_chan_b;
+static int bind_cond(void *arg) { (void)arg; return bind_flag; }
+static void bind_thread(void *arg) { (void)arg; bind_rc = ax_wait_until(&bind_chan_a, bind_cond, 0); bind_done = 1; }
+static void bind_i_thread(void *arg) { (void)arg; bind_i_rc = ax_wait_until(&bind_chan_b, bind_cond, 0); bind_i_done = 1; }
+static volatile uint64_t bm_t0, bm_t1; static volatile int bm_rc = 99, bm_done;
+static void bind_ms_thread(void *arg)
+{
+	(void)arg;
+	bm_t0 = ax_tty_now_ms();
+	bm_rc = ax_wait_until_ms(&bind_chan_a, cond_never, 0, 55);    /* VTIME style: nobody wakes it */
+	bm_t1 = ax_tty_now_ms();
+	bm_done = 1;
+}
+#endif
+
 static void irq_phase(void)
 {
 	int x2 = lapic_is_x2apic();
@@ -301,6 +338,26 @@ static void irq_phase(void)
 		result("irq-wake-after-interrupt-reaches-second", e2 && b_rc == 0 && irq_r2 == 1);
 		result("irq-queue-empty-after", ax_waitq_empty(&wq2));
 		(void)irq_t2;
+
+#ifdef AX_WAIT_BIND_SELFTEST
+		/* C: ax_wait_until on a channel, woken by ax_wake from a NON-timer IRQ */
+		irq_mode = 4; int br0 = bind_irq_runs;
+		struct ax_thread *bt = spawn("bind", bind_thread, 0);
+		int bb = blocked_within(bt, 100);
+		if (bb) send_ipi(vec);
+		int be = done_within(&bind_done, 100);
+		result("bind-waiter-blocked-before-ipi", bb && bind_irq_runs == br0);
+		result("bind-wait-until-woken-by-ax-wake-from-irq", be && bind_rc == 0 && bind_flag == 1 && bind_irq_runs == br0 + 1);
+
+		/* D: ax_wait_until interrupted from the ISR: -AX_EINTR (the kernel-internal 512 must not leak) */
+		irq_mode = 5; irq_r1 = 0; bind_flag = 0;
+		bind_i_target = spawn("bindI", bind_i_thread, 0);
+		int bi = blocked_within(bind_i_target, 100);
+		if (bi) send_ipi(vec);
+		int bie = done_within(&bind_i_done, 100);
+		result("bind-intr-from-isr-rc-eintr", bi && bie && bind_i_rc == -AX_EINTR && irq_r1 == 1);
+		result("bind-intr-rc-not-erestartsys", bind_i_rc != -AX_ERESTARTSYS);
+#endif
 	}
 
 	/* ms timeout is a lower bound against the independent ax_now_ms() */
@@ -310,6 +367,17 @@ static void irq_phase(void)
 	result("until-ms-lower-bound", ms_ok && ms_t1 - ms_t0 >= 55);
 	result("until-ms-upper-bound", ms_ok && ms_t1 - ms_t0 <= 55 + 5 * 10 * ax_sched_slice());
 	printk("preempt: until_ms 55 took %u ms\n", (unsigned)(ms_t1 - ms_t0));
+
+#ifdef AX_WAIT_BIND_SELFTEST
+	spawn("bindms", bind_ms_thread, 0);
+	int bm_ok = done_within(&bm_done, 200);
+	result("bind-wait-until-ms-timeout-rc-0", bm_ok && bm_rc == 0);
+	result("bind-wait-until-ms-lower-bound", bm_ok && bm_t1 - bm_t0 >= 55);
+	result("bind-wait-until-ms-upper-bound", bm_ok && bm_t1 - bm_t0 <= 55 + 5 * 10 * ax_sched_slice());
+	printk("preempt: bind wait_until_ms 55 took %u ms\n", (unsigned)(bm_t1 - bm_t0));
+#else
+	skip("bind", "axfs/wait.h not in the tree, wait_bind.c not built: NOT QEMU-TESTED");
+#endif
 
 	/* user-return hook: a ring-0 tick with sig_pending set must NOT call it (positive ring-3 path: NOT TESTED here) */
 	hook_calls = 0;
