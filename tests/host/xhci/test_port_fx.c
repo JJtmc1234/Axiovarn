@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* AXSRC: kernel/drivers/usb/xhci_core.c kernel/drivers/usb/xhci_ring.c kernel/drivers/usb/xhci_port.c */
-/* AXFLAGS: -Ikernel/drivers/usb -Wno-unused-parameter -Wl,--wrap=xhci_cmd_submit */
+/* AXFLAGS: -Ikernel/drivers/usb -Wno-unused-parameter -Wl,--wrap=xhci_cmd_submit -Wl,--wrap=xhci_cmd_abort */
 /* MOCK: xhci_port.c (W07) running on the real xhci_core.c (W05) and xhci_ring.c (W06) against W08's fake xHCI
  * (fakexhci.c, written from the spec, not from this driver). The fake is software, not hardware.
  * Built by tests/host/xhci/run.sh. Guest memory: host memory with phys == virt below 4 GiB. */
@@ -18,6 +18,7 @@
 
 /* ---- shims for the kernel names the three sources use ---- */
 static struct fakexhci *FX_CUR;
+static int abort_force, abort_force_rc, abort_calls;   /* see __wrap_xhci_cmd_abort */
 static int dead_cmds;   /* commands handed to the ring layer while USBSTS shows HCH/HSE, see __wrap_xhci_cmd_submit */
 static int n_warn, n_info; static char last_warn[256]; static int hse_after_info;   /* arm: HSE right after the next INFO line */
 static int n_dead_lines; static char last_dead[256];   /* W06's one line per controller death goes through printk */
@@ -74,11 +75,13 @@ static struct ax_xhci X; static struct ax_xhci_hw HW, HW_ORIG;
  * been forwarded to the fake (the command/transfer then completes normally), set Host System Error. */
 static uint64_t dcbaa1_at_db0;   /* DCBAA[1] at the last doorbell-0 write */
 static int trig_db0_n, trig_slot_n, seen_db0, seen_slot;
-static int stuck_db0_n, late_db0_n;   /* arm FX_F_CMD_STUCK / post a late command completion BEFORE the Nth doorbell-0 write */
+static int stuck_db0_n, late_db0_n, at_ca_db0_n, no_event_db0_n;   /* arm FX_F_CMD_STUCK / post a late command completion BEFORE the Nth doorbell-0 write */
 static void hw_write(void *ctx, uint32_t off, uint8_t w, uint64_t val)
 {
 	if (X.db_off && off == X.db_off) {
 		if (stuck_db0_n && seen_db0 + 1 == stuck_db0_n) fx_fault(FX_CUR, FX_F_CMD_STUCK, 0, 1);
+		if (at_ca_db0_n && seen_db0 + 1 == at_ca_db0_n) fx_fault(FX_CUR, FX_F_CMD_EVENT_AT_CA, 0, 1);
+		if (no_event_db0_n && seen_db0 + 1 == no_event_db0_n) fx_fault(FX_CUR, FX_F_NO_CMD_EVENT, 0, 1);
 		if (late_db0_n && seen_db0 + 1 == late_db0_n) {
 			uint32_t ev[4] = { 0xdead0000u, 0, (FX_CC_CMD_ABORTED << 24), (FX_TRB_EV_CMD_COMPLETION << 10) };
 			(void)fx_inject_event_valid(FX_CUR, ev);   /* a late completion for a TRB that is no longer pending */
@@ -99,7 +102,7 @@ static void world(const struct fx_cfg *cfg)
 {
 	FX_CUR = NULL; used = 0; live = 0; bad_free = 0; nblk = 0; memset(blks, 0, sizeof blks); n_warn = n_info = 0; n_dead_lines = 0; up = 0;
 	FX_CUR = fx_new(cfg); fx_set_phys_map(FX_CUR, fx_phys_identity, NULL);
-	HW_ORIG = fx_hw(FX_CUR); HW = HW_ORIG; HW.write = hw_write; trig_db0_n = trig_slot_n = seen_db0 = seen_slot = dead_cmds = stuck_db0_n = late_db0_n = 0;
+	HW_ORIG = fx_hw(FX_CUR); HW = HW_ORIG; HW.write = hw_write; trig_db0_n = trig_slot_n = seen_db0 = seen_slot = dead_cmds = stuck_db0_n = late_db0_n = at_ca_db0_n = no_event_db0_n = 0; abort_force = abort_calls = 0;
 	memset(&X, 0, sizeof X); X.hw = &HW; X.mmio_len = 0x10000;
 }
 /* bring the controller up with whatever is attached; returns xhci_bringup's result */
@@ -112,6 +115,14 @@ int __wrap_xhci_cmd_submit(struct ax_xhci *x, u64 param, u32 status, u32 control
 {
 	if (FX_CUR && (fx_peek_op(FX_CUR, 4) & 0x5u)) dead_cmds++;   /* USBSTS.HCH | HSE */
 	return __real_xhci_cmd_submit(x, param, status, control, res, timeout_ms);
+}
+/* xhci_cmd_abort is wrapped so a test can make the abort itself fail (the fake cannot model a CRR that never clears). */
+int __real_xhci_cmd_abort(struct ax_xhci *x);
+int __wrap_xhci_cmd_abort(struct ax_xhci *x)
+{
+	abort_calls++;
+	if (abort_force) return abort_force_rc;
+	return __real_xhci_cmd_abort(x);
 }
 static int er;   /* last xhci_enumerate_ports() result */
 static int last_bring;   /* raw xhci_bringup result: 0, or AX_XHCI_E_ENUM (-3) when attached devices failed (controller keeps running) */
@@ -402,23 +413,64 @@ static void t_abort(void)
 	}
 }
 
+/* W13's scenarios S1/P4/A1 (agents/L01-W13/T031-ABORT) have the same shape as the cases below. */
+static void t_abort_races(void)
+{
+	uint8_t desc[18]; struct ax_usb_devinfo d; int k, p;
+	/* db0: port 1 Enable=#1 Address=#2, port 2 Enable=#3 Address=#4, port 3 Enable=#5.
+	 * lost = command executed, event lost, idle ring: abort returns 0, port fails. at_ca = the completion shows up at the abort:
+	 * abort returns XHCI_ABORT_COMPLETED and the command's result is used. */
+	static const struct { int no_event, at_ca, failed, bad_port; const char *name; int err; } c[] = {
+		{ 1, 0, 1, 1, "Enable Slot executed but its event is lost (idle ring): that port fails, the others enumerate" },
+		{ 2, 0, 1, 1, "Address Device executed but its event is lost: that port fails (slot released), the others enumerate" },
+		{ 0, 1, 0, 0, "Enable Slot completes at the abort: its slot id is used, the port enumerates" },
+		{ 0, 2, 0, 0, "Address Device completes at the abort: the port enumerates" },
+		{ 0, 3, 0, 0, "second port's Enable Slot completes at the abort: all ports enumerate" },
+		{ 0, 1, 1, 1, "Enable Slot completes at the abort with an error code: that port fails, the others enumerate", 1 },
+		{ 0, 2, 1, 1, "Address Device completes at the abort with an error code: that port fails, the others enumerate", 2 },
+	};
+	for (k = 0; k < 7; k++) {
+		printf("MOCK TEST command abort: %s (fake xHCI model, not hardware)\n", c[k].name);
+		fx_cfg_default(&CFG); CFG.max_ports = 4; world(&CFG); desc_for(64, 0, 5, 6, desc);
+		for (p = 1; p <= 3; p++) fx_port_attach(FX_CUR, p, FX_SPEED_HIGH, desc);
+		CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+		no_event_db0_n = c[k].no_event; at_ca_db0_n = c[k].at_ca; seen_db0 = 0;
+		if (c[k].err == 1) fx_script_cmd(FX_CUR, FX_TRB_CMD_ENABLE_SLOT, FX_CC_NO_SLOTS, 1);
+		if (c[k].err == 2) fx_script_cmd(FX_CUR, FX_TRB_CMD_ADDRESS_DEVICE, FX_CC_USB_TRANSACTION, 1);
+		{
+			uint64_t t0 = fx_now_us(FX_CUR);
+			er = xhci_enumerate_ports(&X);
+			CHECK_EQ(er, c[k].failed);
+			CHECK(fx_now_us(FX_CUR) - t0 < 2u * 1000u * 1000u);              /* a command timeout plus a short abort, no 5 s wait */
+		}
+		CHECK_EQ(abort_calls, 1);
+		for (p = 1; p <= 3; p++) {
+			if (p == c[k].bad_port) NOINFO(p - 1);
+			else { CHECK_EQ(ax_xhci_dev_info(p - 1, &d), 0); CHECK_EQ(d.vendor, 5); CHECK_EQ(d.port, p); }
+		}
+		/* the leak line is only for a lost Enable Slot completion; a completed one gives the id and no leak */
+		CHECK_EQ(strstr(last_warn, "stays allocated") != NULL, k == 0);
+		CHECK_EQ(n_dead_lines, 0);
+		clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
+	}
+}
+
 static void t_abort_fails(void)
 {
-	uint8_t desc[18]; int p;
-	printf("MOCK TEST command abort fails (completion lost, command executed): scan stops, controller-level failure (fake xHCI model, not hardware)\n");
-	fx_cfg_default(&CFG); CFG.max_ports = 4; world(&CFG); desc_for(64, 0, 5, 6, desc);
-	for (p = 1; p <= 3; p++) fx_port_attach(FX_CUR, p, FX_SPEED_HIGH, desc);
-	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
-	fx_fault(FX_CUR, FX_F_NO_CMD_EVENT, 0, 1);
-	{
-		uint64_t t0 = fx_now_us(FX_CUR);
+	uint8_t desc[18]; int p, k;
+	static const int rcs[3] = { XHCI_E_TIMEOUT, XHCI_E_DEAD, XHCI_E_BADARG };
+	for (k = 0; k < 3; k++) {
+		printf("MOCK TEST command abort itself fails with %d: scan stops, controller-level failure (fake xHCI model, not hardware)\n", rcs[k]);
+		fx_cfg_default(&CFG); CFG.max_ports = 4; world(&CFG); desc_for(64, 0, 5, 6, desc);
+		for (p = 1; p <= 3; p++) fx_port_attach(FX_CUR, p, FX_SPEED_HIGH, desc);
+		CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+		no_event_db0_n = 1; seen_db0 = 0; abort_force = 1; abort_force_rc = rcs[k];
 		er = xhci_enumerate_ports(&X);
-		CHECK_EQ(er, -1);                                                  /* controller-wide: ring stays wedged */
-		CHECK(fx_now_us(FX_CUR) - t0 < 8u * 1000u * 1000u);                 /* one command timeout plus one bounded abort, not one per port */
+		CHECK_EQ(er, -1);
+		CHECK_EQ(abort_calls, 1);
+		CHECK(!(fx_peek_portsc(FX_CUR, 2) & FX_PORTSC_PED)); CHECK(!(fx_peek_portsc(FX_CUR, 3) & FX_PORTSC_PED));   /* later ports left alone */
+		clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
 	}
-	CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, 1);                          /* only the Enable Slot that lost its event */
-	CHECK(!(fx_peek_portsc(FX_CUR, 2) & FX_PORTSC_PED)); CHECK(!(fx_peek_portsc(FX_CUR, 3) & FX_PORTSC_PED));   /* later ports left alone */
-	clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
 }
 
 /* P1 and P3 follow W13's review scenarios (agents/L01-W13/T031-W07/w13_port_review.c). */
@@ -516,6 +568,6 @@ int main(void)
 	arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	CHECK(arena != MAP_FAILED);
 	t_no_device(); t_good(0); t_good(1); t_reset(); t_reset_timing_and_speed(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults(); t_hse();
-	t_mps_update(); t_dma32_and_late_ccs(); t_dcbaa_order(); t_count(); t_abort(); t_abort_fails(); t_multi();
+	t_mps_update(); t_dma32_and_late_ccs(); t_dcbaa_order(); t_count(); t_abort(); t_abort_races(); t_abort_fails(); t_multi();
 	return FBT_END();
 }

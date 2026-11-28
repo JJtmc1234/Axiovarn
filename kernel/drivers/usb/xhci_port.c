@@ -100,14 +100,15 @@ static bool g_wedged;
  * CRR never cleared) the scan ends like for a dead controller. Whether the aborted command executed is unknown: after
  * an aborted Enable Slot a slot may have been allocated whose id we never learned, and it stays allocated (at most
  * one slot per aborted Enable Slot). */
-static void abort_pending(struct ax_xhci *x, int port)
+static int abort_pending(struct ax_xhci *x, int port)
 {
 	int rc = xhci_cmd_abort(x);
 
-	if (rc == 0)
-		return;
+	if (rc == 0 || rc == XHCI_ABORT_COMPLETED)
+		return rc;
 	g_wedged = true;
 	ax_log(AX_LOG_WARN, "xhci: port %d: command abort failed (error %d), the controller needs a reset", port, rc);
+	return rc;
 }
 
 static bool ctrl_dead(struct ax_xhci *x)
@@ -299,13 +300,23 @@ static int run_cmd(struct ax_xhci *x, int port, const char *what, u32 control, u
 		return -1;
 	}
 	if (rc == XHCI_E_TIMEOUT) {
+		int ab;
+
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s timed out", port, what);
-		abort_pending(x, port);
-		if (!g_wedged && control == XHCI_TRB_MK(XHCI_CMD_ENABLE_SLOT, 0))
-			ax_log(AX_LOG_WARN, "xhci: port %d: the aborted Enable Slot may have allocated a slot that stays allocated",
-			       port);
+		ab = abort_pending(x, port);
+		if (ab == XHCI_ABORT_COMPLETED && xhci_cmd_late_result(x, res) == 0) {
+			/* the command completed after all: its completion is the result (for Enable Slot, with the slot id) */
+			if (res->cc == XHCI_CC_SUCCESS)
+				return 0;
+			rc = XHCI_E_CC;
+		} else {
+			if (ab == 0 && control == XHCI_TRB_MK(XHCI_CMD_ENABLE_SLOT, 0))
+				ax_log(AX_LOG_WARN,
+				       "xhci: port %d: the aborted Enable Slot may have allocated a slot that stays allocated", port);
+			return -1;
+		}
 	}
-	else if (rc == XHCI_E_CC || rc == XHCI_E_NOSLOTS)
+	if (rc == XHCI_E_CC || rc == XHCI_E_NOSLOTS)
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, cc=%u (%s)", port, what, res->cc, xhci_cc_name(res->cc));
 	else
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, error %d", port, what, rc);

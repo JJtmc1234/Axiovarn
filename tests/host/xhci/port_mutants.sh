@@ -57,9 +57,11 @@ no health check before each port|s/^\t\tif (g_wedged || !ctrl_alive(x, "scanning
 Disable Slot sent to a dead controller|s/^\t\tif (!ctrl_dead(x) \&\&$/\t\tif (1 \&\&/
 failed device not counted|s/failed += enumerate_one(x, i);/(void)enumerate_one(x, i);/
 empty port counted as failure|s/return rc > 0 ? 0 : 1;/return 1;/
-command abort skipped after a timeout|s/^\t\tabort_pending(x, port);$/\t\t(void)0;/
-command counted as completed after an abort|s/^\t\tabort_pending(x, port);$/\t\tabort_pending(x, port); return 0;/
-no log line for the possible slot leak|s/ax_log(AX_LOG_WARN, "xhci: port %d: the aborted Enable Slot may have allocated a slot that stays allocated",/(void)("xhci: port %d: the aborted Enable Slot may have allocated a slot that stays allocated",/
+command abort skipped after a timeout|s/^\t\tab = abort_pending(x, port);$/\t\tab = 0;/
+command counted as completed after an abort|s/^\t\tab = abort_pending(x, port);$/\t\tab = abort_pending(x, port); return 0;/
+no log line for the possible slot leak|s/^\t\t\t\tax_log(AX_LOG_WARN,$/\t\t\t\tif (0) ax_log(AX_LOG_WARN,/
+completed-at-abort result ignored (port failed)|s/if (ab == XHCI_ABORT_COMPLETED \&\& xhci_cmd_late_result/if (0 \&\& xhci_cmd_late_result/
+error completion at abort counted as success|s/^\t\t\tif (res->cc == XHCI_CC_SUCCESS)$/\t\t\tif (1)/
 scan continues after a failed abort|s/^\tg_wedged = true;$/\t(void)0;/
 scan continues after a wedged ring|s/if (g_wedged || !ctrl_alive(x, "scanning the port"))/if (!ctrl_alive(x, "scanning the port"))/
 contexts allocated without AX_DMA_32BIT|s/x->ac64 ? 0u : AX_DMA_32BIT/0u/
