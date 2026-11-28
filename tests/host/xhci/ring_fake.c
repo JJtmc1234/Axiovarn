@@ -85,6 +85,7 @@ static void run_cmd_ring(struct rf *f)
 		}
 		struct xhci_trb c = { t->param_lo, t->param_hi, t->status, t->control };
 		uint64_t addr = f->cdeq;
+		if (f->stuck_n > 0) { f->stuck_n--; f->stuck = 1; f->stuck_at = addr; f->crr = 1; return; }   /* never completes */
 		f->cdeq += 16;
 		f->n_cmds++; f->last_cmd_type = type;
 		complete(f, addr, &c);
@@ -118,6 +119,18 @@ static void hw_write(void *ctx, uint32_t off, uint8_t width, uint64_t val)
 	if (width != 4) f->n_bad_width++;
 	wlog(f, off, v);
 	if (off == RTOFF + 0x28) { f->erstsz = v; return; }
+	if (off == OPOFF + 0x18 && (v & 6u)) {                    /* CS (bit 1) or CA (bit 2) */
+		if (!f->crr) { f->n_ca_idle++; return; }              /* nothing running: ignored */
+		if (f->hse_on_ca) { f->usbsts |= 5u; return; }
+		f->crr = 0; f->stuck = 0; f->n_aborts++;
+		uint64_t at = f->stuck_at;
+		if (f->ca_mode == 2) return;
+		if ((v & 4u) && f->ca_mode == 0)
+			rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 25u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
+		rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 24u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
+		return;
+	}
+	if ((off == OPOFF + 0x18 || off == OPOFF + 0x1C) && f->crr) { f->n_crcr_while_crr++; return; }   /* rule violation, write ignored */
 	if (off == OPOFF + 0x18) { f->crcr = (f->crcr & ~0xFFFFFFFFULL) | v; return; }
 	if (off == OPOFF + 0x1C) {
 		f->crcr = (f->crcr & 0xFFFFFFFFULL) | ((uint64_t)v << 32);
@@ -140,6 +153,7 @@ static void hw_write(void *ctx, uint32_t off, uint8_t width, uint64_t val)
 		return;
 	}
 	if (off >= DBOFF && off < DBOFF + 4 * 256) {
+		if (off == DBOFF && f->stuck) { f->n_db0++; f->db0_seen++; return; }   /* still busy: a doorbell changes nothing */
 		if (off == DBOFF) {
 			f->n_db0++; f->db0_seen++;
 			if (f->hse_on_db0 && f->db0_seen == f->hse_on_db0) { f->usbsts |= 5u; return; }   /* dies: nothing processed */

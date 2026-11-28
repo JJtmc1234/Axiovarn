@@ -136,6 +136,7 @@ struct xhci_rings {
 	/* counters, for tests and logs */
 	bool busy_logged;                      /* the "command ring wedged" line was printed */
 	bool dead_logged;                      /* the "controller dead" line was printed for this episode */
+	u32 n_aborts;                          /* successful xhci_cmd_abort calls */
 	u32 n_events, n_cmd_ok, n_cmd_fail, n_timeouts;
 	u32 n_bad_cycle_stop, n_unknown_type, n_stale_cmd, n_bad_ptr, n_bad_slot, n_stash_drop, n_unexpected;
 };
@@ -176,16 +177,25 @@ int xhci_ctrl_check(struct ax_xhci *x, const char *before);
  * outside 1..max_slots), XHCI_E_BADARG, XHCI_E_DEAD (controller halted / HSE / gone, checked BEFORE the TRB is
  * enqueued and the doorbell rung, and again on every empty poll pass, so a death after the doorbell returns at once
  * instead of waiting out the timeout). On timeout the command stays pending and the ring is WEDGED:
- * stage 1 has no CRCR.CA abort (not testable on the shared fake), so recovery is a controller reset plus
+ * recovery is xhci_cmd_abort() or, if that fails, a controller reset plus
  * xhci_rings_free/xhci_rings_init, which is W05's call. Every later xhci_cmd gives a late completion one look (no
  * waiting): if it arrived the ring recovers by itself, otherwise it returns XHCI_E_BUSY at once (one log line), so N
  *  ports cost one timeout, not N.
  *
- * PLANNED (stage 2, after the slice B merge): xhci_cmd_abort(), the xHCI 4.6.1.2 recovery. Write CRCR.CA, wait for
- * CRR=0 and the completion events with cc 24 (stopped) and 25 (aborted), re-write CRCR at the current enqueue pointer
- * with the current cycle, clear the wedge and ring DB0; HCRST only if CRR does not clear in about 5 s. It needs a
- * CRCR.CA/CRR/cc24/cc25 model in the shared fake. Until then a lost completion wedges the ring (fail-fast above). */
+ * Recovery: xhci_cmd_abort() below (xHCI 4.6.1.2). Without it a lost completion wedges the ring (fail-fast above). */
 int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *completion);
+
+/* Abort the command that timed out (xHCI 4.6.1.2). Call it after xhci_cmd/xhci_cmd_submit returned XHCI_E_TIMEOUT.
+ * Returns 0 when the ring is usable again, or when no command was pending (a completion that arrived in the
+ * meantime counts as that): CRCR.CA was written, CRR cleared, the Command Ring Stopped event (cc 24) was consumed
+ * (the cc 25 of the aborted command is routed as a late completion), CRCR was re-written at the next free TRB with
+ * the producer cycle, the wedge is gone. XHCI_E_DEAD: the controller is halted, in HSE or gone (nothing written,
+ * or the death was seen while waiting). XHCI_E_TIMEOUT: CRR stayed 1, or no cc 24 came, within about 5 s: the ring
+ * stays wedged and only a controller reset helps. XHCI_E_BADARG: NULL or no rings. The effect of the aborted
+ * command is unknown (an aborted Enable Slot may have allocated a slot). Bounded: at most about 5 s of
+ * xhci_delay_us steps for each of the two waits. The aborted command's late events never match a later command: its
+ * TRB address no longer equals cmd_pending_phys. */
+int xhci_cmd_abort(struct ax_xhci *x);
 
 struct xhci_cmd_result { u8 cc; u8 slot_id; u32 param_lo, param_hi; };
 /* Convenience wrapper, same semantics. */

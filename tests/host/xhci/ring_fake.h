@@ -25,6 +25,11 @@ struct rf {
 	struct xhci_trb *ev; uint64_t ev_bus; uint32_t ev_n, prod; int pcs;
 	/* knobs */
 	int script_cc, script_cc_n;       /* next n commands complete with this code */
+	int stuck_n;                      /* next n commands reached never complete: CRR stays 1 until CRCR.CA/CS */
+	int stuck; uint64_t stuck_at;     /* currently stuck on the TRB at this bus address */
+	int ca_mode;                      /* 0: CA yields cc25 then cc24; 1: only cc24; 2: no event at all (broken controller) */
+	int hse_on_ca;                    /* CA kills the controller instead: HSE+HCH, CRR stays 1 */
+	unsigned n_aborts, n_ca_idle, n_crcr_while_crr;
 	int swallow_n;                    /* next n completions are never posted (timeout) */
 	int hold_n;                       /* next n completions are held until rf_release */
 	struct xhci_trb held[8]; int nheld;
