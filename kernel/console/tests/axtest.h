@@ -26,6 +26,20 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+
+#ifdef __linux__
+/* Make every host test binary non-dumpable before main(): a crashing test must
+ * not create a coredumpctl entry. ulimit -c 0 alone is not enough (systemd-
+ * coredump ignores it for dumpable processes) and an exec wrapper cannot work
+ * because execve resets the dumpable flag. */
+__attribute__((constructor)) static void axt_nodump(void)
+{
+	prctl(PR_SET_DUMPABLE, 0);
+}
+#endif
 
 enum { AXT_RES_PASS = 0, AXT_RES_FAIL = 1, AXT_RES_SKIP = 2 };
 
@@ -57,18 +71,26 @@ struct axt_case { const char *name; axt_fn fn; };
 
 #define AXT__CASE(name) { #name, axt_case_##name },
 
+/* Run one case. setjmp lives here, alone, so no caller local is live across
+ * the longjmp (avoids -Wclobbered). Returns AXT_RES_*. */
+static int axt_run_one(axt_fn fn)
+{
+	axt_result = AXT_RES_PASS;
+	if (setjmp(axt_jmp) == 0)
+		fn();
+	return axt_result;
+}
+
 /* Run an array of cases; returns number of failures. */
 static int axt_run(const char *suite, const struct axt_case *cases, size_t n)
 {
 	int pass = 0, fail = 0, skip = 0;
 	printf("AXV-TEST BEGIN %s\n", suite);
 	for (size_t i = 0; i < n; i++) {
-		axt_result = AXT_RES_PASS;
-		if (setjmp(axt_jmp) == 0)
-			cases[i].fn();
+		int r = axt_run_one(cases[i].fn);
 		const char *tag = "PASS";
-		if (axt_result == AXT_RES_FAIL) { tag = "FAIL"; fail++; }
-		else if (axt_result == AXT_RES_SKIP) { tag = "SKIP"; skip++; }
+		if (r == AXT_RES_FAIL) { tag = "FAIL"; fail++; }
+		else if (r == AXT_RES_SKIP) { tag = "SKIP"; skip++; }
 		else pass++;
 		printf("AXV-TEST %s %s.%s\n", tag, suite, cases[i].name);
 	}
