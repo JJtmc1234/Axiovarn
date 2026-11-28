@@ -55,6 +55,21 @@ def _supervise_cmd():
                                            os.path.join(HERE, "supervise.py"))]
 
 
+_WATCH = {}
+
+
+def _supports_watch(sup):
+    key = tuple(sup)
+    if key not in _WATCH:
+        try:
+            out = subprocess.run(sup + ["--help"], capture_output=True,
+                                 text=True, timeout=20).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        _WATCH[key] = "--until-count" in out
+    return _WATCH[key]
+
+
 def _run_sh():
     return os.environ.get("AXV_RUN_SH", os.path.join(HERE, "run.sh"))
 
@@ -122,8 +137,16 @@ def run_case(case, base, stamp, parse):
         "AXV_MEMORY": str(getattr(case, "memory", "256M")),
         "AXV_SMP": str(getattr(case, "smp", 1)),
     })
-    cmd = _supervise_cmd() + ["--timeout", str(case.timeout),
-                              "--run-dir", run_dir, "--", _run_sh()]
+    fw = getattr(case, "firmware", None) or os.environ.get("AXV_FIRMWARE")
+    if fw:
+        env["AXV_FIRMWARE"] = str(fw)
+    sup = _supervise_cmd()
+    cmd = sup + ["--timeout", str(case.timeout), "--run-dir", run_dir]
+    if _supports_watch(sup):
+        # Guests idle in hlt after END: stop once every expected suite ended.
+        n = len(getattr(case, "expect_suites", None) or []) or 1
+        cmd += ["--watch", serial, "--until-count", str(n)]
+    cmd += ["--", _run_sh()]
     try:
         with open(os.path.join(run_dir, "supervise.out"), "wb") as out:
             p = subprocess.run(cmd, env=env, stdout=out,
@@ -214,6 +237,7 @@ def build_parser():
     ap.add_argument("--accel", default="auto", choices=("kvm", "tcg", "auto"))
     ap.add_argument("--memory", default="256M")
     ap.add_argument("--smp", type=int, default=1)
+    ap.add_argument("--firmware", default=None, help="passed to runner as AXV_FIRMWARE (e.g. bios)")
     return ap
 
 
@@ -225,6 +249,7 @@ class AdHoc:
         self.expect_suites = a.expect_suite
         self.expect_banner = a.expect_banner
         self.accel, self.memory, self.smp = a.accel, a.memory, a.smp
+        self.firmware = a.firmware
 
 
 def main(argv=None):
