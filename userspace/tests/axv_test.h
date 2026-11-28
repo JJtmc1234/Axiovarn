@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* AXV-TEST serial marker helpers (format: docs/DECISIONS.md).
  * Output goes through stdout, which is the console in Axiovarn. */
 #ifndef AXV_TEST_H

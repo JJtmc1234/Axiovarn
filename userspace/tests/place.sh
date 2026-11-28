@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Place the built test binaries where W06's rootfs manifest expects them:
 #   $BUILD/userspace/tests/<name>   (layout.manifest: glob /tests 0755 build/userspace/tests)
 # The cpio then carries them as /tests/<name>. Only static ELF executables are

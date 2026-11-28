@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 # Negative tests for axv-run-tests: each bad child must make the runner FAIL it.
 # Usage: runner-negtest.sh <runner> <valid-tests-dir> <cc-and-flags...>
 # e.g. runner-negtest.sh build-musl/axv-run-tests ../../build/userspace/tests \

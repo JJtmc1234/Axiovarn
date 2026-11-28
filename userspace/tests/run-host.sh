@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Host runner (validator adopted from W11 3d35e56)
 # Host runner + marker validator. Runs each test, then independently re-parses its
 # markers and checks: BEGIN first, END last, END counts match the PASS/FAIL/SKIP lines
