@@ -34,7 +34,7 @@ class T(unittest.TestCase):
 
     def test_fixture_case_names(self):
         cs = A.load_cases(os.path.join(HERE, "cases", "fixtures"))
-        self.assertEqual([c.name for c in cs], ["fixture-control", "fixture-exit-debug", "fixture-pass"])
+        self.assertEqual([c.name for c in cs], ["fixture-control", "fixture-exit-debug", "fixture-pass", "fixture-virtio-blk"])
         by = {c.name: c for c in cs}
         self.assertEqual(by["fixture-control"].expect_result, "fail")
         self.assertEqual(by["fixture-control"].expect_exit, "debug")
@@ -118,7 +118,7 @@ class T(unittest.TestCase):
 
     def test_fixture_cases_separate(self):
         cs = A.load_cases(os.path.join(HERE, "cases", "fixtures"))
-        self.assertEqual([c.name for c in cs], ["fixture-control", "fixture-exit-debug", "fixture-pass"])
+        self.assertEqual([c.name for c in cs], ["fixture-control", "fixture-exit-debug", "fixture-pass", "fixture-virtio-blk"])
         self.assertTrue(cs[2].image.endswith("tests/boot/fixtures/out/pass.img"))
 
     def test_image_problem_hints(self):
