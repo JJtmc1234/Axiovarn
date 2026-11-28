@@ -1,27 +1,17 @@
-# kernel/fs/Makefile.inc - build fragment for the filesystem code (T009).
-# Include from a top-level Makefile or the tests/fs harness. Owner of the real contents: W01
-# (kernel/fs). All tools and flags are variables so the top-level build can override them.
-# Freestanding C, no libc, no kernel headers. Objects go into $(FS_BUILD), never into the source tree.
-
-CC        ?= cc
-LD        ?= ld
-AR        ?= ar
-FS_ROOT   ?= $(dir $(lastword $(MAKEFILE_LIST)))
-FS_BUILD  ?= build/kernel/fs
-# ax/alloc.h, ax/log.h, ax/time_now.h live in kernel/include, owned by other teams. REPO is a tree that has
-# them (default: the repo containing this file); no copies in kernel/fs.
-REPO      ?= $(abspath $(FS_ROOT)../..)
-FS_CFLAGS ?= -std=c11 -Wall -Wextra -Werror -pedantic -ffreestanding -fno-builtin \
-             -I$(FS_ROOT)include -I$(REPO)/kernel/include
-CFLAGS    ?= $(FS_CFLAGS)
-LDFLAGS   ?=
-
-# Each fs directory appends its sources here (paths relative to FS_ROOT). vfs/ is listed below;
-# tmpfs/, fat32/, ... add theirs with FS_SRCS += tmpfs/tmpfs.c ... after including this file.
-FS_SRCS   ?=
-FS_SRCS   += vfs/util.c vfs/inode.c vfs/dentry.c vfs/mount.c vfs/ops.c vfs/fd.c
-FS_OBJS   = $(patsubst %.c,$(FS_BUILD)/%.o,$(FS_SRCS))
-
-$(FS_BUILD)/%.o: $(FS_ROOT)%.c
-	@mkdir -p $(dir $@)
-	$(CC) $(FS_CFLAGS) -c $< -o $@
+# SPDX-License-Identifier: GPL-3.0-only
+# kernel/fs/Makefile.inc - kernel build fragment for the filesystem code (T009, L07).
+# Convention (kernel/Makefile.inc, L06): append-only, no compile rules, never sets CC/CFLAGS/LDFLAGS or the
+# default goal. kernel/Makefile.inc globs kernel/**/*.c itself, so this fragment only says whether the
+# filesystem code is part of the kernel image.
+#
+# Default OFF: the fs code is host-tested only and not wired into the kernel yet (no heap/log/time binders,
+# kernel/fs/include is not on the kernel include path). Switch on with AXFS_KERNEL=1.
+# The host test-harness variables formerly here live in kernel/fs/host.mk.
+ifneq ($(AXFS_KERNEL),1)
+KSRC_EXCLUDE += $(shell find $(or $(KERNEL_DIR),kernel)/fs -name '*.c' 2>/dev/null)
+else
+# host-only helpers (libc users) stay out even when the fs is on
+KSRC_EXCLUDE += $(shell find $(or $(KERNEL_DIR),kernel)/fs -path '*/host/*' -name '*.c' 2>/dev/null)
+$(or $(BUILD),build)/kobj/fs/%.o: CFLAGS += -I$(or $(KERNEL_DIR),kernel)/fs/include \
+    $(foreach d,$(wildcard $(or $(KERNEL_DIR),kernel)/fs/*/include),-I$(d))
+endif
