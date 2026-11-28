@@ -658,9 +658,11 @@ struct ax_rlimit {
 #define AX_CLONE_FILES 0x00000400
 #define AX_CLONE_SIGHAND 0x00000800
 #define AX_CLONE_THREAD 0x00010000
+#define AX_CLONE_SYSVSEM 0x00040000        /* musl pthread_create passes it (src/thread/pthread_create.c:243-245, musl 1.2.6) */
 #define AX_CLONE_SETTLS 0x00080000
 #define AX_CLONE_PARENT_SETTID 0x00100000
 #define AX_CLONE_CHILD_CLEARTID 0x00200000
+#define AX_CLONE_DETACHED 0x00400000       /* obsolete in Linux (ignored since 2.5.x) but musl still sets it: must be accepted */
 #define AX_CLONE_CHILD_SETTID 0x01000000
 
 /* times(2): struct tms, four clock_t (long) values in clock ticks, 32 bytes. */

@@ -44,6 +44,9 @@ if [ -z "${BOOT_OPS_CFLAGS:-}" ]; then
   fi
   AX_BOOT_TEST_BUILD=1 "$T/tbt"
 fi
+# clone(2) flag constants vs the host <linux/sched.h> and musl's pthread_create flag word.
+"$CC" -std=c11 -Wall -Wextra -Werror -Ikernel/include tests/host/syscall/clone_abi_test.c -o "$T/tc"
+"$T/tc"
 # Negative control for the type check: an op with the OLD signature (no flags) must NOT compile against the real header.
 cat >"$T/neg.c" <<'NEG'
 #include <ax/random.h>

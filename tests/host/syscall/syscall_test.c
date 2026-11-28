@@ -400,7 +400,11 @@ int main(void)
         check("execve_copies_path_and_forwards_argv_envp_frame", ax_syscall_dispatch(&g) == 0 && strcmp(recpath, "/bin/sh") == 0 && rec[0] == 0xAAA0 && rec[1] == 0xBBB0 && recframe == &g);
         g.arg[0] = 0x5000; check("execve_bad_path_efault", ax_syscall_dispatch(&g) == -AX_EFAULT);
         g.nr = AX_SYS_fork; check("fork_forwards_frame", ax_syscall_dispatch(&g) == 55 && recframe == &g);
-        g.nr = AX_SYS_clone; recframe = NULL; check("clone_forwards_frame", ax_syscall_dispatch(&g) == 55 && recframe == &g); }
+        g.nr = AX_SYS_clone; recframe = NULL; check("clone_forwards_frame", ax_syscall_dispatch(&g) == 55 && recframe == &g);
+        /* The dispatcher does NOT validate clone flags: everything reaches the backend (musl's thread flag word incl. SYSVSEM/DETACHED, and
+         * an unknown bit); accepting or refusing flags is the backend's job (W11 proc.c rejects what it does not support with -EINVAL). */
+        g.arg[0] = 0x7d0f00; recframe = NULL; check("clone_musl_thread_mask_forwarded_unchanged", ax_syscall_dispatch(&g) == 55 && recframe == &g && recframe->arg[0] == 0x7d0f00);
+        g.arg[0] = 0x7d0f00 | (1ULL << 40); recframe = NULL; check("clone_unknown_bit_also_forwarded_dispatcher_does_not_validate", ax_syscall_dispatch(&g) == 55 && recframe->arg[0] == (0x7d0f00 | (1ULL << 40))); }
       ax_syscall_init(&ops); }
     { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_reboot;
       g.arg[0] = 0xfee1dead; g.arg[1] = 672274793u; g.arg[2] = 0x4321FEDCu; g.arg[3] = 5;
@@ -442,8 +446,8 @@ int main(void)
       check("getdents64_range_efault", call(AX_SYS_getdents64, 6, AX_USER_TOP - 8, 100) == -AX_EFAULT);
       check("getdents64_unmapped_copy_efault", call(AX_SYS_getdents64, 6, 0x5000, 100) == -AX_EFAULT);
       check("getdents64_ebadf", call(AX_SYS_getdents64, 9, UBASE + 2000, 100) == -AX_EBADF);
-      memcpy(um + 2200, "/tmp/newdir", 12);
-      check("mkdir_copies_path_and_mode", call(AX_SYS_mkdir, UBASE + 2200, 0755, 0) == 0 && strcmp(mkpath, "/tmp/newdir") == 0 && mkmode == 0755);
+      memcpy(um + 2200, "/srv/newdir", 12);
+      check("mkdir_copies_path_and_mode", call(AX_SYS_mkdir, UBASE + 2200, 0755, 0) == 0 && strcmp(mkpath, "/srv/newdir") == 0 && mkmode == 0755);
       check("mkdir_bad_ptr_efault", call(AX_SYS_mkdir, 0x5000, 0755, 0) == -AX_EFAULT);
       ax_syscall_ops_t o4 = o3; o4.getdents64 = b_getdents_lie; ax_syscall_init(&o4);
       check("getdents64_lying_backend_refused", call(AX_SYS_getdents64, 6, UBASE + 2000, 100) == -AX_EINVAL);
