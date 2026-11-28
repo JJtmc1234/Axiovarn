@@ -12,7 +12,8 @@ mode=run; DEFS=-DAX_USERMODE_INTTEST
 [ "${1:-}" = --negative ] && { mode=neg; DEFS="$DEFS -DAX_USERMODE_INT_NEG"; }
 [ "${1:-}" = --negative-oldstar ] && { mode=oldstar; DEFS="$DEFS -DAX_USERMODE_INT_OLDSTAR"; QEMU_TIMEOUT=${QEMU_TIMEOUT:-25}; }
 [ "${1:-}" = --negative-nocli ] && { mode=nocli; DEFS="$DEFS -DAX_USERMODE_TEST_NO_CLI"; }
-[ -n "${1:-}" ] && [ "$1" != --negative ] && [ "$1" != --negative-oldstar ] && [ "$1" != --negative-nocli ] && { echo "usage: $0 [--negative|--negative-oldstar|--negative-nocli]" >&2; exit 64; }
+[ "${1:-}" = --negative-nocli-enter ] && { mode=nocli; DEFS="$DEFS -DAX_USERMODE_TEST_NO_ENTER_CLI"; }
+[ -n "${1:-}" ] && [ "$1" != --negative-nocli-enter ] && [ "$1" != --negative ] && [ "$1" != --negative-oldstar ] && [ "$1" != --negative-nocli ] && { echo "usage: $0 [--negative|--negative-oldstar|--negative-nocli|--negative-nocli-enter]" >&2; exit 64; }
 B=${BUILD_DIR:-$HOME/.cache/axiovarn/${AGENT_ID:-L05-W12}/int-$mode}
 rm -rf "$B"; mkdir -p "$B"
 make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf"

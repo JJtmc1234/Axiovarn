@@ -29,6 +29,17 @@ _Static_assert(offsetof(ax_syscall_frame_t, arg) == 8 && offsetof(ax_syscall_fra
 #define AXU_CLI "cli\n\t"
 #endif
 
+/* The two cli's at the top of ax_enter_user and ax_enter_user_frame. Only the one in ax_enter_user_frame is tested (its SYSRET
+ * branch loads the user rsp: an interrupt there runs on the user stack; tests/qemu/usermode-int.sh phase 3 single-steps it
+ * with IF=1 at the call, --negative-nocli-enter removes it and must fail). The one in ax_enter_user is DEFENSIVE, UNVERIFIED
+ * BY ANY TEST: I know of no observable hazard (the default GS convention does not need the kernel GS there). The flag removes
+ * both, for that negative control only. */
+#ifdef AX_USERMODE_TEST_NO_ENTER_CLI
+#define AXU_ENTER_CLI() ((void)0)
+#else
+#define AXU_ENTER_CLI() __asm__ volatile("cli" : : : "memory")
+#endif
+
 static struct ax_usermode_percpu percpu;
 static ax_sysret_t (*dispatch_hook)(ax_syscall_frame_t *);
 
@@ -142,7 +153,7 @@ void ax_usermode_init(uint64_t kstack_top)
 
 void ax_enter_user(uint64_t entry, uint64_t user_sp)
 {
-	__asm__ volatile("cli" : : : "memory");   /* GS bases are rewritten below; no interrupt in between */
+	AXU_ENTER_CLI();   /* defensive, UNVERIFIED by any test (see AXU_ENTER_CLI) */
 	wrmsr(MSR_GS_BASE, 0);
 	wrmsr(MSR_KERNEL_GS_BASE, (uint64_t)(uintptr_t)&percpu);
 	__asm__ volatile(
@@ -171,7 +182,7 @@ void ax_enter_user(uint64_t entry, uint64_t user_sp)
  * base = percpu, no swapgs afterwards), exactly as ax_enter_user() does. */
 void ax_enter_user_frame(const ax_syscall_frame_t *f, uint64_t sp)
 {
-	__asm__ volatile("cli" : : : "memory");   /* the SYSRET path loads the user rsp: never with the caller's IF */
+	AXU_ENTER_CLI();   /* the SYSRET path loads the user rsp: never with the caller's IF (tested: usermode-int phase 3) */
 	wrmsr(MSR_GS_BASE, 0);
 	wrmsr(MSR_KERNEL_GS_BASE, (uint64_t)(uintptr_t)&percpu);
 	uint64_t flags = (f->user_flags & 0xDD5ULL) | AX_USER_RFLAGS;   /* CF PF AF ZF SF TF DF OF only, IF forced */

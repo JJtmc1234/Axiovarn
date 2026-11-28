@@ -77,6 +77,7 @@ __asm__(
 	"	cmpq $0x4444, %r13\n	jne 9f\n	cmpq $0x5555, %r14\n	jne 9f\n	cmpq $0x6666, %r15\n	jne 9f\n"
 	"	cmpq $0x7777, %r8\n	jne 9f\n	cmpq $0x8888, %r9\n	jne 9f\n	cmpq $0x9999, %r10\n	jne 9f\n"
 	"	subq $1, (%rsp)\n	jnz 3b\n"
+	"	movl $43, %eax\n	syscall\n"                                    /* phase 3: kernel resumes us via ax_enter_user_frame */
 	"	movl $60, %eax\n	xorl %edi, %edi\n	syscall\n	ud2\n"
 	"9:	movl $60, %eax\n	movl $2, %edi\n	syscall\n	ud2\n"
 	"axui_end:\n.popsection\n");
@@ -101,7 +102,7 @@ static uint64_t v2p(uint64_t va)
 
 static volatile uint64_t expected_gs;            /* the per-CPU block, read from KERNEL_GS_BASE before entering ring 3 */
 static volatile uint32_t ticks_total, ticks_r3, ticks_k, bad_cs, bad_ss, bad_if, bad_gs;
-static volatile uint32_t rounds_seen, sys_gs_bad, ss_reads, ss_bad, ph2_calls, bad_gs_k, bad_krsp, db_steps, db_bad, db_bad_if;
+static volatile uint32_t rounds_seen, sys_gs_bad, ss_reads, ss_bad, ph2_calls, bad_gs_k, bad_krsp, db_steps, db_bad, db_bad_if, ph3_enter, ph3_bad, ph3_bad_if, ph3_on;
 
 /* Tick hook: runs in the IRQ path with IF=0, must not printk (serial is not reentrant). */
 static struct ax_regs *tick_hook(struct ax_regs *f)
@@ -148,6 +149,7 @@ static int db_hook(struct ax_regs *r)
 		if (r->rsp < 0xffff800000000000ULL || rdmsr_(0xC0000101u) != expected_gs) {
 			db_bad++;
 			if (r->rflags & 0x200) db_bad_if++;
+			if (ph3_on) { ph3_bad++; if (r->rflags & 0x200) ph3_bad_if++; }
 		}
 	}
 	return 1;
@@ -167,16 +169,24 @@ static ax_sysret_t sys_hook(ax_syscall_frame_t *f)
 			__asm__ volatile("pushfq\n\torq $0x100, (%%rsp)\n\tpopfq" : : : "memory", "cc");
 		return 0;
 	}
+	if (f->nr == 43) {   /* phase 3: resume the user program through ax_enter_user_frame, called with IF=1 and single-stepped */
+		static ax_syscall_frame_t child;
+		const uint64_t *src = (const uint64_t *)f; uint64_t *dst = (uint64_t *)&child;
+		for (size_t i = 0; i < sizeof child / 8; i++) dst[i] = src[i];
+		ph3_enter++; ph3_on = 1;
+		__asm__ volatile("sti\n\tpushfq\n\torq $0x100, (%%rsp)\n\tpopfq" : : : "memory", "cc");
+		ax_enter_user_frame(&child, f->user_sp);    /* never returns; rax = 0 in the user program */
+	}
 	if (f->nr == 39) {
 		rounds_seen++;
 		printk("AXV-TEST round left=%lu ticks=%u ring3_ticks=%u\n", f->arg[0], ticks_total, ticks_r3);
 		return 0;
 	}
 	if (f->nr == 60) {
-		int ok = f->arg[0] == 0 && rounds_seen == ROUNDS && ticks_r3 >= MIN_RING3_TICKS && ph2_calls == NSYS && ticks_k > 0 && !bad_gs_k && !bad_krsp && db_steps > 0 && db_bad > 0 && !db_bad_if &&
+		int ok = f->arg[0] == 0 && rounds_seen == ROUNDS && ticks_r3 >= MIN_RING3_TICKS && ph2_calls == NSYS && ticks_k > 0 && !bad_gs_k && !bad_krsp && db_steps > 0 && db_bad > 0 && !db_bad_if && ph3_enter == 1 && ph3_bad > 0 && !ph3_bad_if &&
 		         !bad_cs && !bad_ss && !bad_if && !bad_gs && !sys_gs_bad && ss_reads == 2 && !ss_bad;
-		printk("AXV-TEST usermode_int exit=%lu rounds=%u ticks=%u ring3=%u kernel=%u bad_cs=%u bad_ss=%u bad_if=%u bad_gs=%u sys_gs_bad=%u ss_reads=%u ss_bad=%u ph2=%u bad_gs_k=%u bad_krsp=%u db_steps=%u db_bad=%u db_bad_if=%u\n",
-		       f->arg[0], rounds_seen, ticks_total, ticks_r3, ticks_k, bad_cs, bad_ss, bad_if, bad_gs, sys_gs_bad, ss_reads, ss_bad, ph2_calls, bad_gs_k, bad_krsp, db_steps, db_bad, db_bad_if);
+		printk("AXV-TEST usermode_int exit=%lu rounds=%u ticks=%u ring3=%u kernel=%u bad_cs=%u bad_ss=%u bad_if=%u bad_gs=%u sys_gs_bad=%u ss_reads=%u ss_bad=%u ph2=%u bad_gs_k=%u bad_krsp=%u db_steps=%u db_bad=%u db_bad_if=%u ph3=%u ph3_bad=%u ph3_bad_if=%u\n",
+		       f->arg[0], rounds_seen, ticks_total, ticks_r3, ticks_k, bad_cs, bad_ss, bad_if, bad_gs, sys_gs_bad, ss_reads, ss_bad, ph2_calls, bad_gs_k, bad_krsp, db_steps, db_bad, db_bad_if, ph3_enter, ph3_bad, ph3_bad_if);
 		printk("AXV-TEST %s usermode_int.ring3_timer_interrupts\n", ok ? "PASS" : "FAIL");
 		printk("AXV-TEST END usermode_int\n");
 		outb_(0xf4, ok ? 0x10 : 0x11);
