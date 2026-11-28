@@ -70,15 +70,31 @@ static J *get(J *o, const char *k)
 	return NULL;
 }
 
+#include <limits.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
-/* Scratch never under /tmp: $TMPDIR if set, else ~/.cache/axiovarn/scratch. */
+/* Scratch never on a RAM-backed fs. Candidates in order: $AXIOVARN_SCRATCH, $TMPDIR; a candidate is
+ * ignored when its realpath is /tmp, /dev/shm, /run or below them. Fallback ~/.cache/axiovarn/scratch. */
+static int ram_backed(const char *p)
+{
+	static const char *bad[] = { "/tmp", "/dev/shm", "/run", "/var/tmp-ram" };
+	char rp[PATH_MAX];
+	if (!realpath(p, rp)) return 1;          /* cannot resolve: do not trust it */
+	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+		size_t l = strlen(bad[i]);
+		if (!strncmp(rp, bad[i], l) && (rp[l] == 0 || rp[l] == '/')) return 1;
+	}
+	return 0;
+}
 static const char *scratch_root(char *buf, size_t n)
 {
-	const char *t = getenv("TMPDIR");
-	if (t && *t) return t;
+	const char *c[2] = { getenv("AXIOVARN_SCRATCH"), getenv("TMPDIR") };
+	for (int i = 0; i < 2; i++)
+		if (c[i] && *c[i] && !ram_backed(c[i])) return c[i];
 	const char *h = getenv("HOME");
+	snprintf(buf, n, "%s/.cache/axiovarn", h ? h : ".");
+	mkdir(buf, 0700);
 	snprintf(buf, n, "%s/.cache/axiovarn/scratch", h ? h : ".");
 	mkdir(buf, 0700);
 	return buf;
