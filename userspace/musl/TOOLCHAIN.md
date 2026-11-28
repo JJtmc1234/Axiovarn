@@ -7,3 +7,4 @@ Default: **host clang** (`clang --target=x86_64-unknown-linux-musl`, llvm-ar, ld
 - Static non-PIE ELF only for now. Shared libs disabled; `Scrt1.o`/`rcrt1.o` are produced but unused.
 - Out-of-tree build under `$BUILD/userspace/musl/obj`; install tree in `.../sysroot`.
 - Source comes from W02's fetch (`MUSL_SRC`, default `$BUILD/userspace/musl/src`). No network in build.sh.
+- Hygiene: build.sh builds in private `mktemp -d` dirs under `$BUILD/userspace/musl` (removed on EXIT/INT/TERM) and moves the finished sysroot into place. It replaces a pre-existing sysroot only if it carries the `.axv-owner` marker this script wrote, otherwise it refuses. `--clean` follows the same rule. Log: `$BUILD/userspace/musl/build.log`. fetch.sh likewise refuses to replace a `MUSL_SRC` that lacks its `.axiovarn-fetched` stamp.

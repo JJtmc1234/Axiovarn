@@ -13,6 +13,12 @@ case $BUILD in /*) ;; *) BUILD=$(pwd)/$BUILD ;; esac
 root=$BUILD/userspace/musl
 src=${MUSL_SRC:-$root/src}
 mkdir -p "$root/dl"
+# Hygiene: only directories created below by mktemp are ever removed, on EXIT/INT/TERM.
+g= tmp= trash=
+cleanup() { for d in "$g" "$tmp" "$trash"; do if [ -n "$d" ] && [ -d "$d" ]; then rm -rf -- "$d"; fi; done; return 0; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 tb=$root/dl/musl-$VER.tar.gz
 sums=$here/musl-$VER.sums
 want256=$(awk '$1=="SHA256"{print $2}' "$sums")
@@ -32,7 +38,7 @@ fi
 echo "checksums OK (sha256, sha512)"
 
 if command -v gpg >/dev/null 2>&1; then
-    g=$(mktemp -d); trap 'rm -rf "$g"' EXIT
+    g=$(mktemp -d -p "$root" gpg.XXXXXX)
     GNUPGHOME=$g gpg --batch -q --import "$here/musl-signing-key.asc" 2>/dev/null
     st=$(GNUPGHOME=$g gpg --batch --status-fd 1 --verify "$here/musl-$VER.tar.gz.asc" "$tb" 2>/dev/null || true)
     echo "$st" | grep -q "^\[GNUPG:\] VALIDSIG .* $fpr\$" \
@@ -45,13 +51,23 @@ fi
 stamp=$src/.axiovarn-fetched
 pstate=$(cat "$here"/patches/*.patch 2>/dev/null | sha256sum | cut -d' ' -f1)
 if [ "$(cat "$stamp" 2>/dev/null)" != "$VER $want256 $pstate" ]; then
-    rm -rf "$src"; mkdir -p "$src"
-    tar -xzf "$tb" -C "$src" --strip-components=1
+    # Never delete a directory this script did not create: an existing non-empty $src is
+    # replaced only if it carries a stamp from an earlier fetch.sh run.
+    if [ -e "$src" ] || [ -L "$src" ]; then
+        if [ -d "$src" ] && [ ! -L "$src" ] && [ -f "$src/.axiovarn-fetched" ]; then :
+        elif [ -d "$src" ] && [ ! -L "$src" ] && [ -z "$(ls -A "$src")" ]; then :
+        else echo "fetch.sh: $src exists and was not created by fetch.sh (no .axiovarn-fetched). Refusing to touch it; set MUSL_SRC to a fresh path." >&2; exit 1; fi
+    fi
+    parent=$(dirname "$src"); mkdir -p "$parent"
+    tmp=$(mktemp -d -p "$parent" fetch.XXXXXX)
+    tar -xzf "$tb" -C "$tmp" --strip-components=1
     for p in "$here"/patches/*.patch; do
         [ -f "$p" ] || continue
-        patch -d "$src" -p1 --no-backup-if-mismatch < "$p" || { echo "fetch.sh: patch $p failed" >&2; exit 1; }
+        patch -d "$tmp" -p1 --no-backup-if-mismatch < "$p" || { echo "fetch.sh: patch $p failed" >&2; exit 1; }
         echo "applied $(basename "$p")"
     done
-    echo "$VER $want256 $pstate" > "$stamp"
+    echo "$VER $want256 $pstate" > "$tmp/.axiovarn-fetched"
+    if [ -e "$src" ]; then trash=$(mktemp -d -p "$parent" trash.XXXXXX); mv "$src" "$trash/old"; fi
+    mv "$tmp" "$src"; tmp=
 fi
 echo "musl $VER ready at $src"
