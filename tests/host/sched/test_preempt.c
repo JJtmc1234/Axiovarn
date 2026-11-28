@@ -415,7 +415,12 @@ static void t_user_return_hook(void)
 static void guarded(const char *label, void (*fn)(void))
 {
 	jmp_buf jb; runaway_jmp = &jb; budget_left = RUNAWAY_BUDGET;
-	if (setjmp(jb) == 0) { fn(); runaway_jmp = NULL; return; }
+	if (setjmp(jb) == 0) {
+		fn(); runaway_jmp = NULL;
+		bail_if_failed();   /* stop at the first failing section: a failed unlink leaves a stale node on a dead stack,
+		                       and the next section must not walk it (ASan abort / hang instead of a clean CHECK failure) */
+		return;
+	}
 	runaway_jmp = NULL;
 	fail++;
 	printf("AXV-TEST FAIL preempt.%s (a wait re-blocked more than %d times in one section: it is looping)\n", label, RUNAWAY_BUDGET);
