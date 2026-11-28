@@ -201,9 +201,8 @@ static void t_xfer_faults(void)
 	uint8_t desc[18]; int k;
 	struct { enum fx_fault f; uint64_t arg; const char *name; } c[] = {
 		{ FX_F_NO_XFER_EVENT, 0, "transfer event never arrives" },
-		{ FX_F_EVENT_PTR, 0x1234, "transfer event for an unknown TRB" },
 	};
-	for (k = 0; k < 2; k++) {
+	for (k = 0; k < 1; k++) {
 		printf("MOCK TEST %s (fake xHCI model, not hardware)\n", c[k].name);
 		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 		CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
@@ -212,6 +211,15 @@ static void t_xfer_faults(void)
 		NOINFO(0); CHECK(n_warn >= 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0);
 		clean(); done(); CHECK_EQ(live, 0);
 	}
+	printf("MOCK TEST stale transfer event for a TRB we did not enqueue (fake xHCI model, not hardware)\n");
+	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+	{   /* slot 1 is what the fake hands out first; a transfer event for it sits in the ring before we start */
+		uint32_t ev[4] = { 0xdead0000u, 0, (FX_CC_SUCCESS << 24), (FX_TRB_EV_TRANSFER << 10) | (1u << 16) | (1u << 24) };
+		CHECK_EQ(fx_inject_event_valid(FX_CUR, ev), 0);
+	}
+	xhci_enumerate_ports(&X);
+	NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0); clean(); done(); CHECK_EQ(live, 0);
 	printf("MOCK TEST transfer completion code error (fake xHCI model, not hardware)\n");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
