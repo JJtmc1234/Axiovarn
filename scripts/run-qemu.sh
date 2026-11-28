@@ -44,8 +44,11 @@ Extra QEMU args (after -- or in QEMU_EXTRA) are default-deny. Allowed only:
   -D FILE (resolves under the writable roots above)
   -device TYPE[,opts] with TYPE in isa-debug-exit virtio-rng-pci qemu-xhci usb-kbd
       usb-mouse e1000 virtio-net-pci (opts: letters digits _ . , = : - only, no / or quotes)
+  -netdev user,id=NAME,restrict=on   (exactly this form: restrict=on blocks all host network
+      access, only the built-in gateway answers; no hostfwd, guestfwd, smb, tftp, bridge or tap)
+  -nic none   (stops QEMU adding its implicit NIC)
 Everything else (-drive -hda -blockdev -cdrom -fd* -kernel -initrd -chardev -pidfile
--object -netdev -display -vga -vnc -spice -nographic, positional images, long --forms)
+-object -display -vga -vnc -spice -nographic, positional images, long --forms)
 is refused. -serial stdio works with -display none (QEMU keeps the terminal as serial).
 
 Exit status: QEMU's own. The guest writes value N to I/O port 0xf4 (isa-debug-exit,
@@ -122,7 +125,7 @@ filter_extra() {
     a=$1; shift
     case $a in
       -no-reboot|-no-shutdown|-s|-S) extra_ok+=("$a");;
-      -m|-smp|-cpu|-d|-D|-monitor|-device)
+      -m|-smp|-cpu|-d|-D|-monitor|-device|-netdev|-nic)
         [ $# -ge 1 ] || die "$a needs a value"
         v=$1; shift
         case $a in
@@ -132,6 +135,9 @@ filter_extra() {
           -d)   [[ $v =~ ^[a-z0-9_,]+$ ]] || die "refused -d value: $v";;
           -D)   safe_write_path "$v";;
           -monitor) [ "$v" = none ] || die "refused -monitor value: $v (only none)";;
+          -netdev) [[ $v =~ ^user,id=[A-Za-z0-9_]+,restrict=on$ ]] \
+                     || die "refused -netdev value: $v (only user,id=NAME,restrict=on: no host network, no forwards)";;
+          -nic)    [ "$v" = none ] || die "refused -nic value: $v (only none)";;
           -device)
             [[ $v =~ ^[A-Za-z0-9_.,=:-]+$ ]] || die "refused -device value: $v"
             t=${v%%,*}
