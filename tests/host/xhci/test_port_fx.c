@@ -354,6 +354,24 @@ static void t_mps_update(void)
 	CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); clean(); done(); CHECK_EQ(live, 0);
 }
 
+static void t_wedged(void)
+{
+	uint8_t desc[18];
+	printf("MOCK TEST lost command completion wedges the command ring: scan stops, no 5 s wait per port (fake xHCI model, not hardware)\n");
+	fx_cfg_default(&CFG); CFG.max_ports = 4; world(&CFG); desc_for(64, 0, 5, 6, desc);
+	fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc); fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc); fx_port_attach(FX_CUR, 3, FX_SPEED_HIGH, desc);
+	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+	fx_fault(FX_CUR, FX_F_NO_CMD_EVENT, 0, 1);
+	{
+		uint64_t t0 = fx_now_us(FX_CUR);
+		er = xhci_enumerate_ports(&X);
+		CHECK_EQ(er, -1);                                                  /* controller-wide: ring wedged */
+		CHECK(fx_now_us(FX_CUR) - t0 < 3u * 1000u * 1000u);                 /* one timeout, not one per attached port */
+	}
+	CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, 1);                          /* only the Enable Slot that lost its event */
+	clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
+}
+
 static void t_count(void)
 {
 	uint8_t desc[18]; int k;
@@ -398,6 +416,6 @@ int main(void)
 	arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	CHECK(arena != MAP_FAILED);
 	t_no_device(); t_good(0); t_good(1); t_reset(); t_reset_timing_and_speed(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults(); t_hse();
-	t_mps_update(); t_count(); t_multi();
+	t_mps_update(); t_count(); t_wedged(); t_multi();
 	return FBT_END();
 }

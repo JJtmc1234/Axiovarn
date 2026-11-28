@@ -63,6 +63,11 @@ static bool ctrl_alive(struct ax_xhci *x, const char *before)
 	return xhci_ctrl_check(x, before) == 0;
 }
 
+/* Set when the ring layer reports XHCI_E_BUSY: an earlier command never completed and W06's command ring is wedged.
+ * Every later command would fail at once, so the scan stops like for a dead controller; recovery (controller reset and
+ * ring re-init) is the core's job, not ours. W06 logs the line. */
+static bool g_wedged;
+
 static bool ctrl_dead(struct ax_xhci *x)
 {
 	return xhci_ctrl_check(x, "cleanup") != 0;
@@ -247,6 +252,10 @@ static int run_cmd(struct ax_xhci *x, int port, const char *what, u32 control, u
 		return 0;
 	if (died(x, rc, what))
 		return -1;
+	if (rc == XHCI_E_BUSY) {
+		g_wedged = true;
+		return -1;
+	}
 	if (rc == XHCI_E_TIMEOUT)
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s timed out", port, what);
 	else if (rc == XHCI_E_CC || rc == XHCI_E_NOSLOTS)
@@ -405,12 +414,13 @@ int xhci_enumerate_ports(struct ax_xhci *x)
 		n = AX_XHCI_MAX_PORTS;
 	}
 	g_nports = n;
+	g_wedged = false;
 	for (i = 0; i < n; i++) {
-		if (!ctrl_alive(x, "scanning the port"))
+		if (g_wedged || !ctrl_alive(x, "scanning the port"))
 			return -1;
 		failed += enumerate_one(x, i);
 	}
-	return ctrl_dead(x) ? -1 : failed;
+	return (g_wedged || ctrl_dead(x)) ? -1 : failed;
 }
 
 /* Release everything the enumerated devices hold (EP0 rings, output contexts, DCBAA entries) and forget them.
