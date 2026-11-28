@@ -486,4 +486,36 @@ struct ax_timezone { int32_t tz_minuteswest; int32_t tz_dsttime; };
 #define AX_GRND_RANDOM   0x0002
 #define AX_GRND_INSECURE 0x0004
 
+/* madvise(2) advice. Linux values. Only the stable common set (0..19); COLD, PAGEOUT, POPULATE_*,
+ * COLLAPSE, GUARD_* and the testing-only HWPOISON/SOFT_OFFLINE are not defined. */
+#define AX_MADV_NORMAL 0
+#define AX_MADV_RANDOM 1
+#define AX_MADV_SEQUENTIAL 2
+#define AX_MADV_WILLNEED 3
+#define AX_MADV_DONTNEED 4
+#define AX_MADV_FREE 8
+#define AX_MADV_REMOVE 9
+#define AX_MADV_DONTFORK 10
+#define AX_MADV_DOFORK 11
+#define AX_MADV_MERGEABLE 12
+#define AX_MADV_UNMERGEABLE 13
+#define AX_MADV_HUGEPAGE 14
+#define AX_MADV_NOHUGEPAGE 15
+#define AX_MADV_DONTDUMP 16
+#define AX_MADV_DODUMP 17
+#define AX_MADV_WIPEONFORK 18
+#define AX_MADV_KEEPONFORK 19
+
+/* mremap(2) flags. */
+#define AX_MREMAP_MAYMOVE 1
+#define AX_MREMAP_FIXED 2
+#define AX_MREMAP_DONTUNMAP 4
+
+/* msync(2) flags. NAMING: these are AX_MSYNC_*, NOT AX_MS_*. The AX_MS_ prefix is the MOUNT flag set above
+ * (AX_MS_RDONLY is 1, like Linux's MS_ASYNC is 1): the Linux names MS_ASYNC/MS_INVALIDATE/MS_SYNC are
+ * deliberately not carried over, to avoid confusing msync flags with mount flags. */
+#define AX_MSYNC_ASYNC 1
+#define AX_MSYNC_INVALIDATE 2
+#define AX_MSYNC_SYNC 4
+
 #endif /* AX_ABI_TYPES_H */

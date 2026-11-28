@@ -131,6 +131,22 @@ for name, prefix, path, expect in [("poll", "POLL", "/usr/include/asm-generic/po
     bad = [(n, v, h.get(n)) for n, v in o.items() if h.get(n) != v]
     case(f"{name}_constants_match_host", len(o) == expect and not bad, f"ours {len(o)} (want {expect}); mismatches (name, ours, host): {bad}")
 
+# madvise / mremap / msync constants by name against host header text, and the AX_MS_ vs AX_MSYNC_ naming trap.
+for name, prefix, path, expect in [("madv", "MADV_", "/usr/include/asm-generic/mman-common.h", 17),
+                                    ("mremap", "MREMAP_", "/usr/include/linux/mman.h", 3)]:
+    o, h = ours(prefix), hostdefs(path, prefix)
+    bad = [(n, v, h.get(n)) for n, v in o.items() if h.get(n) != v]
+    case(f"{name}_constants_match_host", len(o) == expect and not bad, f"ours {len(o)} (want {expect}); mismatches (name, ours, host): {bad}")
+msync_ours = {n: int(v, 0) for n, v in re.findall(r"^#define AX_MSYNC_(\w+)\s+(\d+)\s*$", htext, re.M)}
+msync_host = {n: v for n, v in hostdefs("/usr/include/asm-generic/mman-common.h", "MS_").items() if n in ("MS_ASYNC", "MS_INVALIDATE", "MS_SYNC")}
+badS = [(n, v, msync_host.get("MS_" + n)) for n, v in msync_ours.items() if msync_host.get("MS_" + n) != v]
+case("msync_constants_match_host", set(msync_ours) == {"ASYNC", "INVALIDATE", "SYNC"} and not badS, f"ours {msync_ours}; mismatches {badS}")
+ms_names = set(re.findall(r"^#define AX_MS_(\w+)", htext, re.M))
+case("ms_msync_prefixes_not_confused",
+     ms_names.isdisjoint({"ASYNC", "INVALIDATE", "SYNC"}) and ms_names.isdisjoint(msync_ours) and
+     len(ms_names) == 17 and "RDONLY" in ms_names and not re.search(r"^#define AX_MS_(ASYNC|INVALIDATE|SYNC)\b", htext, re.M),
+     f"AX_MS_* names must be the 17 mount flags and never ASYNC/INVALIDATE/SYNC; got {sorted(ms_names)}")
+
 # W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
 TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
          "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "

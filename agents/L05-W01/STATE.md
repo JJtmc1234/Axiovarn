@@ -8,4 +8,5 @@
 - merge6: mount/umount flags, ST_*, ax_statfs (stacked on merge5 afe266b).
 - merge7: FAT attr and FS_IOC flag ioctls (stacked on merge6).
 - merge8: poll/select/rusage/timezone/clock/grnd/MAP_FIXED_NOREPLACE types (stacked on merge7 41a9cd01).
+- merge9: madvise/mremap/msync (AX_MSYNC_*) constants (stacked on merge8 19d7fb08).
 - Scratch: ~/.cache/axiovarn/ only.

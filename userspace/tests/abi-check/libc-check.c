@@ -244,6 +244,31 @@ _Static_assert(AX_RUSAGE_SELF == (int)RUSAGE_SELF && AX_RUSAGE_CHILDREN == (int)
 _Static_assert(AX_GRND_NONBLOCK == GRND_NONBLOCK && AX_GRND_RANDOM == GRND_RANDOM && AX_GRND_INSECURE == GRND_INSECURE, "AX_GRND vs glibc");
 _Static_assert(AX_MAP_FIXED_NOREPLACE == MAP_FIXED_NOREPLACE, "AX_MAP_FIXED_NOREPLACE vs glibc");
 
+/* madvise / mremap / msync vs glibc */
+_Static_assert(AX_MADV_NORMAL == MADV_NORMAL, "AX_MADV_NORMAL vs glibc");
+_Static_assert(AX_MADV_RANDOM == MADV_RANDOM, "AX_MADV_RANDOM vs glibc");
+_Static_assert(AX_MADV_SEQUENTIAL == MADV_SEQUENTIAL, "AX_MADV_SEQUENTIAL vs glibc");
+_Static_assert(AX_MADV_WILLNEED == MADV_WILLNEED, "AX_MADV_WILLNEED vs glibc");
+_Static_assert(AX_MADV_DONTNEED == MADV_DONTNEED, "AX_MADV_DONTNEED vs glibc");
+_Static_assert(AX_MADV_FREE == MADV_FREE, "AX_MADV_FREE vs glibc");
+_Static_assert(AX_MADV_REMOVE == MADV_REMOVE, "AX_MADV_REMOVE vs glibc");
+_Static_assert(AX_MADV_DONTFORK == MADV_DONTFORK, "AX_MADV_DONTFORK vs glibc");
+_Static_assert(AX_MADV_DOFORK == MADV_DOFORK, "AX_MADV_DOFORK vs glibc");
+_Static_assert(AX_MADV_MERGEABLE == MADV_MERGEABLE, "AX_MADV_MERGEABLE vs glibc");
+_Static_assert(AX_MADV_UNMERGEABLE == MADV_UNMERGEABLE, "AX_MADV_UNMERGEABLE vs glibc");
+_Static_assert(AX_MADV_HUGEPAGE == MADV_HUGEPAGE, "AX_MADV_HUGEPAGE vs glibc");
+_Static_assert(AX_MADV_NOHUGEPAGE == MADV_NOHUGEPAGE, "AX_MADV_NOHUGEPAGE vs glibc");
+_Static_assert(AX_MADV_DONTDUMP == MADV_DONTDUMP, "AX_MADV_DONTDUMP vs glibc");
+_Static_assert(AX_MADV_DODUMP == MADV_DODUMP, "AX_MADV_DODUMP vs glibc");
+_Static_assert(AX_MADV_WIPEONFORK == MADV_WIPEONFORK, "AX_MADV_WIPEONFORK vs glibc");
+_Static_assert(AX_MADV_KEEPONFORK == MADV_KEEPONFORK, "AX_MADV_KEEPONFORK vs glibc");
+_Static_assert(AX_MREMAP_MAYMOVE == MREMAP_MAYMOVE, "AX_MREMAP_MAYMOVE vs glibc");
+_Static_assert(AX_MREMAP_FIXED == MREMAP_FIXED, "AX_MREMAP_FIXED vs glibc");
+_Static_assert(AX_MREMAP_DONTUNMAP == MREMAP_DONTUNMAP, "AX_MREMAP_DONTUNMAP vs glibc");
+_Static_assert(AX_MSYNC_ASYNC == MS_ASYNC, "AX_MSYNC_ASYNC vs glibc");
+_Static_assert(AX_MSYNC_INVALIDATE == MS_INVALIDATE, "AX_MSYNC_INVALIDATE vs glibc");
+_Static_assert(AX_MSYNC_SYNC == MS_SYNC, "AX_MSYNC_SYNC vs glibc");
+
 static int pass, fail;
 static void t(const char *n, int ok) { printf("AXV-TEST %s abi_libc.%s\n", ok ? "PASS" : "FAIL", n); ok ? pass++ : fail++; }
 
