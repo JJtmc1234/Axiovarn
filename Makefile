@@ -122,7 +122,7 @@ endif
 # Config-derived variables (CONFIG_FOO=...) when present. Absent before `make defconfig`.
 # Only included once .config exists, so `make help` etc. work before `make defconfig`.
 # Skipped for goals that must work even when it is missing or corrupt (clean, help, config tools).
-ax_nocfg := $(filter clean distclean help modules test-list doctor menuconfig oldconfig defconfig %_defconfig,$(MAKECMDGOALS))
+ax_nocfg := $(filter clean distclean help modules test-list doctor menuconfig oldconfig defconfig %_defconfig aarch64 test-aarch64 ax-aarch64-test-run,$(MAKECMDGOALS))
 ifeq ($(ax_nocfg),)
 ifneq ($(wildcard $(CONFIG)),)
 -include $(AX_CONFIG_MK)
@@ -140,6 +140,9 @@ endif
 
 # Delegation targets: iso run debug test modules clean distclean (written by L02-W06).
 -include make/targets.mk
+
+# AArch64 bring-up proof (T041): goals aarch64 and test-aarch64, isolated from the x86-64 build.
+-include make/aarch64.mk
 
 # Test-suite target for the build system itself (written by L02-W07).
 -include tests/make/check-make.mk
@@ -264,6 +267,8 @@ help:
 	@echo '               distclean. Needs tests/boot/axv-test; CASE= is refused. Never overwrites a release'
 	@echo '  release-check  two clean builds with the same SOURCE_DATE_EPOCH; compares kernel and ISO sha256'
 	@echo '  modules      (stub: no modules yet, builds nothing)'
+	@echo '  aarch64      build the AArch64 bring-up proof kernel in $(BUILD)/aarch64 (not part of iso/test)'
+	@echo '  test-aarch64 boot it under qemu-system-aarch64 -M virt, headless; SKIPPED if the emulator is missing'
 ifneq ($(wildcard userspace/Makefile.inc),)
 	@echo '  userspace    build userspace programs'
 	@echo '  musl         build the musl libc sysroot'
