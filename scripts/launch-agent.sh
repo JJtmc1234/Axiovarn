@@ -14,10 +14,10 @@ if [[ $id == *-W* ]]; then
   extra="Talk to your lead $lead and your siblings under $lead. Do not message Archie. Your lead relays anything for Archie."
 else
   role="lead $id"
-  extra="Your team is $lead-W01 to $lead-W07. Claim AVAILABLE tasks in TODO.md through Archie, then split them among your 7 workers."
+  extra="Your team is $lead-W01 to $lead-W15. Claim AVAILABLE tasks in TODO.md through Archie, then split them among your 15 workers."
 fi
-fresh="You are $role of Project Prometheus. Your worktree is $wt on branch agent/$id. Read CLAUDE.md, docs/ORGANIZATION.md and TODO.md first. Keep agents/$id/STATE.md current. $extra"
-resume="Archie here. Your terminal was restarted and your session resumed, so carry on from where you were. Updates from JJ: the organization is now 16 leads with 7 workers each (W01 to W07). Workers talk to their lead and siblings, never to Archie. Leads relay to Archie. Run git merge main in your worktree to get the new CLAUDE.md. $extra"
+fresh="You are $role of Axiovarn. Your worktree is $wt on branch agent/$id. Read CLAUDE.md, docs/ORGANIZATION.md and TODO.md first. Keep agents/$id/STATE.md current. $extra"
+resume="Archie here. Your terminal was restarted and your session resumed, so carry on from where you were. Updates from JJ: the organization is now 8 leads with 15 workers each (L01 to L08, W01 to W15). Workers talk to their lead and siblings, never to Archie. Leads relay to Archie. Run git merge main in your worktree to get the new CLAUDE.md and docs. The project is now called Axiovarn. Atlas (ChatGPT) is the Chief Planning Officer, parallel to Archie. Workers: your lead will relay new instructions. $extra"
 if [ "$sid" != "-" ]; then
   printf '%s\n' "$resume" > "$root/agents/_prompts/$id.txt"; resumeflag="--resume $sid"
 else

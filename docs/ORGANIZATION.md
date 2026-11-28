@@ -1,7 +1,7 @@
 # Organization
 
-JJ (CEO), Archie (CCO), L01 to L16 (leads), L01-W01 to L16-W07 (workers, 7 per lead).
-Workspaces: 2 holds L01 to L04, 3 holds L05 to L08, 4 holds L09 to L12, 5 holds L13 to L16.
-Communication rules are in CLAUDE.md.
+JJ (CEO), Atlas (CPO, outside the Claude workforce), Archie (CCO), 8 leads L01 to L08, 120 workers L01-W01 to L08-W15 (15 per lead). 129 Claude sessions.
 
-Workers talk to their lead and siblings, never to Archie. Leads relay to Archie.
+Workspaces: 2 holds L01 to L04, 3 holds L05 to L08. Each lead gets a 4x4 block of windows (lead plus 15 workers).
+
+Responsibilities and communication rules are in CLAUDE.md. Workers talk to their lead and siblings only. Leads relay to Archie.

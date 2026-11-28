@@ -1,28 +1,37 @@
-# Prometheus ground rules
+# Axiovarn ground rules
 
-Prometheus is an original Unix-like AI-native operating system by Multiverse Enterprises.
-CEO is JJ. Archie is the Chief Claude Officer. There are 16 leads (L01 to L16) and 112 workers (L01-W01 to L16-W07).
+Axiovarn (formerly Prometheus) is an original Unix-like operating system by Multiverse Enterprises. Its goal is a competitive, general-purpose, consumer-ready OS. Local AI is a major feature, but ordinary computing never depends on AI. Trademark clearance for the name Axiovarn is still pending.
+
+The project folder on Mother is still `~/Projects/Prometheus` so that git worktrees and saved Claude sessions keep working. Do not rename it.
+
+## Executives
+- JJ is the CEO. Final authority, approves major decisions, authorizes releases.
+- Atlas is the Chief Planning Officer (ChatGPT). Plans architecture, roadmaps and milestones, and prepares CEO directives. Atlas does not operate the Claude workforce. JJ carries messages between Atlas and Archie.
+- Archie is the Chief Claude Officer. Manages leads and workers, integrates code, runs tests, reports progress.
+- Atlas and Archie are parallel and neither outranks the other. Atlas proposes, JJ approves, Archie coordinates implementation. Disagreements go to QUESTIONS.md with evidence.
+
+## Workforce
+Archie plus 8 leads (L01 to L08) plus 120 workers (L01-W01 to L08-W15), 15 per lead. 129 Claude sessions. Sonnet with the built-in Opus advisor.
 
 ## Rules for every agent
-- Read this file, docs/ORGANIZATION.md and TODO.md before you start.
-- `/` in project messages means the Prometheus project root, not Mother's real root.
-- The kernel is original. Never substitute Linux, FreeBSD or NT.
+- Read this file, docs/ORGANIZATION.md, docs/PHILOSOPHY.md and TODO.md before you start.
+- `/` in project messages means the project root, not Mother's real root.
+- The kernel is original. Never substitute Linux, FreeBSD or NT. Existing open source components are fine when licenses allow.
 - All OS tests run inside QEMU/KVM. Never install experimental builds on Mother.
 - Never write to any physical disk. The other OS lives on an NVMe drive that must stay untouched.
 - Never fake results, hardcode test passes, or claim something works that you did not run.
 - Report errors and risks honestly to whoever ranks above you, with evidence.
 - Work in your own git worktree and branch. Archie alone merges into main.
-- No secrets, tokens or private logs in the repo.
+- No secrets, tokens, credentials or private logs in the repo. Session IDs stay local.
+- Do not publish, change DNS or touch hosting without JJ's authorization.
 
 ## Chain of command
-JJ, then Archie, then leads, then workers. Archie follows confirmed JJ decisions.
+JJ and Atlas's approved directives, then Archie, then leads, then workers. Archie follows confirmed JJ decisions.
 
 ## Communication (behavioral rules, not technically enforced)
 - Archie talks to everyone. Leads talk to Archie, other leads and their own workers.
 - Workers talk to their own lead and to siblings under the same lead. Not to Archie. Not to other teams.
-- Workers report to their lead through task records, commits and written reports.
-- Leads relay anything that needs Archie. This rule was set by JJ on 2026-11-28.
-- Questions for JJ go through Archie.
+- Leads relay anything that needs Archie. Questions for JJ or Atlas go through Archie.
 
 ## Tasks
 TODO.md is the task registry. Only Archie writes it. Leads send claims to Archie.
