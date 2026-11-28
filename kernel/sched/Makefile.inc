@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 # kernel/sched/Makefile.inc - scheduler unit (T008). Owner: L05-W08 (preempt/waitq: W09).
 # Append-only (+=), never sets the default goal (L02 rule). No compile rules: the kernel
 # build (kernel/Makefile.inc, L06) globs kernel/**/*.c itself, so this only lists the unit.

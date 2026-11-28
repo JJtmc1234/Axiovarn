@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Physical memory manager: bitmap buddy allocator. Owner: L04-W04 (T005).
  *
  * For each order o (0..10) one bit per aligned block of 2^o pages says "this

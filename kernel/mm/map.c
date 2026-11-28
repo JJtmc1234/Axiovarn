@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /*
  * Mapping layer (T005, L04-W10): ax_map, ax_map_alloc, ax_unmap, ax_protect,
  * ax_translate on top of the page-table walker (W01).

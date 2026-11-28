@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Early MMIO / ACPI-table mapper. See ax/mmio.h. Owner: L04-W06.
  * Walks the live CR3 through the HHDM; new table levels come from early_alloc. */
 #include <ax/mmio.h>

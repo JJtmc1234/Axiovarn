@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Suite mm_copy: ax_aspace_copy_to/from/zero on the real mapping layer, in an address
  * space that is NOT current, on read-only and NX pages. Compiled only with
  * -DAXV_SELFTEST=1. Owner: L04-W08. UNVERIFIED until run in QEMU.

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* PTE encoding (T005, L04-W01). Pure, host testable. */
 #include <ax/walk.h>
 

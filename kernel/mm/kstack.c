@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Kernel stacks with an unmapped guard page (T005, L04-W08).
  *
  * Each stack is `pages` usable pages with one unmapped guard page directly

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* 4-level page-table walker (T005, L04-W01). Pure: see ax/walk.h. */
 #include <stddef.h>
 #include <ax/walk.h>

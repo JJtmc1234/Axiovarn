@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* QEMU self-test for timer preemption, sleep and wait queues. L05-W09.
  * Built only with CFLAGS=-DAX_PREEMPT_SELFTEST LDFLAGS=--wrap=kmain (tests/qemu/preempt.sh);
  * otherwise this file is empty. __wrap_kmain replaces L06's kmain, main.c is untouched.

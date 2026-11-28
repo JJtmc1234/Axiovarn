@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Timer-tick preemption and time slices. L05-W09. See ax/preempt.h. */
 #include <ax/preempt.h>
 

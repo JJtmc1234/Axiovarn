@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* x86-64 context switch and new-thread stack setup. L05-W08. System V ABI:
  * only callee-saved registers (rbx rbp r12-r15) need saving across a
  * voluntary switch; caller-saved ones are dead at the call site. */
