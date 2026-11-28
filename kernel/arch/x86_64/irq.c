@@ -59,6 +59,7 @@ static struct irq_vec {
 	uint8_t state;
 	ax_irq_frame_fn frame_fn;  /* exclusive frame-switch hook (scheduler tick) */
 	void *frame_arg;
+	uint8_t was_reserved; /* reservation survives register/unregister cycles */
 	uint8_t noeoi;       /* dispatcher must not send EOI (spurious vectors) */
 	uint64_t count;      /* times dispatched */
 	uint64_t unhandled;  /* dispatched with no handler */
@@ -124,6 +125,7 @@ void ax_irq_init(void)
 		vtab[i] = (struct irq_vec){0};
 	pool_init();
 	vtab[0xFF].state = V_RESERVED;
+	vtab[0xFF].was_reserved = 1;
 	for (int i = 0; i < ISA_MAX; i++) { isa[i].used = 0; isa[i].vector = -1; }
 	irq_unlock(f);
 }
@@ -206,7 +208,7 @@ int ax_irq_unregister(uint8_t vector, ax_irq_fn fn, void *arg)
 		}
 	}
 	if (!rc && !v->head) {
-		v->state = V_FREE;
+		v->state = v->was_reserved ? V_RESERVED : V_FREE;
 		v->noeoi = 0;
 	}
 	irq_unlock(f);
@@ -224,13 +226,15 @@ int ax_irq_reserve(uint8_t vector)
 	int rc = 0;
 	if (vtab[vector].state != V_FREE && vtab[vector].state != V_RESERVED)
 		rc = -1;
-	else
+	else {
 		vtab[vector].state = V_RESERVED;
+		vtab[vector].was_reserved = 1;
+	}
 	irq_unlock(f);
 	return rc;
 }
 
-/* Allocate a free vector in 0x30..255. Returns the vector or -ENOSPC. */
+/* Allocate a free vector in 0x30..255. Returns the vector or -1. */
 int ax_irq_alloc_vector(void)
 {
 	uint64_t f = irq_lock();

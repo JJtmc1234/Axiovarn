@@ -38,6 +38,9 @@ struct ax_walk_ops {
 	void *ctx;
 };
 
+/* Gives a table page back (used by ax_walk_map_reclaim and ax_walk_prune). */
+typedef void (*ax_walk_free_fn)(uint64_t phys, void *ctx);
+
 struct ax_walk_result {
 	int      level;      /* leaf level: 1 = 4K, 2 = 2M, 3 = 1G */
 	uint64_t pte;        /* raw leaf entry */
@@ -60,6 +63,13 @@ int ax_walk_lookup(const struct ax_walk_ops *ops, uint64_t root_phys, uint64_t v
 int ax_walk_map(const struct ax_walk_ops *ops, uint64_t root_phys, uint64_t virt,
 		uint64_t phys, uint64_t flags, int level, unsigned opts);
 
+/* Like ax_walk_map, but with AX_WALK_REPLACE at level 2/3 an EMPTY table (all 512 entries
+ * zero) in the slot is freed through `free` and replaced by the huge leaf, so a region
+ * once used with 4K pages can become 2M/1G again. A table with any live entry still gives
+ * AX_WERR_EXIST. free == NULL behaves exactly like ax_walk_map. */
+int ax_walk_map_reclaim(const struct ax_walk_ops *ops, ax_walk_free_fn free, uint64_t root_phys,
+			uint64_t virt, uint64_t phys, uint64_t flags, int level, unsigned opts);
+
 /* Remove ONE leaf of size `level` at virt, returning the old entry in *old (may be NULL).
  * AX_WERR_NOENT if unmapped. A larger huge page covering virt gives AX_WERR_INVAL,
  * or is split first with AX_WALK_SPLIT (then only the requested page goes).
@@ -73,6 +83,12 @@ int ax_walk_unmap(const struct ax_walk_ops *ops, uint64_t root_phys, uint64_t vi
  * (use unmap). W^X policy is NOT enforced here (callers do). */
 int ax_walk_protect(const struct ax_walk_ops *ops, uint64_t root_phys, uint64_t virt,
 		    int level, uint64_t set, uint64_t clear, unsigned opts);
+
+/* Free empty tables on the path to virt, bottom up, clearing their parent entries
+ * (the root is never freed) through `free` (NULL: does nothing, returns 0). Returns the number
+ * of tables freed. Call after unmapping so the region can later be mapped huge.
+ * The caller flushes the TLB (paging-structure caches). */
+int ax_walk_prune(const struct ax_walk_ops *ops, ax_walk_free_fn free, uint64_t root_phys, uint64_t virt);
 
 /* Split the huge page covering virt into 512 pages of the next smaller size, with
  * identical flags. AX_WERR_INVAL if virt is not covered by a huge page. */

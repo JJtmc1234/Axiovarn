@@ -13,6 +13,11 @@ static uint64_t tsc_base;   /* TSC value at ax_timer_init */
 static uint64_t tsc_hz;     /* 0 => fall back to tick-based time */
 static uint64_t last_ns;    /* enforce monotonicity across CPUs/readers */
 static int      inited;
+static uint64_t unix_base;  /* RTC seconds since 1970 at ax_timer_init, 0 = unknown */
+static uint64_t mono_base;  /* ax_time_ns() when the RTC was read */
+
+/* L01's RTC driver (ax/rtc.h). Weak so the tree links without it. */
+extern uint64_t ax_rtc_read_unix(void) __attribute__((weak));
 static struct ax_regs *(*volatile tick_hook)(struct ax_regs *);
 
 void ax_timer_set_tick_hook(struct ax_regs *(*hook)(struct ax_regs *frame))
@@ -40,6 +45,12 @@ void ax_timer_init(void)
     tsc_base = ax_rdtsc();
     ax_lapic_timer_init(); /* 100 Hz default, must follow ax_clock_init */
     inited = 1;
+
+    /* Read the RTC once, here: it is slow port I/O with update-in-progress
+     * waits, so ax_time_now() must not touch it. Accuracy is about one second
+     * (the RTC has 1 s resolution). */
+    unix_base = ax_rtc_read_unix ? ax_rtc_read_unix() : 0;
+    mono_base = ax_time_ns();
 }
 
 void ax_timer_set_hz(uint32_t hz)
@@ -106,10 +117,13 @@ void ax_delay_us(uint64_t us)
     }
 }
 
-/* Wall-clock time: seconds since 1970-01-01 00:00:00 UTC, 0 if no clock is
- * known (L07's meaning). Stub: no RTC driver exists yet, so this returns 0.
- * An RTC/wall-clock implementer may replace this function. */
+/* Wall-clock time: seconds since 1970-01-01 00:00:00 UTC, 0 if unknown (no RTC
+ * driver, or the RTC read failed). = RTC value read at ax_timer_init plus the
+ * monotonic time elapsed since. The elapsed ns/1e9 is one 64-bit division by a
+ * constant; a 32-bit port (i686) must provide __udivdi3 or use a reciprocal. */
 uint64_t ax_time_now(void)
 {
-    return 0;
+    if (!unix_base)
+        return 0;
+    return unix_base + (ax_time_ns() - mono_base) / NS_PER_SEC;
 }

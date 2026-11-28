@@ -1,0 +1,7 @@
+host-tests
+mm/mm-heap-tests
+mm/mm-host-tests
+mm/mm-map-tests
+mm/mm-pmm-tests
+mm/mm-walk-tests
+*.o

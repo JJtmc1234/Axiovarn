@@ -27,7 +27,9 @@ uint64_t ax_tsc_read(void);
 /* How the TSC frequency was obtained: "cpuid15", "cpuid16", "hpet", "pit" or "none". */
 const char *ax_tsc_source(void);
 
-/* Monotonic nanoseconds since ax_clock_init (TSC based). 0 before calibration. */
+/* Monotonic nanoseconds, TSC based once calibrated. Without a TSC frequency (before ax_clock_init or
+ * after a failed one) it is a synthetic clock that advances 1 us per call and by the requested time
+ * in ax_refclk_delay_us: not real time, but bounded waits built on it always terminate. */
 uint64_t ax_refclk_ns(void);
 /* Busy wait. Uses the TSC once calibrated, the PIT before that (max ~50 ms per PIT window,
  * longer requests loop). Safe with interrupts on or off. */

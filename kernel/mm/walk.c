@@ -1,4 +1,5 @@
 /* 4-level page-table walker (T005, L04-W01). Pure: see ax/walk.h. */
+#include <stddef.h>
 #include <ax/walk.h>
 
 #define PHYS_LIMIT (1ull << 52)
@@ -24,6 +25,14 @@ static void zero_table(uint64_t *t)
 {
 	for (int i = 0; i < NO_PTES; i++)
 		t[i] = 0;
+}
+
+static int table_empty(const uint64_t *t)
+{
+	for (int i = 0; i < NO_PTES; i++)
+		if (t[i])
+			return 0;
+	return 1;
 }
 
 static int check_args(uint64_t virt, int level)
@@ -85,8 +94,8 @@ int ax_walk_lookup(const struct ax_walk_ops *ops, uint64_t root_phys, uint64_t v
 	return AX_WERR_NOENT;   /* not reached */
 }
 
-int ax_walk_map(const struct ax_walk_ops *ops, uint64_t root_phys, uint64_t virt,
-		uint64_t phys, uint64_t flags, int level, unsigned opts)
+int ax_walk_map_reclaim(const struct ax_walk_ops *ops, ax_walk_free_fn free, uint64_t root_phys,
+			uint64_t virt, uint64_t phys, uint64_t flags, int level, unsigned opts)
 {
 	int rc = check_args(virt, level);
 	if (rc)
@@ -126,11 +135,25 @@ int ax_walk_map(const struct ax_walk_ops *ops, uint64_t root_phys, uint64_t virt
 	uint64_t *ent = &table(ops, tphys)[idx(virt, level)];
 	if (ax_pte_is_present(*ent)) {
 		int leaf = (level == 1) || ax_pte_is_huge(*ent, level);
-		if (!(leaf && (opts & AX_WALK_REPLACE)))
+		if (!(opts & AX_WALK_REPLACE))
 			return AX_WERR_EXIST;
+		if (!leaf) {
+			/* A table where a huge leaf is wanted: only an empty one may go. */
+			uint64_t old_t = ax_pte_get_phys(*ent, 0);
+			if (!free || !table_empty(table(ops, old_t)))
+				return AX_WERR_EXIST;
+			*ent = 0;
+			free(old_t, ops->ctx);
+		}
 	}
 	*ent = ax_pte_make(phys, flags | AX_PTE_P, level);
 	return 0;
+}
+
+int ax_walk_map(const struct ax_walk_ops *ops, uint64_t root_phys, uint64_t virt,
+		uint64_t phys, uint64_t flags, int level, unsigned opts)
+{
+	return ax_walk_map_reclaim(ops, NULL, root_phys, virt, phys, flags, level, opts);
 }
 
 /* Find the leaf entry of exactly size `level` covering virt; splits bigger huge pages if allowed. */
@@ -219,4 +242,30 @@ int ax_walk_best_level(uint64_t virt, uint64_t phys, uint64_t len, int max_level
 			return l;
 	}
 	return 1;
+}
+
+int ax_walk_prune(const struct ax_walk_ops *ops, ax_walk_free_fn free, uint64_t root_phys, uint64_t virt)
+{
+	if (!free || !canonical(virt))
+		return 0;
+	uint64_t tphys[5];     /* tphys[l]: the level-l table on the path (l = 4 is the root) */
+	uint64_t *link[5];     /* link[l]: entry in tphys[l] that points to tphys[l - 1] */
+	int bottom = 4;
+	tphys[4] = root_phys;
+	for (int l = 4; l >= 2; l--) {
+		link[l] = &table(ops, tphys[l])[idx(virt, l)];
+		if (!ax_pte_is_present(*link[l]) || ax_pte_is_huge(*link[l], l))
+			break;
+		tphys[l - 1] = ax_pte_get_phys(*link[l], 0);
+		bottom = l - 1;
+	}
+	int freed = 0;
+	for (int l = bottom; l <= 3; l++) {
+		if (!table_empty(table(ops, tphys[l])))
+			break;
+		*link[l + 1] = 0;
+		free(tphys[l], ops->ctx);
+		freed++;
+	}
+	return freed;
 }
