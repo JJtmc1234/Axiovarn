@@ -59,6 +59,18 @@ hits=$(for f in $files; do
 		return trim(out)
 	}
 	BEGIN { curown = 0 }
+	function stripc(x,   i, c, p, sq, dq, out) {       # drop a trailing shell comment: an unquoted # that starts a word (not $# or ${#v})
+		sq = 0; dq = 0; p = ""
+		for (i = 1; i <= length(x); i++) {
+			c = substr(x, i, 1)
+			if (c == "\\" && !sq) { i++; p = "x"; continue }
+			if (c == "\x27" && !dq) sq = !sq
+			else if (c == "\"" && !sq) dq = !dq
+			else if (c == "#" && !sq && !dq && (i == 1 || p == " " || p == "\t" || p == ";" || p == "&" || p == "|" || p == "(")) return substr(x, 1, i - 1)
+			p = c
+		}
+		return x
+	}
 	function cdscan(str,   t, tg, own) {              # track whether the current directory is one the script made ("cd $mktemp_var")
 		t = str
 		while (match(t, /(^|[;&|( \t])cd[ \t]+[^ \t;&|)]+/)) {
@@ -182,14 +194,14 @@ hits=$(for f in $files; do
 				}
 			}
 			if (F ~ /\.py$/) continue            # python files: class B only
-			tred = 0; rr = s; roff = 0
+			sc = stripc(s); tred = 0; rr = sc; roff = 0
 			while (match(rr, /(>>?|(^|[;&| \t])tee[ \t]+(-a[ \t]+)?)[ \t]*["\x27]?\/tmp(\/|[ \t"\x27;)]|$)/)) {
-				pre = substr(s, 1, roff + RSTART - 1); pq = pre; n1 = gsub(/"/, "", pq); pq = pre; n2 = gsub(/\x27/, "", pq)
+				pre = substr(sc, 1, roff + RSTART - 1); pq = pre; n1 = gsub(/"/, "", pq); pq = pre; n2 = gsub(/\x27/, "", pq)
 				if (n1 % 2 == 0 && n2 % 2 == 0) { tred = 1; break }
 				roff = roff + RSTART + RLENGTH - 1; rr = substr(rr, RSTART + RLENGTH)
 			}
-			s0 = s; gsub(/"[^"\/]*[A-Za-z][ \t][^"]*\/tmp[^"]*"/, "\"MSG\"", s0)     # prose label such as check "no /tmp default" is text, not a path
-			if (DIS !~ /T/ && (tred || s0 ~ /(^|[^A-Za-z0-9_.\/-])\/tmp(\/|[ \t"\x27;)]|$)/ && s !~ /(never|guard|refus|reject|forbid|not under|die |error|echo|printf|usage)/ && s !~ /case[ \t].* in[ \t]+["]?\/tmp/ && s !~ /\/tmp[^ ]*\)[ \t]*(die|exit|return|echo)/ && s !~ /^[ \t]*(\/tmp|"?\/tmp)[^ ]*\)/)) {
+			s0 = sc; gsub(/"[^"\/]*[A-Za-z][ \t][^"]*\/tmp[^"]*"/, "\"MSG\"", s0)     # prose label such as check "no /tmp default" is text, not a path
+			if (DIS !~ /T/ && (tred || s0 ~ /(^|[^A-Za-z0-9_.\/-])\/tmp(\/|[ \t"\x27;)]|$)/ && sc !~ /(never|guard|refus|reject|forbid|not under|die |error|echo|printf|usage)/ && sc !~ /case[ \t].* in[ \t]+["]?\/tmp/ && sc !~ /\/tmp[^ ]*\)[ \t]*(die|exit|return|echo)/ && sc !~ /^[ \t]*(\/tmp|"?\/tmp)[^ ]*\)/)) {
 				t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
 				print F "\t" i "\tT\t" t "\t" nz(s)
 			}
