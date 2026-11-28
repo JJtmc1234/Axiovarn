@@ -1,0 +1,49 @@
+# Host tests for T008 (L05-W14). `make check` builds and runs them with the host gcc.
+# ROOT = tree holding kernel/ (default: this repo). Each component can come from a different tree
+# while the branches are not merged:  make check ROOT_SCHED=... ROOT_SYSCALL=... ROOT_PROC=... ROOT_EXEC=...
+# Scratch trees belong under ~/.cache/axiovarn/<id>/, never /tmp. Nothing here spawns background jobs.
+ROOT         ?= ../../..
+ROOT_SCHED   ?= $(ROOT)
+ROOT_SYSCALL ?= $(ROOT)
+ROOT_PROC    ?= $(ROOT)
+ROOT_EXEC    ?= $(ROOT)
+CC   ?= gcc
+CFLAGS += $(EXTRA_CFLAGS) -std=gnu11 -g -Wall -Wextra -fno-omit-frame-pointer
+SAN  := -fsanitize=address,undefined -fno-sanitize-recover=undefined
+OUT  := out
+FUZZ ?= 200000
+TESTS := test_sched test_syscall test_elf_adv test_dispatch_adv test_procinfo_adv test_procinfo_adv_plain
+
+.PHONY: check clean
+check: $(addprefix $(OUT)/,$(TESTS))
+	@rc=0; for t in $(TESTS); do echo "== $$t"; if [ $$t = test_elf_adv ]; then timeout 300 $(OUT)/$$t $(FUZZ) || rc=1; else timeout 120 $(OUT)/$$t || rc=1; fi; done; exit $$rc
+
+$(OUT)/test_sched: test_sched.c t.h $(ROOT_SCHED)/kernel/sched/sched.c $(ROOT_SCHED)/kernel/sched/switch.c
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O1 -I$(ROOT_SCHED)/kernel/include -DAX_HOST_TEST -o $@ test_sched.c $(ROOT_SCHED)/kernel/sched/sched.c $(ROOT_SCHED)/kernel/sched/switch.c
+
+$(OUT)/test_syscall: test_syscall.c t.h $(ROOT_SYSCALL)/kernel/syscall/dispatch.c
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O1 -I$(ROOT_SYSCALL)/kernel/include -o $@ test_syscall.c $(ROOT_SYSCALL)/kernel/syscall/dispatch.c
+
+$(OUT)/test_elf_adv: test_elf_adv.c t.h $(ROOT_EXEC)/kernel/exec/elf.c
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O1 $(SAN) -I$(ROOT_EXEC)/kernel/include -o $@ test_elf_adv.c $(ROOT_EXEC)/kernel/exec/elf.c
+
+SYS_SRC = $(addprefix $(ROOT_SYSCALL)/kernel/syscall/,dispatch.c usercopy.c handlers.c)
+$(OUT)/test_dispatch_adv: test_dispatch_adv.c t.h fakeuser.h $(SYS_SRC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O1 $(SAN) -I$(ROOT_SYSCALL)/kernel/include -I$(ROOT_PROC)/kernel/include -o $@ test_dispatch_adv.c $(SYS_SRC)
+
+PROC_SRC = $(addprefix $(ROOT_PROC)/kernel/proc/,proc.c proc_path.c proc_syscall.c proc_info.c tests/fake_normalize.c) stub_fs.c
+PROC_INC = -Istub -I$(ROOT_PROC)/kernel/proc/tests/include -I$(ROOT_SYSCALL)/kernel/include -I$(ROOT_PROC)/kernel/include
+$(OUT)/test_procinfo_adv: test_procinfo_adv.c t.h fakeuser.h $(SYS_SRC) $(PROC_SRC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O1 $(SAN) $(PROC_INC) -o $@ test_procinfo_adv.c $(SYS_SRC) $(PROC_SRC)
+# Same test without sanitizers at -O0: needed to see uninitialised-stack leaks (sanitizer frames hide them).
+$(OUT)/test_procinfo_adv_plain: test_procinfo_adv.c t.h fakeuser.h $(SYS_SRC) $(PROC_SRC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O0 $(PROC_INC) -o $@ test_procinfo_adv.c $(SYS_SRC) $(PROC_SRC)
+
+clean:
+	rm -rf $(OUT)
