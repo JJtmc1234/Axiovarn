@@ -991,6 +991,11 @@ AXT_TEST(getdents64_lists_entries) {
     long off = 0; int ok = 1;
     while (off < total) {
         const struct ax_dirent64 *e = (const struct ax_dirent64 *)(all + off);
+        if (!e->d_reclen) {              /* would never advance: fail, do not hang */
+            AXT_FAIL("getdents64 returned a record with d_reclen == 0");
+            ok = 0;
+            break;
+        }
         if (e->d_reclen % 8 || e->d_reclen < 19 + axt_strlen(e->d_name) + 1) ok = 0;
         off += e->d_reclen;
     }
