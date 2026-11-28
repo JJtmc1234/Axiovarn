@@ -17,7 +17,7 @@ Known SKIP: `procinfo_adv.efault_partially_mapped_buffer_nothing_written` is a r
 
 ## Which trees each host target needs (override with ROOT_* on the make command line)
 Verified set (W15's refs, all six targets build and pass): ROOT_SCHED = agent/L05-W08-merge 591d772, ROOT_SYSCALL = W10 merge rev8
-14fefa2 (30169bb is too old: no AX_F_* / AX_ID_*), ROOT_PROC = W11 2a139a8 (also builds and passes with 31a678b), ROOT_EXEC = W13-merge c0c6b1b.
+14fefa2, W15 also verified 7014532b (30169bb is too old: no AX_F_* / AX_ID_*), ROOT_PROC = W11 2a139a8 (also builds and passes with 31a678b), ROOT_EXEC = agent/L05-W13-merge ab9ddeb (replaces c0c6b1b).
 
 | Target | Needs | Notes |
 |---|---|---|
@@ -27,3 +27,14 @@ Verified set (W15's refs, all six targets build and pass): ROOT_SCHED = agent/L0
 | test_dispatch_adv | ROOT_SYSCALL (+ ROOT_PROC headers for abi_types.h if ROOT_SYSCALL lacks them) | |
 | test_procinfo_adv, _plain | ROOT_SYSCALL + ROOT_PROC: proc.c proc_path.c proc_syscall.c proc_info.c tests/fake_normalize.c and W11's tests/include stub headers | links `stub_fs.c`: T008-owned, weak fakes for the L07 vfs/cred calls (ax_fdtable_*, ax_fd_*, ax_dentry_*, ax_cred_*). If a tree's own test support defines the same symbols, theirs win. A future proc tip that needs more L07 symbols will fail to link: add the fake to stub_fs.c, do not drop the target |
 Scratch trees: `mktemp -d -p ~/.cache/axiovarn/L05-W14`, never /tmp.
+
+## What the procinfo targets prove, and what they do not
+`stub_fs.c` fakes (ax_cred_init_root, ax_cred_has_cap, ax_fdtable_set_owner, ax_fd_get_cloexec, ax_fd_get_flags,
+ax_fd_set_flags and the other fdtable/dentry calls) exist ONLY so the process layer links on the host. W15 confirmed it:
+changing ax_cred_init_root to return a non-root credential and ax_cred_has_cap to always return 0 still gives 44/0.
+So test_procinfo_adv and test_procinfo_adv_plain do NOT test any credential or permission logic and do NOT test any
+fd-flag or close-on-exec behaviour. They test: ax_procinfo record layout and size, cursor paging and ordering, zombie
+listing, short and faulting buffers, flags/range checks, uninitialised-stack leaks, and process-table behaviour
+(clone, exit, wait4, reparenting) at the level procinfo observes it. ax_procinfo shows all processes to all callers
+(ABI draft), so there is no restricted view to assert on; a credential-dependent assertion would need a feature that
+does not exist yet.
