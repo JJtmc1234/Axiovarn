@@ -23,9 +23,15 @@ Blank lines and lines starting with '#' are ignored. Keys:
   devices       comma list of device presets from a CLOSED vocabulary:
                 virtio-blk. Default none. Unknown, duplicate or empty entries are
                 errors. Passed to run.sh as `--device NAME` per entry.
+  expect_exit   only value: debug. Judge only after QEMU exits via isa-debug-exit (status 33).
+  expect_result only value: fail. Negative control: the case passes only if the guest
+                really fails. Requires fail_marker (and fail_marker requires it).
+  fail_marker   text (rest of line, spaces allowed, non-empty) that must be on serial
+                for an expect_result=fail case.
   memory        guest RAM: integer MiB, optionally suffixed M or G. Default 256M.
   smp           CPU count, integer 1..64. Default 1.
 
+A case needs expect_banner, expect_suites, or expect_result=fail + fail_marker.
 Unknown keys, duplicate keys, missing required keys and bad values are errors.
 
 API:  load_case(path) -> Case;  load_cases(dir_or_files) -> [Case] sorted by name;
@@ -44,7 +50,8 @@ from dataclasses import dataclass, asdict, field
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 SUITE_RE = re.compile(r"^\S+$")
-KEYS = {"name", "image", "timeout", "expect_suites", "expect_banner", "accel", "firmware", "memory", "smp", "devices"}
+KEYS = {"name", "image", "timeout", "expect_suites", "expect_banner", "accel", "firmware", "memory", "smp", "devices",
+        "expect_exit", "expect_result", "fail_marker"}
 DEVICES = ("virtio-blk",)   # closed vocabulary of run.sh --device presets; never free-form QEMU args
 VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 REQUIRED = {"name", "image"}
@@ -66,6 +73,9 @@ class Case:
     memory_mib: int = 256
     smp: int = 1
     devices: list = field(default_factory=list)
+    expect_exit: object = None     # "debug" or None
+    expect_result: object = None   # "fail" or None
+    fail_marker: object = None     # str or None
     path: str = ""
     unresolved: list = field(default_factory=list)   # env vars unset in image
 
@@ -169,7 +179,24 @@ def parse_case(text, source="<string>", base_dir=None):
             dup = sorted({d for d in devices if devices.count(d) > 1})
             if dup:
                 raise CaseError(f"devices: duplicate {', '.join(dup)}")
+        expect_exit = raw.get("expect_exit")
+        if expect_exit is not None and expect_exit != "debug":
+            raise CaseError(f"expect_exit: only 'debug' is allowed, got {expect_exit!r}")
+        expect_result = raw.get("expect_result")
+        if expect_result is not None and expect_result != "fail":
+            raise CaseError(f"expect_result: only 'fail' is allowed, got {expect_result!r}")
+        fail_marker = raw.get("fail_marker")
+        if fail_marker is not None and not fail_marker:
+            raise CaseError("fail_marker: must not be empty")
+        if expect_result == "fail" and fail_marker is None:
+            raise CaseError("expect_result=fail requires fail_marker")
+        if fail_marker is not None and expect_result != "fail":
+            raise CaseError("fail_marker requires expect_result=fail")
+        if not (raw.get("expect_banner") or suites or expect_result == "fail"):
+            raise CaseError("nothing to judge: need expect_banner, expect_suites, "
+                            "or expect_result=fail with fail_marker")
         return Case(
+            expect_exit=expect_exit, expect_result=expect_result, fail_marker=fail_marker,
             devices=devices,
             name=raw["name"], image=image,
             timeout=float(_int("timeout", raw["timeout"], 1, 3600)) if "timeout" in raw else 60.0,
