@@ -8,4 +8,3 @@ command -v make  >/dev/null || { echo "error: make not found" >&2; exit 1; }
 command -v "${CC:-clang}" >/dev/null || { echo "error: compiler ${CC:-clang} not found" >&2; exit 1; }
 command -v "${LD:-ld.lld}" >/dev/null || { echo "error: linker ${LD:-ld.lld} not found" >&2; exit 1; }
 make -f kernel/Makefile.inc "$@" kernel
-echo "built ${KERNEL:-${BUILD:-build}/kernel.elf}"
