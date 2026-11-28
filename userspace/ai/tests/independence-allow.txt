@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+# Allowlist for test_independence.sh static scan (check 1).
+# A hit of the AI patterns (axai, aictl, /ai/, /etc/ai) in a core path fails the test
+# unless a line below covers it. Format, three fields separated by a pipe:
+#   <path relative to repo root>|<fixed text that must appear in the hit line>|<reason>
+# The reason must not be empty. Keep this list empty unless a hit is truly justified.
+# Core must never call AI (docs/design/ai/07-os-independence.md R1). The only permitted
+# contacts are init evaluating a start condition on /etc/ai/mode for AI units, the
+# installer and settings writing config, and aimoded writing /ai/mode.
+#
+# No entries as of phase 0: the core tree has no reference to AI.
