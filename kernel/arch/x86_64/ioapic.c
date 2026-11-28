@@ -34,11 +34,11 @@ static uint8_t dest_id;
 static int inited;
 
 #ifdef AX_IOAPIC_HOST
-/* host unit test supplies a simulated register file */
-uint32_t ax_ioapic_hw_read(struct ioapic *io, uint8_t reg);
-void ax_ioapic_hw_write(struct ioapic *io, uint8_t reg, uint32_t val);
-#define hw_read ax_ioapic_hw_read
-#define hw_write ax_ioapic_hw_write
+/* host unit test supplies a simulated register file, keyed by the base ax_mmio_map returned */
+uint32_t ax_ioapic_hw_read(volatile uint8_t *base, uint8_t reg);
+void ax_ioapic_hw_write(volatile uint8_t *base, uint8_t reg, uint32_t val);
+#define hw_read(io, reg) ax_ioapic_hw_read((io)->base, (reg))
+#define hw_write(io, reg, val) ax_ioapic_hw_write((io)->base, (reg), (val))
 #else
 static uint32_t hw_read(struct ioapic *io, uint8_t reg)
 {
@@ -82,6 +82,14 @@ uint32_t ax_ioapic_isa_to_gsi(uint8_t isa_irq)
 	if (isa_irq < 16 && overrides[isa_irq].present)
 		return overrides[isa_irq].gsi;
 	return isa_irq;
+}
+
+int ax_ioapic_has_override(uint32_t gsi)
+{
+	for (unsigned i = 0; i < 16; i++)
+		if (overrides[i].present && overrides[i].gsi == gsi)
+			return 1;
+	return 0;
 }
 
 static struct ioapic *find(uint32_t gsi, uint32_t *pin)

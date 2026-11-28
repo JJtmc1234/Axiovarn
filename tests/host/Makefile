@@ -5,7 +5,7 @@ CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined
 KSRC ?= ../../kernel
 OUT ?= .
 IRQ_SRC := $(KSRC)/arch/x86_64/irq.c
-OBJS := main.o test_idt.o test_gdt.o test_madt.o test_irq.o
+OBJS := main.o test_idt.o test_gdt.o test_madt.o test_irq.o test_ioapic.o
 ifneq ($(wildcard $(KSRC)/arch/x86_64/gdt_encode.c),)
 OBJS += gdt_impl.o
 GDT_DEF := -DHAVE_GDT
@@ -20,6 +20,11 @@ endif
 ifneq ($(wildcard $(IRQ_SRC)),)
 OBJS += irq_impl.o
 IRQ_DEF := -DHAVE_IRQ
+endif
+IOAPIC_SRC := $(KSRC)/arch/x86_64/ioapic.c
+ifneq ($(wildcard $(IOAPIC_SRC)),)
+OBJS += ioapic_impl.o
+IOAPIC_DEF := -DHAVE_IOAPIC
 endif
 OBJ = $(addprefix $(OUT)/,$(OBJS))
 .PHONY: test clean
@@ -43,5 +48,10 @@ $(OUT)/test_irq.o: test_irq.c axtest.h
 	$(CC) $(CFLAGS) $(IRQ_DEF) -I$(KSRC)/include -idirafter stubs -c -o $@ $<
 $(OUT)/irq_impl.o: $(IRQ_SRC)
 	$(CC) $(CFLAGS) -DAX_HOST_TEST -I$(KSRC)/include -idirafter stubs -c -o $@ $<
+# The real driver and its suite are built with ioapic/rename.h (test_irq.c defines ax_ioapic_* stubs).
+$(OUT)/test_ioapic.o: test_ioapic.c axtest.h ioapic/rename.h
+	$(CC) $(CFLAGS) $(IOAPIC_DEF) -include ioapic/rename.h -I$(KSRC)/include -idirafter stubs -c -o $@ $<
+$(OUT)/ioapic_impl.o: $(IOAPIC_SRC) ioapic/rename.h
+	$(CC) $(CFLAGS) -DAX_IOAPIC_HOST -include ioapic/rename.h -I$(KSRC)/include -idirafter stubs -c -o $@ $<
 clean:
 	rm -f $(OUT)/host-tests $(OUT)/*.o

@@ -20,5 +20,5 @@ extern struct axt_state axt;
            fprintf(stderr, "  %s:%d: failed: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 #define AXT_EQ(c, a, b) AXT_CHECK(c, (unsigned long long)(a) == (unsigned long long)(b))
 
-int run_idt(void); int run_gdt(void); int run_madt(void); int run_irq(void);
+int run_idt(void); int run_gdt(void); int run_madt(void); int run_irq(void); int run_ioapic(void);
 #endif
