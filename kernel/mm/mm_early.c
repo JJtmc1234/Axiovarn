@@ -4,8 +4,22 @@
 #include <ax/memmap.h>
 #include <ax/early_alloc.h>
 #include <ax/mmio.h>
+#include <ax/mm_cpu.h>
 #include <ax/paging.h>
 #include <ax/log.h>
+#include <ax/limine.h>
+#include <ax/walk.h>
+
+#ifdef AX_MM_DEBUG
+static uint64_t pat_handoff;
+
+static uint64_t rd_pat(void)
+{
+	uint32_t lo, hi;
+	__asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0x277u));
+	return ((uint64_t)hi << 32) | lo;
+}
+#endif
 
 int ax_mm_early_init(void)
 {
@@ -33,14 +47,35 @@ int ax_mm_early_init(void)
 		ax_log(AX_LOG_ERR, "mm: memory map too large");
 		return -3;
 	}
+#ifdef AX_MM_DEBUG
+	pat_handoff = rd_pat();
+	ax_log(AX_LOG_INFO, "mm: IA32_PAT at handoff = 0x%llx", (unsigned long long)pat_handoff);
+#endif
+	/* CPU paging state first: PAT (UC/WC types), EFER.NXE, CR0.WP, CR4.PGE. */
+	ax_mm_cpu_probe();
+	int cpurc = ax_mm_cpu_init();
+	if (cpurc)
+		ax_log(AX_LOG_WARN, "mm: ax_mm_cpu_init returned %d (PAT or probe missing)", cpurc);
+#ifdef AX_MM_DEBUG
+	ax_log(AX_LOG_INFO, "mm: IA32_PAT after ax_mm_cpu_init = 0x%llx", (unsigned long long)rd_pat());
+#endif
+	ax_log(AX_LOG_INFO, "mm: cpu init rc=%d pat=%d nx=%d", cpurc, (int)ax_mm_cpu_caps()->pat, (int)ax_mm_cpu_nx());
 	int rc = ax_early_alloc_init(regions, n, bi->hhdm_offset);
 	if (rc) {
 		ax_log(AX_LOG_ERR, "mm: early_alloc_init failed (%d)", rc);
 		return rc;
 	}
 	ax_mmio_init(bi->hhdm_offset);
-	ax_log(AX_LOG_INFO, "mm: early init ok, hhdm=0x%llx usable_regions=%u max_phys=0x%llx",
-	       (unsigned long long)bi->hhdm_offset, (unsigned)n, (unsigned long long)max_end);
+	/* max_phys: highest end of ANY memory-map entry (reserved, MMIO holes, ACPI
+	 * included). It is NOT the RAM size; it is only used for the HHDM overlap check.
+	 * usable_top: highest end of the usable regions, which is what the PMM sizes from. */
+	uint64_t usable_top = 0;
+	for (size_t i = 0; i < n; i++)
+		if (regions[i].end > usable_top)
+			usable_top = regions[i].end;
+	ax_log(AX_LOG_INFO, "mm: early init ok, hhdm=0x%llx usable_regions=%u max_phys=0x%llx usable_top=0x%llx",
+	       (unsigned long long)bi->hhdm_offset, (unsigned)n, (unsigned long long)max_end,
+	       (unsigned long long)usable_top);
 	return 0;
 }
 
@@ -122,3 +157,67 @@ int ax_mm_early_selftest(void)
 	ax_log(AX_LOG_INFO, "mm-early: selftest %s (%d failed)", fails ? "FAILED" : "OK", fails);
 	return fails;
 }
+
+#ifdef AX_MM_DEBUG
+/* Read-only report: how is the Limine framebuffer mapped, and what cache type does
+ * that PTE select under the default PAT vs the layout ax_mm_cpu_init programs?
+ * (PAT idx = PAT<<2 | PCD<<1 | PWT.) Touches nothing. */
+extern volatile struct limine_framebuffer_request limine_framebuffer_request;
+
+static const char *pat_name(uint64_t pat, int idx)
+{
+	switch ((pat >> (8 * idx)) & 0xFF) {
+	case 0: return "UC";
+	case 1: return "WC";
+	case 4: return "WT";
+	case 5: return "WP";
+	case 6: return "WB";
+	case 7: return "UC-";
+	default: return "??";
+	}
+}
+
+static void *fb_p2v(uint64_t phys, void *ctx)
+{
+	(void)ctx;
+	return (void *)(uintptr_t)(ax_boot_info()->hhdm_offset + phys);
+}
+static const struct ax_walk_ops fb_ops = { fb_p2v, 0, 0 };
+
+static void fb_pte_report(uint64_t va, const char *what)
+{
+	struct ax_walk_result r;
+	int rc = ax_walk_lookup(&fb_ops, ax_cr3_read() & AX_PTE_ADDR, va, &r);
+	if (rc) {
+		ax_log(AX_LOG_WARN, "mm-fb: %s va=0x%llx not mapped (%d)", what, (unsigned long long)va, rc);
+		return;
+	}
+	int idx = ((r.flags & AX_PTE_PAT) ? 4 : 0) | ((r.flags & AX_PTE_PCD) ? 2 : 0) | ((r.flags & AX_PTE_PWT) ? 1 : 0);
+	ax_log(AX_LOG_INFO, "mm-fb: %s va=0x%llx level=%d pte=0x%llx pwt=%d pcd=%d pat=%d idx=%d limine-PAT=%s current-PAT=%s",
+	       what, (unsigned long long)va, r.level, (unsigned long long)r.pte,
+	       !!(r.flags & AX_PTE_PWT), !!(r.flags & AX_PTE_PCD), !!(r.flags & AX_PTE_PAT), idx,
+	       pat_name(pat_handoff, idx), pat_name(rd_pat(), idx));
+}
+
+void ax_mm_fb_report(void)
+{
+	struct limine_framebuffer_response *r = limine_framebuffer_request.response;
+	if (!r || !r->framebuffer_count || !r->framebuffers[0]) {
+		ax_log(AX_LOG_INFO, "mm-fb: no framebuffer");
+		return;
+	}
+	struct limine_framebuffer *fb = r->framebuffers[0];
+	uint64_t va = (uint64_t)(uintptr_t)fb->address;
+	uint64_t size = fb->pitch * fb->height;
+	ax_log(AX_LOG_INFO, "mm-fb: fb va=0x%llx %ux%u pitch=%u size=0x%llx", (unsigned long long)va,
+	       (unsigned)fb->width, (unsigned)fb->height, (unsigned)fb->pitch, (unsigned long long)size);
+	fb_pte_report(va, "first page");
+	fb_pte_report((va + size - 1) & ~0xFFFull, "last page");
+	/* A normal RAM page for comparison: the early pool itself. */
+	uint64_t pb, pl;
+	ax_early_alloc_pool(&pb, &pl);
+	fb_pte_report(ax_boot_info()->hhdm_offset + pb, "ram (early pool)");
+}
+#else
+void ax_mm_fb_report(void) {}
+#endif
