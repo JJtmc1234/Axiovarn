@@ -64,3 +64,8 @@ BIOS (qemu-system-x86_64 -cdrom build/axiovarn.iso -boot d, no pflash):
   Axiovarn fb: 1280x800 bpp=32
 RSDP: BIOS matches Limine exactly. UEFI: ours equals Limine's XSDP line (0xfe6b014), not the RSDP line (0xfe6b000); Limine reports the XSDP when present.
 Caveat: usable MiB is unrounded sum of USABLE entries; one run each, not repeated. run-qemu.sh is UEFI-only, BIOS run used qemu directly.
+
+## Standing rules (from L06, Archie)
+- Scratch/logs/images under ~/.cache/axiovarn/L06-W13/ (<5 GB), delete after each run, never /tmp.
+- Every QEMU run: explicit `-display none` (or run-qemu.sh --headless), serial to a file. No GUI programs. My earlier runs already used headless/-display none.
+- Pending: L04 timer + LAPIC AXV-TEST suites on agent/L06-W06-arch, waiting on W06 for commit/config/markers.
