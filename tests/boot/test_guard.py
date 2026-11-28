@@ -86,6 +86,78 @@ class Headless(Base):
         self.assertEqual(guard.check([Q, '-display', 'none', '-vga', 'std']), [])
 
 
+class Semihosting(Base):
+    def test_semihosting_rejected_with_clear_message(self):
+        for o in (('-semihosting',), ('--semihosting',),
+                  ('-semihosting-config', 'enable=on,target=native'),
+                  ('-semihosting-config', 'enable=off'),
+                  ('-semihosting=on',), ('-M', 'virt,semihosting=on'),
+                  ('-machine', 'virt,semihosting'), ('-SEMIHOSTING',)):
+            with self.subTest(o=o):
+                r = self.bad(*o)
+                self.assertTrue(any('semihosting' in m for m in r), r)
+
+
+class Aarch64(Base):
+    def setUp(self):
+        super().setUp()
+        self.cache = os.path.join(self.d, 'cache', 'axv')
+        os.makedirs(self.cache)
+        self.kernel = os.path.join(self.d, 'Image')
+        self.dtb = os.path.join(self.d, 'virt.dtb')
+        for f in (self.kernel, self.dtb):
+            open(f, 'wb').close()
+
+    def argv(self, serial=None, machine='virt', **kw):
+        a = ['qemu-system-aarch64', '-M', machine, '-cpu', 'cortex-a57', '-m', '128M',
+             '-display', 'none',
+             '-serial', serial or 'file:' + os.path.join(self.cache, 'serial.log'),
+             '-kernel', kw.get('kernel', self.kernel), '-no-reboot']
+        if kw.get('dtb'):
+            a += ['-dtb', self.dtb]
+        return a
+
+    def test_accepted(self):
+        self.assertEqual(guard.check(self.argv()), [])
+        self.assertEqual(guard.check(self.argv(machine='virt,virtualization=on')), [])
+        self.assertEqual(guard.check(self.argv(dtb=True)), [])
+
+    def test_serial_dev_null_accepted(self):
+        self.assertEqual(guard.check(self.argv(serial='file:/dev/null')), [])
+        self.assertEqual(guard.check(self.argv(serial='/dev/null')), [])
+
+    def test_dev_null_only_as_output_sink(self):
+        self.assertTrue(guard.check(self.argv(kernel='/dev/null')))
+        self.assertTrue(guard.check(self.argv() + ['-drive', 'file=/dev/null,readonly=on']))
+        self.assertTrue(guard.check(self.argv() + ['-dtb', '/dev/null']))
+        self.assertTrue(guard.check(self.argv(serial='file:/dev/null,mux=on')))
+        self.assertTrue(guard.check(self.argv(serial='file:/dev/null/../sda')))
+        self.assertTrue(guard.check(self.argv(serial='file:/dev/zero')))
+        self.assertTrue(guard.check(self.argv(serial='/dev/axv-fake-ttyS9')))
+
+    def test_dev_null_must_really_be_null_device(self):
+        class S:  # a "null" node that is not char 1:3
+            st_mode = stat.S_IFBLK | 0o600
+            st_rdev = os.makedev(259, 0)
+        with mock.patch.object(guard, '_stat', lambda p, *a, **k: S()):
+            self.assertTrue(guard.check(self.argv(serial='file:/dev/null')))
+
+    def test_kernel_dev_zero_rejected(self):
+        self.assertTrue(guard.check(self.argv(kernel='/dev/zero')))
+
+    def test_display_missing_rejected(self):
+        a = self.argv()
+        i = a.index('-display')
+        del a[i:i + 2]
+        r = guard.check(a)
+        self.assertTrue(any('headless' in m for m in r), r)
+
+    def test_semihosting_rejected(self):
+        r = guard.check(self.argv() + ['-semihosting'])
+        self.assertTrue(any('semihosting' in m for m in r), r)
+        self.assertTrue(guard.check(self.argv() + ['-semihosting-config', 'enable=on,target=native']))
+
+
 class DevicePaths(Base):
     def test_dev_nvme_and_sd(self):
         for p in (FAKE_NVME, FAKE_SD, '/dev/nvme0n1', '/dev/nvme1n1p2',
@@ -104,13 +176,13 @@ class DevicePaths(Base):
         self.bad('-drive', 'file.driver=file,file.filename=' + FAKE_NVME + ',readonly=on')
 
     def test_dotdot_and_double_slash(self):
-        self.bad('-hda', '/tmp/../dev/axv-fake-x')
+        self.bad('-hda', '/var/../dev/axv-fake-x')
         self.bad('-hda', '//dev//axv-fake-x')
         self.bad('-hda', '/dev/./axv-fake-x')
 
     def test_relative_path_into_dev(self):
         with mock.patch.object(guard, '_realpath', lambda p: os.path.normpath(p)):
-            self.bad('-hda', '../dev/axv-fake-x', cwd='/tmp')
+            self.bad('-hda', '../dev/axv-fake-x', cwd='/srv')
             self.bad('-hda', 'axv-fake-x', cwd='/dev')
 
     def test_symlink_to_device_path(self):
@@ -166,7 +238,7 @@ class DevicePaths(Base):
         self.bad('-drive', 'file=nvme://0000:01:00.0/1,readonly=on')
         self.bad('-drive', 'file=json:{"driver":"file","filename":"%s"}' % FAKE_SD)
         self.bad('-drive', r'file=json:{"filename":"\/dev\/axv-fake"}')
-        self.bad('-drive', 'file=json:{"driver":"file","filename":"/tmp/x"}')
+        self.bad('-drive', 'file=json:{"driver":"file","filename":"/var/x"}')
 
     def test_no_false_positive_for_dev_substring(self):
         d = os.path.join(self.d, 'dev')
