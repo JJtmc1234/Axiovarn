@@ -27,6 +27,11 @@ void __wrap_kmain(void)
 	ax_percpu_install(p);
 	CHECK("installed_is_1_after_install", ax_percpu_installed() == 1);
 	CHECK("gs_accessor_self", ax_percpu() == p);
+	p->online = AX_CPU_PARKED;                  /* an AP parks with GS installed */
+	CHECK("installed_is_1_when_parked", ax_percpu_installed() == 1);
+	p->online = AX_CPU_OFFLINE;
+	CHECK("installed_is_0_when_offline", ax_percpu_installed() == 0);
+	p->online = AX_CPU_ONLINE;
 	CHECK("gs_accessor_index", ax_cpu_index() == 0);
 	ax_wrmsr(0xC0000101u, 0x00007f0000001000ULL);   /* a user GS value */
 	CHECK("installed_is_0_user_gs", ax_percpu_installed() == 0);

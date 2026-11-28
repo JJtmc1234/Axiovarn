@@ -56,5 +56,8 @@ void ax_percpu_install(struct ax_percpu *p)
 int ax_percpu_installed(void)
 {
 	struct ax_percpu *p = ax_percpu_slot_of_gs(ax_rdmsr(MSR_GS_BASE));
-	return p && p->self == p && __atomic_load_n(&p->online, __ATOMIC_ACQUIRE) == AX_CPU_ONLINE;
+	if (!p || p->self != p)
+		return 0;
+	uint32_t st = __atomic_load_n(&p->online, __ATOMIC_ACQUIRE);
+	return st == AX_CPU_ONLINE || st == AX_CPU_PARKED;   /* PARKED = an AP idling in its park loop: GS is still installed */
 }

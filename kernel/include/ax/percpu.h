@@ -187,7 +187,7 @@ static inline struct ax_percpu *ax_percpu_slot_of_gs(uint64_t gs)
 }
 
 /* 1 only if THIS CPU's GS_BASE is one slot of ax_percpu_array, that block's self points at itself and it is ONLINE
- * (ax_percpu_install ran on this CPU). Safe before install: rdmsr plus a range check, never a %gs: access. x86-64 only. */
+ * (ax_percpu_install ran on this CPU; ONLINE or PARKED, an AP parks with GS still installed). Safe before install: rdmsr plus a range check, never a %gs: access. x86-64 only. */
 int ax_percpu_installed(void);
 
 /* On the CPU that owns `p`: GS_BASE = p, KERNEL_GS_BASE = 0 (kernel-mode state), state = ONLINE.
