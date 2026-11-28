@@ -79,9 +79,9 @@ class Supervise(unittest.TestCase):
         self.assertEqual(p.returncode, 126)
 
     def test_signal_death_is_126(self):
-        p, s, _ = run(5, ["sh", "-c", "kill -SEGV $$"])
+        p, s, _ = run(5, ["sh", "-c", "kill -USR1 $$"])
         self.assertEqual(p.returncode, 126)
-        self.assertEqual(s["child_exit"], -signal.SIGSEGV)
+        self.assertEqual(s["child_exit"], -signal.SIGUSR1)
 
     def test_timeout_124_and_fast(self):
         t = time.monotonic()
