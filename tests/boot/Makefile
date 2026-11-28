@@ -12,7 +12,7 @@ SELFTEST   ?= ./selftest.sh
 SH_FILES := $(wildcard *.sh) $(wildcard fixtures/*.sh) $(wildcard cases/*.sh) axv-test
 PY_FILES := $(wildcard *.py) $(wildcard fixtures/*.py) $(wildcard tests/*.py)
 
-.PHONY: test check lint lint-sh lint-py unit selftest
+.PHONY: test check lint lint-sh lint-py unit selftest flake-matrix
 test: check selftest
 
 check: lint unit
@@ -35,3 +35,10 @@ unit:
 selftest:
 	@[ -x "$(SELFTEST)" ] || { echo "selftest: $(SELFTEST) missing or not executable (W07 owns it)" >&2; exit 2; }
 	$(SELFTEST)
+
+# Boot flake matrix (T037, L08-W07). NOT part of `make test`: slow, needs AXV_ISO (the boot-test ISO).
+# Usage: AXV_ISO=... make -C tests/boot flake-matrix FLAKE_ARGS="--firmware uefi --accel kvm --repeats 3"
+#        make -C tests/boot flake-matrix FLAKE_ARGS=--dry-run
+FLAKE_ARGS ?=
+flake-matrix:
+	$(PYTHON) ./flake_matrix.py $(FLAKE_ARGS)
