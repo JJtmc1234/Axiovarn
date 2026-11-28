@@ -20,6 +20,11 @@
 #   ISO_ROOT     staging directory    (default $BUILD/iso_root). OUT and ISO_ROOT must
 #                resolve inside $BUILD. ISO_ROOT is deleted only if it holds the
 #                marker file written by this script.
+#   SOURCE_DATE_EPOCH  optional, decimal digits only (anything else is refused). When set
+#                non-empty, every file staged under ISO_ROOT gets this mtime, so the
+#                ISO 9660, Rock Ridge and HFS+ records do not carry the build time and
+#                two builds of the same inputs give the same ISO. xorriso already uses
+#                it for the volume dates. When unset or empty nothing is touched.
 set -euo pipefail
 
 for arg in "$@"; do
@@ -54,6 +59,14 @@ if [ -n "${BOOT_TIMEOUT+set}" ]; then
     [[ "$BOOT_TIMEOUT" =~ ^[0-9]{1,4}$ ]] || die "BOOT_TIMEOUT must be 1 to 4 digits (0..9999), got '$BOOT_TIMEOUT'"
     BOOT_TIMEOUT=$((10#$BOOT_TIMEOUT))
     grep -q '^timeout:' "$LIMINE_CONF" || die "no 'timeout:' line in $LIMINE_CONF to rewrite"
+fi
+
+# SOURCE_DATE_EPOCH: digits only, so it can never be taken for an option by touch.
+# An empty value counts as unset (xorriso itself fails on an empty one).
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+    [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]{1,15}$ ]] || die "SOURCE_DATE_EPOCH must be decimal digits, got '$SOURCE_DATE_EPOCH'"
+else
+    unset SOURCE_DATE_EPOCH
 fi
 
 # Optional initramfs module: INITRAMFS=<file>. Checked here, before anything is
@@ -147,6 +160,13 @@ fi
 cp "$LIMINE_DIR/limine-bios.sys" "$LIMINE_DIR/limine-bios-cd.bin" \
    "$LIMINE_DIR/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine/"
 cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/"
+
+# Reproducible builds: with SOURCE_DATE_EPOCH set, give every staged file and directory
+# the same mtime. cp stamps the build time, which xorriso copies into the ISO 9660,
+# Rock Ridge and HFS+ records. Only paths under $ISO_ROOT are touched (-h: never follow a link).
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+    find "$ISO_ROOT" -exec touch -h -d "@$SOURCE_DATE_EPOCH" -- {} +
+fi
 
 # Build into OUT.tmp (same directory, same checks as OUT) and move it into place
 # only when complete, so OUT is never a truncated image, even after SIGKILL.
