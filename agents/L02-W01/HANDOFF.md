@@ -1,3 +1,18 @@
-# L02-W01 HANDOFF
-
-Nothing done yet. No work in progress. No claims on TODO.md tasks.
+# L02-W01 HANDOFF (T002 Makefile)
+Facts as of the last commit of Makefile (agents/L02-W01 branch):
+1. Variables (all `?=`, env or CLI overridable): ARCH=x86_64 BUILD=build KERNEL=$(BUILD)/kernel.elf ISO=$(BUILD)/axiovarn.iso CONFIG=.config
+   CC=clang LD=ld.lld (make's builtin default cc/ld is treated as unset) CFLAGS="" (for kernel/Makefile.inc to append to) J=$(nproc) V=0.
+   Fixed: AX_CONFIG_CFLAGS, AX_GENERATED, AX_CONFIG_MK=$(BUILD)/config.mk, AX_AUTOCONF_H=$(BUILD)/generated/ax/autoconf.h.
+   Exported to delegates: ARCH BUILD KERNEL ISO CC LD AXV_ISO AXV_BUILD AXV_CONFIG.
+2. Targets in `make help`: defconfig oldconfig menuconfig all iso run debug test modules clean distclean. Defined in Makefile: all help
+   defconfig oldconfig menuconfig + .config/config.mk/autoconf.h rules. iso run debug test modules clean distclean come from make/targets.mk (W06).
+3. V=1 prints full commands (Q empty); default quiet, helper `$(call ax_say,TAG,file)` prints "  TAG file". J is NOT passed as -j automatically;
+   it is only a variable (help suggests make -j$(J)). Makefile has no -j-unsafe state; I did not run a real parallel build (nothing to build yet).
+4. Include order: -include build/config.mk (only if .config exists) ; -include kernel/*/Makefile.inc ; -include kernel/Makefile.inc ; -include make/targets.mk.
+   Default goal = help. If no kernel/Makefile.inc nor kernel/*/Makefile.inc exists, $(KERNEL) gets a rule that errors "not yet available (owner L06)".
+   Macro `ax_need,<path>,<owner>` is available to make/targets.mk for missing-script errors.
+5. Ran (in this worktree): make help; make -j8 help (rc 0); make help CC=gcc V=1 CFLAGS=-O2 (values shown); CC=mycc make help; make all (rc 2, clear
+   owner L06 error); make defconfig (rc 2, "scripts/axconfig.py not yet available (owner L02-W03)"). Not run: any real build, iso/run/test,
+   menuconfig/oldconfig, genconfig (scripts absent), make/targets.mk integration (file absent).
+Known wart: with .config present and scripts/genconfig.py absent, config.mk remake prints a "not yet available" error (ignored by -include, make still exits 0).
+Config targets (defconfig/oldconfig/menuconfig) and generated-file rules were not assigned to anyone in the plan; I put minimal ones in Makefile; flag to L02.
