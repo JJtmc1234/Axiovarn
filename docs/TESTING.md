@@ -75,6 +75,11 @@ Status: CONFIRMED by L08 (contract); CLI details PLANNED until W05 lands.
 
 - `make test` calls `tests/boot/axv-test` and nothing else harness-specific.
 - It exits 0 only if every case passes. Any non-zero exit (1 fail, 2 timeout, 3 harness error) must fail `make test`.
+- Per L08, `make test` itself exits 2 on any non-zero axv-test exit and prints
+  `make test: <script> exited with status N` to stderr. It never passes unless axv-test exits 0.
+  Status: PLANNED until L02 lands it in the Makefile.
+- The precise codes (1 fail, 2 timeout, 3 harness error) come from running `tests/boot/axv-test`
+  directly. Through `make test`, all failures look like 2; read the stderr line for N.
 - The Makefile does not parse serial output itself.
 - It builds the ISO first (`make iso`) and passes case files to axv-test (see CLI above).
 - Artifacts live under the run directory; the Makefile does not delete them.
