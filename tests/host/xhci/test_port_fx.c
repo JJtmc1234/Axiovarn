@@ -12,6 +12,7 @@
 #include "xhci_core.h"
 #include "xhci_ring.h"
 #include <stdarg.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 
@@ -53,6 +54,9 @@ void ax_dma_free(void *v, size_t size)
 	for (i = 0; i < nblk; i++) if (blks[i].v == v && blks[i].live) { if (blks[i].sz != size) bad_free++; blks[i].live = 0; live--; return; }
 	bad_free++;
 }
+
+/* W07 hook, not yet declared in W05's xhci_core.h (finding): frees what enumeration holds. */
+void xhci_ports_free(struct ax_xhci *x);
 
 static struct ax_xhci X; static struct ax_xhci_hw HW; static struct fx_cfg CFG; static int up;
 static const uint8_t KBD[18] = { 18, 1, 0x00, 0x02, 0, 0, 0, 64, 0x6d, 0x04, 0x2b, 0xc5, 0x10, 0x03, 1, 2, 0, 1 };
