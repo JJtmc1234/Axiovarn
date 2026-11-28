@@ -183,6 +183,7 @@ int ax_waitq_wait_cond_ex(struct ax_waitq *q, int (*cond)(void *arg), void *arg,
                           unsigned flags, uint64_t *remaining);
 int ax_waitq_wait_cond_ms(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t ms);
 uint64_t ax_now_ms(void);
+uint64_t ax_ms_to_ticks(uint64_t ms);   /* ms rounded UP to ticks; AX_WAIT_FOREVER stays forever; huge values saturate */
 
 /* End t's interruptible wait with -AX_ERESTARTSYS (IRQ-safe). fatal=1 also ends AX_WAITF_FATAL waits.
  * Returns 1 if a wait was ended, else 0. */

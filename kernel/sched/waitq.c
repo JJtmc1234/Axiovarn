@@ -154,7 +154,7 @@ uint64_t ax_now_ms(void)
 	return ax_ticks() * 1000 / ax_timer_hz();
 }
 
-static uint64_t ms_to_ticks(uint64_t ms)
+uint64_t ax_ms_to_ticks(uint64_t ms)
 {
 	if (ms == AX_WAIT_FOREVER) return AX_WAIT_FOREVER;
 	uint64_t hz = ax_timer_hz();
@@ -164,7 +164,7 @@ static uint64_t ms_to_ticks(uint64_t ms)
 
 int ax_waitq_wait_cond_ms(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t ms)
 {
-	return ax_waitq_wait_cond(q, cond, arg, ms_to_ticks(ms));
+	return ax_waitq_wait_cond(q, cond, arg, ax_ms_to_ticks(ms));
 }
 
 int ax_waitq_wake_one(struct ax_waitq *q)
@@ -228,6 +228,6 @@ int ax_sleep_ticks_intr(uint64_t ticks, uint64_t *remaining)
 
 void ax_sleep_ms(uint64_t ms)
 {
-	uint64_t ticks = ms_to_ticks(ms);
+	uint64_t ticks = ax_ms_to_ticks(ms);
 	ax_sleep_ticks(ticks ? ticks : 1);
 }
