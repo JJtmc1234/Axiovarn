@@ -164,12 +164,16 @@ void fx_advance(struct fakexhci *fx, uint32_t us);   /* same as the driver calli
 enum fx_reset_mode {
 	FX_PR_OK,        /* PR=1 completes after reset_us: PR clears, PED=1, PRC=1, PLS=U0, speed set */
 	FX_PR_NEVER,     /* PR stays 1 forever */
-	FX_PR_FAIL,      /* PR clears and PRC=1 but PED stays 0 (device does not enumerate) */
+	FX_PR_FAIL,      /* PR clears, PRC=1, PED=0, PLS=4 (Disabled): the port gave up */
+	FX_PR_NOPED,     /* PR clears, PRC=1, PED=0, PLS=0 (U0): link looks fine but the port is not enabled */
+	FX_PR_BADPLS,    /* PR clears, PRC=1, PED=1, PLS=5 (RxDetect): enabled but the link state is wrong */
 };
 /* Attach a device: CCS=1, CSC=1, speed, and a scripted 18-byte device descriptor. Returns 0 or -1. */
 int  fx_port_attach(struct fakexhci *fx, int port, enum fx_speed speed, const uint8_t desc[18]);
 void fx_port_detach(struct fakexhci *fx, int port);                   /* CCS=0, CSC=1 */
 void fx_port_set_reset(struct fakexhci *fx, int port, enum fx_reset_mode m, uint32_t reset_us);
+/* PORTSC speed field after a completed reset, any value 0..15 (incl. undefined ids such as 6). -1 = the attached speed. */
+void fx_port_set_speed_after_reset(struct fakexhci *fx, int port, int speed_id);
 /* The device answers GET_DESCRIPTOR(device) with only the first n bytes (short packet). Default 18. */
 void fx_port_set_desc_len(struct fakexhci *fx, int port, uint8_t n);
 /* The device STALLs every control request after N successful ones (N = 0: all). -1 disables (default). */
@@ -183,6 +187,9 @@ void fx_script_cmd(struct fakexhci *fx, unsigned trb_type, enum fx_cc cc, int co
 void fx_script_xfer(struct fakexhci *fx, enum fx_cc cc, int count);
 /* Enable Slot returns this slot id next (0 = allocate normally). */
 void fx_script_slot_id(struct fakexhci *fx, uint8_t slot);
+/* Like fx_script_slot_id but a literal value is forced, including 0 (Enable Slot then reports success with slot 0
+ * and enables nothing). */
+void fx_script_slot_id_force(struct fakexhci *fx, uint8_t slot);
 
 enum fx_fault {
 	FX_F_NO_CMD_EVENT,    /* swallow the completion event of the next command (it still executes) */
@@ -192,6 +199,7 @@ enum fx_fault {
 	FX_F_HSE,             /* Host System Error: set USBSTS.HSE, halt (HCH=1) */
 	FX_F_EVENT_SLOT,      /* next transfer/command event carries slot id = arg instead of the real one */
 	FX_F_EVENT_PTR,       /* next event's TRB pointer is replaced by arg (stale/unknown TRB) */
+	FX_F_XFER_RESIDUAL,   /* next transfer event carries residual = arg (may exceed the request length) */
 };
 void fx_fault(struct fakexhci *fx, enum fx_fault kind, uint64_t arg, int count);
 /* Write a raw event TRB (dwords 0..3, cycle bit taken from trb[3] bit 0 as given) at the event ring enqueue

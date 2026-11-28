@@ -25,6 +25,7 @@ struct fx_port {
 	int reset_pending;
 	uint64_t reset_done;
 	int stall_after, ctl_count;
+	int speed_after;              /* -1: attached speed */
 	uint32_t portsc;
 };
 
@@ -64,7 +65,7 @@ struct fakexhci {
 	struct fx_slot slot[256];
 	struct fx_script cmd_script[8]; int ncs;
 	struct fx_script xfer_script;
-	uint8_t slot_id_script;
+	uint8_t slot_id_script; int slot_force;
 	struct fx_fl fl[8];
 	struct fx_addr_record rec[MAXREC]; unsigned nrec;
 	char viol[MAXV][96]; unsigned nviol;
@@ -254,6 +255,10 @@ static void post_xfer_event(struct fakexhci *fx, uint64_t trb_phys, enum fx_cc c
 {
 	uint32_t t[4] = { (uint32_t)trb_phys, (uint32_t)(trb_phys >> 32), ((uint32_t)cc << 24) | (resid & 0xFFFFFF),
 			  (FX_TRB_EV_TRANSFER << 10) | ((uint32_t)dci << 16) | ((uint32_t)slot << 24) };
+	if (fx->fl[FX_F_XFER_RESIDUAL].count > 0) {
+		fx->fl[FX_F_XFER_RESIDUAL].count--;
+		t[2] = (t[2] & 0xFF000000u) | ((uint32_t)fx->fl[FX_F_XFER_RESIDUAL].arg & 0xFFFFFF);
+	}
 	if (fx->xfer_script.count > 0) {
 		fx->xfer_script.count--;
 		t[2] = ((uint32_t)fx->xfer_script.cc << 24) | (resid & 0xFFFFFF);
@@ -306,6 +311,10 @@ void fx_port_set_reset(struct fakexhci *fx, int n, enum fx_reset_mode m, uint32_
 {
 	if (n >= 1 && n <= fx->c.max_ports) { fx->port[n].rmode = m; fx->port[n].reset_us = us; }
 }
+void fx_port_set_speed_after_reset(struct fakexhci *fx, int n, int id)
+{
+	if (n >= 1 && n <= fx->c.max_ports) fx->port[n].speed_after = (id < 0 || id > 15) ? -1 : id;
+}
 void fx_port_set_desc_len(struct fakexhci *fx, int n, uint8_t len)
 {
 	if (n >= 1 && n <= fx->c.max_ports) fx->port[n].desc_len = len > 18 ? 18 : len;
@@ -328,10 +337,18 @@ static void fx_timers(struct fakexhci *fx)
 		if (p->reset_pending && p->rmode != FX_PR_NEVER && fx->now >= p->reset_done) {
 			p->reset_pending = 0;
 			p->portsc &= ~FX_PORTSC_PR;
-			if (p->rmode == FX_PR_OK) {
-				p->portsc |= FX_PORTSC_PED;
-				p->portsc &= ~(0xFu << FX_PORTSC_PLS_SHIFT);   /* U0 */
-				p->portsc = (p->portsc & ~(0xFu << FX_PORTSC_SPEED_SHIFT)) | ((uint32_t)p->speed << FX_PORTSC_SPEED_SHIFT);
+			{
+				uint32_t pls = 0, ped = 0;
+				switch (p->rmode) {
+				case FX_PR_OK: ped = 1; pls = 0; break;
+				case FX_PR_FAIL: ped = 0; pls = 4; break;
+				case FX_PR_NOPED: ped = 0; pls = 0; break;
+				case FX_PR_BADPLS: ped = 1; pls = 5; break;
+				default: break;
+				}
+				uint32_t sp = p->speed_after >= 0 ? (uint32_t)p->speed_after : (uint32_t)p->speed;
+				p->portsc = (p->portsc & ~(FX_PORTSC_PED | (0xFu << FX_PORTSC_PLS_SHIFT) | (0xFu << FX_PORTSC_SPEED_SHIFT))) |
+					    (ped ? FX_PORTSC_PED : 0) | (pls << FX_PORTSC_PLS_SHIFT) | (sp << FX_PORTSC_SPEED_SHIFT);
 			}
 			port_set_bits(fx, n, FX_PORTSC_PRC);
 		}
@@ -465,6 +482,7 @@ static void run_command(struct fakexhci *fx, uint64_t at, const uint32_t t[4])
 		int id = 0;
 		if (!forced || cc == FX_CC_SUCCESS) {
 			if (!(fx->config & 0xFF)) viol(fx, "Enable Slot while CONFIG.MaxSlotsEn = 0");
+			if (fx->slot_force) { id = fx->slot_id_script; fx->slot_force = 0; fx->slot_id_script = 0; cc = FX_CC_SUCCESS; post_cmd_event(fx, at, cc, id); if (id >= 1) { memset(&fx->slot[id], 0, sizeof(fx->slot[id])); fx->slot[id].enabled = 1; } return; }
 			if (fx->slot_id_script) { id = fx->slot_id_script; fx->slot_id_script = 0; }
 			else for (int i = 1; i <= fx->c.max_slots && i <= (int)(fx->config & 0xFF); i++)
 				if (!fx->slot[i].enabled) { id = i; break; }
@@ -886,7 +904,7 @@ struct fakexhci *fx_new(const struct fx_cfg *cfg)
 	if (!fx->c.max_ports) fx->c.max_ports = 1;
 	fx->map = dflt_map;
 	fx->usbsts = FX_STS_HCH;
-	for (int n = 1; n <= fx->c.max_ports; n++) { fx->port[n].portsc = FX_PORTSC_PP; fx->port[n].stall_after = -1; }
+	for (int n = 1; n <= fx->c.max_ports; n++) { fx->port[n].portsc = FX_PORTSC_PP; fx->port[n].stall_after = -1; fx->port[n].speed_after = -1; }
 	if (fx->c.legacy_handoff) fx->leg_ctl = 1u << 16;
 	return fx;
 }
@@ -904,7 +922,8 @@ void fx_script_cmd(struct fakexhci *fx, unsigned t, enum fx_cc cc, int count)
 	if (fx->ncs < 8) { fx->cmd_script[fx->ncs++] = (struct fx_script){ count, t, cc }; }
 }
 void fx_script_xfer(struct fakexhci *fx, enum fx_cc cc, int count) { fx->xfer_script = (struct fx_script){ count, 0, cc }; }
-void fx_script_slot_id(struct fakexhci *fx, uint8_t slot) { fx->slot_id_script = slot; }
+void fx_script_slot_id(struct fakexhci *fx, uint8_t slot) { fx->slot_id_script = slot; fx->slot_force = 0; }
+void fx_script_slot_id_force(struct fakexhci *fx, uint8_t slot) { fx->slot_id_script = slot; fx->slot_force = 1; }
 void fx_fault(struct fakexhci *fx, enum fx_fault k, uint64_t arg, int count)
 {
 	if ((int)k >= 0 && (int)k < 8) {

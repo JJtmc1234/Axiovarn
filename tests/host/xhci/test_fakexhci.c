@@ -332,15 +332,40 @@ static void enum_device(int ctx64, enum fx_speed sp, int mps)
 	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_SUCCESS);
 	CHECK(memcmp(buf, DESC, 8) == 0);
 	CHECK_EQ(buf[8], 0);                                      /* nothing past 8 */
-	/* short descriptor: device only returns 5 bytes, host asked for 18 */
+	/* TD helper: setup + data(IN, wLen) + status at ring index i. Returns after the doorbell. */
+#define XFER(i, wlen) do { \
+	uint32_t *q = ring + 4 * (i); \
+	q[0] = 0x01000680u | 0x80u; q[1] = (uint32_t)(wlen) << 16; q[2] = 8; q[3] = (FX_TRB_SETUP << 10) | (1u << 6) | (3u << 16) | 1; \
+	q[4] = (uint32_t)buf_p; q[5] = (uint32_t)(buf_p >> 32); q[6] = (wlen); q[7] = (FX_TRB_DATA << 10) | (1u << 16) | (1u << 5) | 1; \
+	q[8] = 0; q[9] = 0; q[10] = 0; q[11] = (FX_TRB_STATUS << 10) | (1u << 5) | 1; \
+	WR(DB + 4 * slot, 1); } while (0)
+	/* full 18-byte read (ring index 3..5) */
+	memset(buf, 0, 64);
+	XFER(3, 18);
+	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_SUCCESS); CHECK_EQ(ev[2] & 0xFFFFFF, 0u);
+	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_SUCCESS);
+	CHECK(memcmp(buf, DESC, 18) == 0);
+	/* short descriptor: the device returns 5 bytes, host asked for 18: Short Packet, residual 13 */
 	fx_port_set_desc_len(FX, 2, 5);
 	memset(buf, 0, 64);
-	ring[12] = 0x01000680u | 0x80u; ring[13] = 18u << 16; ring[14] = 8; ring[15] = (FX_TRB_SETUP << 10) | (1u << 6) | (3u << 16) | 1;
-	/* ring has 16 TRBs only; use a second ring segment via Link: put next TRBs in a new page */
-	uint64_t r2_p; uint32_t *r2 = dma(16 * 16, &r2_p);
-	(void)r2;
+	XFER(6, 18);
+	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_SHORT_PACKET); CHECK_EQ(ev[2] & 0xFFFFFF, 13u);
+	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_SUCCESS);                /* status stage still completes */
+	CHECK(memcmp(buf, DESC, 5) == 0); CHECK_EQ(buf[5], 0);
+	fx_port_set_desc_len(FX, 2, 18);
+	/* residual fault: a residual larger than the request */
+	fx_fault(FX, FX_F_XFER_RESIDUAL, 100, 1);
+	XFER(9, 8);
+	CHECK(ev_get(&e, ev)); CHECK_EQ(ev[2] & 0xFFFFFF, 100u); CHECK_EQ(cc_of(ev), FX_CC_SUCCESS);
+	CHECK(ev_get(&e, ev)); CHECK_EQ(ev[2] & 0xFFFFFF, 0u);                    /* one-shot */
+	/* scripted transfer error code */
+	fx_script_xfer(FX, FX_CC_USB_TRANSACTION, 1);
+	XFER(12, 8);
+	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_USB_TRANSACTION);
+	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_SUCCESS);
+	CHECK_EQ(fx_get_stats(FX)->violations, 0u);
+	CHECK_EQ(fx_get_stats(FX)->port_disable_writes, 0u);
 	done();
-	(void)ring;
 }
 
 static void port_cases(void)
@@ -372,6 +397,46 @@ static void port_cases(void)
 	CHECK_EQ(RD(OP + FX_PORTSC(2)) & FX_PORTSC_PED, 0u);
 	CHECK_EQ(fx_get_stats(FX)->port_disable_writes, 1u);
 	CHECK(fx_get_stats(FX)->violations >= 1);
+	done();
+}
+
+static void reset_variants(void)
+{
+	struct fx_cfg c; struct env e; uint32_t ev[4];
+	static const struct { enum fx_reset_mode m; uint32_t ped, pls; } tab[] = {
+		{ FX_PR_OK, 1, 0 }, { FX_PR_FAIL, 0, 4 }, { FX_PR_NOPED, 0, 0 }, { FX_PR_BADPLS, 1, 5 },
+	};
+	for (unsigned i = 0; i < 4; i++) {
+		fx_cfg_default(&c); c.port_events = 0; setup(&c, &e);
+		fx_port_attach(FX, 1, FX_SPEED_HIGH, DESC);
+		fx_port_set_reset(FX, 1, tab[i].m, 30);
+		CHECK_EQ(bringup(&e), 0);
+		WR(OP + FX_PORTSC(1), FX_PORTSC_PR | FX_PORTSC_PP);
+		CHECK(wait_clear(OP + FX_PORTSC(1), FX_PORTSC_PR, 0));
+		uint32_t ps = RD(OP + FX_PORTSC(1));
+		CHECK_EQ(ps & FX_PORTSC_PRC, FX_PORTSC_PRC);
+		CHECK_EQ((ps & FX_PORTSC_PED) != 0, tab[i].ped);
+		CHECK_EQ((ps >> 5) & 15, tab[i].pls);
+		CHECK_EQ((ps >> 10) & 15, 3u);
+		done();
+	}
+	/* undefined speed id after reset */
+	fx_cfg_default(&c); c.port_events = 0; setup(&c, &e);
+	fx_port_attach(FX, 1, FX_SPEED_FULL, DESC);
+	fx_port_set_speed_after_reset(FX, 1, 6);
+	CHECK_EQ(bringup(&e), 0);
+	WR(OP + FX_PORTSC(1), FX_PORTSC_PR | FX_PORTSC_PP);
+	CHECK(wait_clear(OP + FX_PORTSC(1), FX_PORTSC_PR, 0));
+	CHECK_EQ((RD(OP + FX_PORTSC(1)) >> 10) & 15, 6u);
+	done();
+	/* Enable Slot with a forced literal slot id 0: success, nothing enabled */
+	fx_cfg_default(&c); setup(&c, &e); CHECK_EQ(bringup(&e), 0);
+	fx_script_slot_id_force(FX, 0);
+	cmd_submit(&e, 0, 0, 0, FX_TRB_CMD_ENABLE_SLOT << 10); ring_cmd();
+	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_SUCCESS); CHECK_EQ(ev[3] >> 24, 0u);
+	CHECK_EQ(fx_slot_enabled(FX, 1), 0);
+	cmd_submit(&e, 0, 0, 0, FX_TRB_CMD_ENABLE_SLOT << 10); ring_cmd();   /* normal allocation resumes */
+	CHECK(ev_get(&e, ev)); CHECK_EQ(ev[3] >> 24, 1u);
 	done();
 }
 
@@ -419,6 +484,7 @@ int main(void)
 	legacy_handoff();
 	commands_and_rings();
 	port_cases();
+	reset_variants();
 	access_rules();
 	enum_device(0, FX_SPEED_HIGH, 64);
 	enum_device(1, FX_SPEED_SUPER, 512);
