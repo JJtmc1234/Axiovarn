@@ -18,12 +18,16 @@ FAIL = "AXV-TEST BEGIN fx\nAXV-TEST FAIL fx.a x\nAXV-TEST END fx pass=0 fail=1 s
 PART = "AXV-TEST BEGIN fx\nAXV-TEST PASS fx.a\n"
 
 
-def judge(log, rc, **kw):
-    case = types.SimpleNamespace(name="c", timeout=5, expect_suites=["fx"],
-                                 expect_banner=None, **kw)
+def judge(log, rc, child_exit=None, **kw):
+    attrs = dict(name="c", timeout=5, expect_suites=["fx"], expect_banner=None)
+    attrs.update(kw)
+    case = types.SimpleNamespace(**attrs)
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, "serial.log"), "w") as f:
             f.write(log)
+        if child_exit is not None:
+            with open(os.path.join(d, "supervise.json"), "w") as f:
+                f.write('{"child_exit": %d}' % child_exit)
         jr = types.SimpleNamespace(returncode=rc, run_dir=d, start=0, end=1, error="")
         return E.judge_case(case, jr, axv_parse.parse)
 
@@ -32,18 +36,37 @@ class T(unittest.TestCase):
     def test_pass(self):
         self.assertEqual(judge(PASS, 0)["outcome"], "pass")
 
-    def test_fail_rc126_complete_is_fail_not_crash(self):  # exit-fail, qemu rc 35
-        self.assertEqual(judge(FAIL, 126)["outcome"], "fail")
+    def test_exit_fail_rc35_is_fail(self):  # exit-fail fixture
+        self.assertEqual(judge(FAIL, 126, child_exit=35)["outcome"], "fail")
+
+    def test_pass_log_but_debug_exit_fail_is_not_pass(self):  # L01 false-pass defect
+        r = judge(PASS, 126, child_exit=35)
+        self.assertEqual(r["outcome"], "fail", r)
+        self.assertIn("35", r["reason"])
+
+    def test_pass_log_rc126_without_exit_info_is_crash(self):
+        self.assertEqual(judge(PASS, 126)["outcome"], "crash")
 
     def test_missing_end_timeout(self):
         self.assertEqual(judge(PART, 124)["outcome"], "timeout")
 
     def test_crash_without_end(self):
-        self.assertEqual(judge(PART, 126)["outcome"], "crash")
+        self.assertEqual(judge(PART, 126, child_exit=1)["outcome"], "crash")
 
     def test_complete_but_killed_has_note(self):
         r = judge(PASS, 124)
         self.assertEqual((r["outcome"], r["note"]), ("pass", "completed_before_timeout_kill"))
+
+    def test_banner_smoke_reason_and_bad_exit(self):
+        kw = dict(expect_suites=[], expect_banner="Axiovarn kernel booted")
+        r = judge("Axiovarn kernel booted\n", 0, **kw)
+        self.assertEqual((r["outcome"], r["reason"]), ("pass", "banner-only smoke: banner seen"))
+        self.assertEqual(judge("Axiovarn kernel booted\n", 126, child_exit=35, **kw)["outcome"], "fail")
+
+    def test_no_expectations_is_harness_error(self):
+        case = types.SimpleNamespace(name="c", timeout=5, expect_suites=[], expect_banner=None,
+                                     image="x", accel="auto", memory="256M", smp=1)
+        self.assertEqual(E.prepare_job(case)["outcome"], "harness_error")
 
     def test_harness_error_codes(self):
         self.assertEqual(judge(PASS, 125)["outcome"], "harness_error")
@@ -71,6 +94,73 @@ class T(unittest.TestCase):
             self.assertEqual(os.readlink(link), "two")
             E.point_latest([{"run_dir": ""}])  # nothing ran: leave it alone
             self.assertEqual(os.readlink(link), "two")
+
+    def test_banner_only_with_ansi(self):
+        log = "\x1b[2J\x1b[1;1H\x1b[32mAxiovarn kernel\x1b[0m booted\r\n"
+        r = judge(log, 0, expect_suites=[], expect_banner="Axiovarn kernel booted")
+        self.assertEqual(r["outcome"], "pass", r)
+
+    def test_banner_missing_is_timeout_when_killed(self):
+        r = judge("hello\n", 124, expect_suites=[], expect_banner="Axiovarn kernel booted")
+        self.assertEqual(r["outcome"], "timeout")
+
+    def test_banner_found_but_killed_has_note(self):
+        r = judge("Axiovarn kernel booted\n", 124, expect_suites=[],
+                  expect_banner="Axiovarn kernel booted")
+        self.assertEqual((r["outcome"], r["note"]), ("pass", "completed_before_timeout_kill"))
+
+
+class EndToEnd(unittest.TestCase):
+    """Real supervise.py + axv-test with a fake guest that prints ESC + banner, then idles."""
+
+    def run_guest(self, script, banner, timeout):
+        import json
+        import subprocess
+        import sys
+        import time
+        with tempfile.TemporaryDirectory() as d:
+            sh = os.path.join(d, "guest.sh")
+            with open(sh, "w") as f:
+                f.write(script.replace("@LOG@", "$AXV_SERIAL_LOG"))
+            os.chmod(sh, 0o755)
+            env = dict(os.environ, AXV_RUN_SH=sh, AXV_BUILD=d)
+            t0 = time.monotonic()
+            p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--json",
+                                "--image", "x.img", "--name", "g", "--timeout", str(timeout),
+                                "--expect-banner", banner], env=env,
+                               capture_output=True, text=True)
+            return p.returncode, json.loads(p.stdout)["cases"][0], time.monotonic() - t0
+
+    def test_banner_stops_run_early(self):
+        rc, c, dt = self.run_guest(
+            "#!/bin/sh\nprintf '\\033[2J\\033[1;1HAxiovarn kernel booted\\r\\n' > @LOG@\nsleep 60\n",
+            "Axiovarn kernel booted", 30)
+        self.assertEqual((rc, c["outcome"]), (0, "pass"), c)
+        self.assertLess(dt, 15)
+
+    def test_no_banner_times_out(self):
+        rc, c, _ = self.run_guest("#!/bin/sh\necho nothing > @LOG@\nsleep 60\n",
+                                  "Axiovarn kernel booted", 2)
+        self.assertEqual((rc, c["outcome"]), (2, "timeout"), c)
+
+    def test_unusable_run_dir_is_exit_3_not_1(self):
+        import subprocess
+        import sys
+        p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--run-dir",
+                            "/proc/self", "--image", "x.img", "--expect-banner", "b"],
+                           capture_output=True, text=True)
+        self.assertEqual(p.returncode, 3, p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+
+    def test_override_warns_loudly(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as d:
+            p = subprocess.run([sys.executable, os.path.join(HERE, "axv-test"), "--image", "x.img",
+                                "--expect-banner", "b", "--timeout", "1"],
+                               env=dict(os.environ, AXV_RUN_SH="/bin/true", AXV_BUILD=d),
+                               capture_output=True, text=True)
+        self.assertIn("BYPASSES guard.py", p.stderr)
 
 
 if __name__ == "__main__":
