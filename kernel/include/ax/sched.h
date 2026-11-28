@@ -39,6 +39,8 @@ struct ax_thread {
 	void *arg;
 	int exit_code;
 	struct ax_thread *next, *prev;   /* intrusive run queue / zombie list links */
+	uint8_t fpu_raw[512 + 64];       /* storage for the FPU/SSE area; use ->fpu (64-byte aligned, XSAVE-ready) */
+	uint8_t *fpu;                    /* saved x87/SSE state while the thread is not running (has_user threads) */
 	int has_user;                    /* 1: thread owns a user context: FS base + RSP0 are switched */
 	uint64_t fs_base;                /* saved user FS base (musl TLS), valid when has_user */
 	uint64_t kstack_top;             /* RSP0 value for this thread's kernel stack, set at create */
@@ -77,16 +79,33 @@ struct ax_thread *ax_thread_create_static(struct ax_thread *t, void *stack, size
  *   get_fs_base()  : before switching away, saves the current FS base into prev->fs_base
  *   set_fs_base(b) : after choosing next, installs next->fs_base
  *   set_rsp0(top)  : installs next->kstack_top as the ring-3 -> ring-0 stack (TSS.RSP0)
+ *   save_fpu(a)    : before switching away, stores x87/SSE state into prev->fpu (FXSAVE on x86-64)
+ *   restore_fpu(a) : after the thread resumes (or first runs), loads its ->fpu (FXRSTOR)
+ * FPU state is eager and only for has_user threads: the kernel is built -mno-sse and never touches xmm, so
+ * kernel threads need no save. The restore runs after the switch, in the incoming thread, after any
+ * allocator/reaper work, so nothing in between can disturb it. A new thread starts from the default state
+ * (FCW 0x37f, MXCSR 0x1f80, rest 0). Requires CR4.OSFXSR|OSXMMEXCPT and CR0.EM=0 (CPU init); AVX stays off.
  * Bind them to W12's ax_arch_get_fs_base/ax_arch_set_fs_base and the TSS RSP0 setter. */
 struct ax_sched_arch_ops {
 	uint64_t (*get_fs_base)(void);
 	int      (*set_fs_base)(uint64_t base);
 	void     (*set_rsp0)(uint64_t kstack_top);
+	void     (*save_fpu)(void *area);
+	void     (*restore_fpu)(void *area);
 };
 void ax_sched_set_arch_ops(const struct ax_sched_arch_ops *ops);
 /* x86-64 glue (kernel/arch/x86_64/sched_arch.c): binds the hooks to ax_arch_get/set_fs_base and
  * ax_usermode_set_kstack (which also sets TSS.RSP0). Call after ax_gdt_init()/ax_usermode_init(). */
 void ax_sched_arch_bind(void);
+/* Reset a thread\'s FPU area to the default state (done at creation). */
+void ax_thread_fpu_reset(struct ax_thread *t);
+/* fork: give `dst` a copy of `src`'s FPU state. If src is the running thread its live registers are saved
+ * first, so the child sees the parent's state at the fork. Call with `dst` not yet started. */
+void ax_thread_fpu_clone(struct ax_thread *dst, struct ax_thread *src);
+/* x86-64 FXSAVE/FXRSTOR primitives used by the arch glue (kernel/arch/x86_64/sched_arch.c). */
+void ax_arch_fpu_save(void *area);
+void ax_arch_fpu_restore(void *area);
+
 /* Mark a thread as having a user context (call right after creating it, before it first runs). */
 void ax_thread_set_user(struct ax_thread *t, uint64_t initial_fs_base);
 

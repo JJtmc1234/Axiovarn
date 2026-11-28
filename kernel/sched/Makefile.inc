@@ -4,8 +4,14 @@
 #
 # Host tests live in tests/host/sched/ (not under kernel/), so the glob never sees them.
 SCHED_SRCS += kernel/sched/sched.c kernel/sched/switch.c
-# preempt.c and waitq.c (L05-W09) append themselves when they merge; they need L04 time.h.
+# Preemption, wait queues, sleep (L05-W09). They need L04's timer (ax_ticks, ax_timer_hz,
+# ax_timer_set_tick_hook, kernel/arch/x86_64/time.c). Until that is in the tree they are
+# kept out of the kernel build so it still links; this switches on by itself.
+SCHED_SRCS += kernel/sched/preempt.c kernel/sched/waitq.c
+ifeq ($(wildcard kernel/arch/x86_64/time.c),)
+KSRC_EXCLUDE += kernel/sched/preempt.c kernel/sched/waitq.c kernel/sched/preempt_selftest.c
+endif
 # Not part of the kernel image unless a boot test wants it:
 SCHED_SELFTEST_SRCS += kernel/sched/sched_selftest.c
-# Host tests: sh tests/host/sched/run-host.sh ; sh tests/host/sched/check-no-test-defines.sh
-# QEMU: tests/qemu/sched.sh (needs only L06 boot), tests/qemu/sched-user.sh (needs W12/W10/L04 merged)
+# Host tests: sh tests/host/sched/run-host.sh ; sh tests/host/sched/run-preempt.sh ; sh tests/host/sched/check-no-test-defines.sh
+# QEMU: tests/qemu/preempt.sh [nohook] (needs L04 timer), tests/qemu/sched.sh (needs only L06 boot), tests/qemu/sched-user.sh (needs W12/W10/L04 merged)

@@ -18,3 +18,7 @@ abi-include-compat:
 abi-all: abi-check abi-layout-check abi-include-compat
 	sh userspace/tests/abi-check/libc-check.sh
 	sh userspace/tests/abi-check/freestanding-check.sh
+
+.PHONY: abi-errno-internal
+abi-errno-internal:
+	$(CC) -std=c11 -ffreestanding -Wall -Wextra -Werror -pedantic -Ikernel/include -fsyntax-only userspace/tests/abi-check/errno-internal-check.c

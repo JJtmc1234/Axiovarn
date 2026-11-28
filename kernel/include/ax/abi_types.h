@@ -58,7 +58,7 @@ struct ax_winsize { uint16_t ws_row, ws_col, ws_xpixel, ws_ypixel; };
 /* Signals: raw kernel interface used by rt_sigaction (sigsetsize arg must be 8). 32 bytes. */
 #define AX_NSIG 64
 typedef uint64_t ax_sigset_t;
-struct ax_ksigaction {
+struct ax_sigaction {
     void    *handler;     /* or SIG_DFL 0 / SIG_IGN 1 */
     uint64_t flags;
     void    *restorer;
@@ -116,6 +116,18 @@ struct ax_dirent64 {
 #define AX_O_NONBLOCK  04000
 #define AX_O_DIRECTORY 0200000
 #define AX_O_CLOEXEC   02000000
+#define AX_O_ACCMODE   03
+#define AX_O_NOCTTY    0400
+#define AX_O_DSYNC     010000
+#define AX_O_DIRECT    040000
+#define AX_O_NOFOLLOW  0400000
+#define AX_O_NOATIME   01000000
+#define AX_O_SYNC      04010000   /* __O_SYNC (04000000) | O_DSYNC */
+#define AX_O_PATH      010000000
+#define AX_O_TMPFILE   020200000  /* __O_TMPFILE (020000000) | O_DIRECTORY */
+#define AX_SEEK_SET    0
+#define AX_SEEK_CUR    1
+#define AX_SEEK_END    2
 #define AX_AT_FDCWD    (-100)
 #define AX_PROT_NONE   0
 #define AX_PROT_READ   1
@@ -125,6 +137,7 @@ struct ax_dirent64 {
 #define AX_MAP_PRIVATE   0x02
 #define AX_MAP_FIXED     0x10
 #define AX_MAP_ANONYMOUS 0x20
+#define AX_MAP_FIXED_NOREPLACE 0x100000
 #define AX_WNOHANG     1
 #define AX_WUNTRACED   2
 
@@ -201,5 +214,308 @@ struct ax_procinfo {
 #define AX_MINOR(d) ((uint32_t)(((uint64_t)(d) & 0xffULL) | (((uint64_t)(d) >> 12) & ~0xffULL)))
 #define AX_MKDEV(ma, mi) ((uint64_t)((((uint64_t)(ma) & 0xfffULL) << 8) | (((uint64_t)(ma) & ~0xfffULL) << 32) | \
                                      ((uint64_t)(mi) & 0xffULL) | (((uint64_t)(mi) & ~0xffULL) << 12)))
+
+
+/* tty ioctl request numbers (asm-generic/ioctls.h). Linux values. */
+#define AX_TIOCSCTTY 0x540E
+#define AX_TIOCGPGRP 0x540F
+#define AX_TIOCSPGRP 0x5410
+#define AX_FIONREAD 0x541B
+#define AX_TIOCNOTTY 0x5422
+#define AX_TIOCGSID 0x5429
+
+/* termios c_iflag. Linux values. */
+#define AX_IGNBRK 01
+#define AX_BRKINT 02
+#define AX_IGNPAR 04
+#define AX_PARMRK 010
+#define AX_INPCK 020
+#define AX_ISTRIP 040
+#define AX_INLCR 0100
+#define AX_IGNCR 0200
+#define AX_ICRNL 0400
+#define AX_IUCLC 01000
+#define AX_IXON 02000
+#define AX_IXANY 04000
+#define AX_IXOFF 010000
+#define AX_IMAXBEL 020000
+#define AX_IUTF8 040000
+
+/* termios c_oflag. Linux values. */
+#define AX_OPOST 01
+#define AX_OLCUC 02
+#define AX_ONLCR 04
+#define AX_OCRNL 010
+#define AX_ONOCR 020
+#define AX_ONLRET 040
+#define AX_OFILL 0100
+#define AX_OFDEL 0200
+
+/* termios c_cflag (CBAUD = baud mask, B* speeds). Linux values. */
+#define AX_CSIZE 060
+#define AX_CS5 0
+#define AX_CS6 020
+#define AX_CS7 040
+#define AX_CS8 060
+#define AX_CSTOPB 0100
+#define AX_CREAD 0200
+#define AX_PARENB 0400
+#define AX_PARODD 01000
+#define AX_HUPCL 02000
+#define AX_CLOCAL 04000
+#define AX_CBAUD 010017
+#define AX_B0 0
+#define AX_B9600 015
+#define AX_B19200 016
+#define AX_B38400 017
+#define AX_B57600 010001
+#define AX_B115200 010002
+
+/* termios c_lflag. Linux values. */
+#define AX_ISIG 01
+#define AX_ICANON 02
+#define AX_XCASE 04
+#define AX_ECHO 010
+#define AX_ECHOE 020
+#define AX_ECHOK 040
+#define AX_ECHONL 0100
+#define AX_NOFLSH 0200
+#define AX_TOSTOP 0400
+#define AX_ECHOCTL 01000
+#define AX_ECHOPRT 02000
+#define AX_ECHOKE 04000
+#define AX_FLUSHO 010000
+#define AX_PENDIN 040000
+#define AX_IEXTEN 0100000
+#define AX_EXTPROC 0200000
+
+/* termios c_cc indexes. Linux values. */
+#define AX_VINTR 0
+#define AX_VQUIT 1
+#define AX_VERASE 2
+#define AX_VKILL 3
+#define AX_VEOF 4
+#define AX_VTIME 5
+#define AX_VMIN 6
+#define AX_VSWTC 7
+#define AX_VSTART 8
+#define AX_VSTOP 9
+#define AX_VSUSP 10
+#define AX_VEOL 11
+#define AX_VREPRINT 12
+#define AX_VDISCARD 13
+#define AX_VWERASE 14
+#define AX_VLNEXT 15
+#define AX_VEOL2 16
+
+/* signal numbers (x86-64; realtime signals are 32..AX_SIGRTMAX). Linux values. */
+#define AX_SIGHUP 1
+#define AX_SIGINT 2
+#define AX_SIGQUIT 3
+#define AX_SIGILL 4
+#define AX_SIGTRAP 5
+#define AX_SIGABRT 6
+#define AX_SIGBUS 7
+#define AX_SIGFPE 8
+#define AX_SIGKILL 9
+#define AX_SIGUSR1 10
+#define AX_SIGSEGV 11
+#define AX_SIGUSR2 12
+#define AX_SIGPIPE 13
+#define AX_SIGALRM 14
+#define AX_SIGTERM 15
+#define AX_SIGSTKFLT 16
+#define AX_SIGCHLD 17
+#define AX_SIGCONT 18
+#define AX_SIGSTOP 19
+#define AX_SIGTSTP 20
+#define AX_SIGTTIN 21
+#define AX_SIGTTOU 22
+#define AX_SIGURG 23
+#define AX_SIGXCPU 24
+#define AX_SIGXFSZ 25
+#define AX_SIGVTALRM 26
+#define AX_SIGPROF 27
+#define AX_SIGWINCH 28
+#define AX_SIGIO 29
+#define AX_SIGPWR 30
+#define AX_SIGSYS 31
+#define AX_SIGRTMIN 32
+
+/* sigaction flags. Linux values. */
+#define AX_SA_NOCLDSTOP 0x1
+#define AX_SA_NOCLDWAIT 0x2
+#define AX_SA_SIGINFO 0x4
+#define AX_SA_RESTORER 0x4000000
+#define AX_SA_ONSTACK 0x8000000
+#define AX_SA_RESTART 0x10000000
+#define AX_SA_NODEFER 0x40000000
+#define AX_SA_RESETHAND 0x80000000
+
+/* rt_sigprocmask 'how'. Linux values. */
+#define AX_SIG_BLOCK 0
+#define AX_SIG_UNBLOCK 1
+#define AX_SIG_SETMASK 2
+
+#define AX_SIGRTMAX 64  /* == AX_NSIG; the uapi SIGRTMAX is _NSIG, not exported to userspace headers */
+#define AX_SIG_DFL 0UL
+#define AX_SIG_IGN 1UL
+#define AX_SIG_ERR (~0UL)
+
+/* mount(2) flags (MS_*): Linux values. */
+#define AX_MS_RDONLY 1
+#define AX_MS_NOSUID 2
+#define AX_MS_NODEV 4
+#define AX_MS_NOEXEC 8
+#define AX_MS_SYNCHRONOUS 16
+#define AX_MS_REMOUNT 32
+#define AX_MS_MANDLOCK 64
+#define AX_MS_DIRSYNC 128
+#define AX_MS_NOSYMFOLLOW 256
+#define AX_MS_NOATIME 1024
+#define AX_MS_NODIRATIME 2048
+#define AX_MS_BIND 4096
+#define AX_MS_MOVE 8192
+#define AX_MS_REC 16384
+#define AX_MS_SILENT 32768
+#define AX_MS_RELATIME 2097152
+#define AX_MS_STRICTATIME 16777216
+
+/* umount2(2) flags. */
+#define AX_MNT_FORCE 1
+#define AX_MNT_DETACH 2
+#define AX_MNT_EXPIRE 4
+#define AX_UMOUNT_NOFOLLOW 8
+
+/* statvfs f_flag / ST_* mount-state bits (glibc values; the kernel uapi has no ST_* names). Note they differ
+ * from MS_* above 512 (ST_RELATIME 4096 vs MS_BIND 4096): do not mix the two sets. */
+#define AX_ST_RDONLY 1
+#define AX_ST_NOSUID 2
+#define AX_ST_NODEV 4
+#define AX_ST_NOEXEC 8
+#define AX_ST_SYNCHRONOUS 16
+#define AX_ST_MANDLOCK 64
+#define AX_ST_WRITE 128
+#define AX_ST_APPEND 256
+#define AX_ST_IMMUTABLE 512
+#define AX_ST_NOATIME 1024
+#define AX_ST_NODIRATIME 2048
+#define AX_ST_RELATIME 4096
+#define AX_ST_NOSYMFOLLOW 8192
+
+/* statfs(2)/fstatfs(2) result: x86-64 `struct statfs`, 120 bytes (every word is a signed 64-bit `long`). */
+struct ax_statfs {
+    int64_t f_type;
+    int64_t f_bsize;
+    int64_t f_blocks;
+    int64_t f_bfree;
+    int64_t f_bavail;
+    int64_t f_files;
+    int64_t f_ffree;
+    struct { int32_t val[2]; } f_fsid;
+    int64_t f_namelen;
+    int64_t f_frsize;
+    int64_t f_flags;      /* ST_* bits */
+    int64_t f_spare[4];
+};
+
+/* FAT attribute ioctls (argument: pointer to a uint32_t holding AX_FAT_ATTR_* bits).
+ * _IOR('r', 0x10, u32) and _IOW('r', 0x11, u32). */
+#define AX_FAT_IOCTL_GET_ATTRIBUTES 0x80047210
+#define AX_FAT_IOCTL_SET_ATTRIBUTES 0x40047211
+#define AX_FAT_ATTR_RO     0x01
+#define AX_FAT_ATTR_HIDDEN 0x02
+#define AX_FAT_ATTR_SYS    0x04
+#define AX_FAT_ATTR_VOLUME 0x08
+#define AX_FAT_ATTR_DIR    0x10
+#define AX_FAT_ATTR_ARCH   0x20
+
+/* Generic inode flag ioctls (argument: pointer to a `long`, 8 bytes on x86-64).
+ * _IOR('f', 1, long) and _IOW('f', 2, long). FS_IOC_FSGETXATTR/struct fsxattr are NOT defined (not requested). */
+#define AX_FS_IOC_GETFLAGS 0x80086601
+#define AX_FS_IOC_SETFLAGS 0x40086602
+
+/* poll(2)/ppoll(2). struct pollfd is 8 bytes. */
+struct ax_pollfd {
+    int32_t fd;
+    int16_t events;
+    int16_t revents;
+};
+#define AX_POLLIN 0x0001
+#define AX_POLLPRI 0x0002
+#define AX_POLLOUT 0x0004
+#define AX_POLLERR 0x0008
+#define AX_POLLHUP 0x0010
+#define AX_POLLNVAL 0x0020
+#define AX_POLLRDNORM 0x0040
+#define AX_POLLRDBAND 0x0080
+#define AX_POLLWRNORM 0x0100
+#define AX_POLLWRBAND 0x0200
+#define AX_POLLRDHUP 0x2000
+
+/* select(2)/pselect6(2): fd_set is a 1024-bit set, 128 bytes (array of 16 64-bit words). */
+#define AX_FD_SETSIZE 1024
+typedef struct { uint64_t fds_bits[AX_FD_SETSIZE / 64]; } ax_fd_set;
+
+/* getrusage(2) / wait4 rusage: 144 bytes. */
+struct ax_rusage {
+    struct ax_timeval ru_utime;
+    struct ax_timeval ru_stime;
+    int64_t ru_maxrss, ru_ixrss, ru_idrss, ru_isrss, ru_minflt, ru_majflt, ru_nswap,
+            ru_inblock, ru_oublock, ru_msgsnd, ru_msgrcv, ru_nsignals, ru_nvcsw, ru_nivcsw;
+};
+#define AX_RUSAGE_SELF     0
+#define AX_RUSAGE_CHILDREN (-1)
+#define AX_RUSAGE_THREAD   1
+
+/* gettimeofday(2) second argument. */
+struct ax_timezone { int32_t tz_minuteswest; int32_t tz_dsttime; };
+
+/* clock ids for clock_gettime/clock_getres/clock_nanosleep. */
+#define AX_CLOCK_REALTIME 0
+#define AX_CLOCK_MONOTONIC 1
+#define AX_CLOCK_PROCESS_CPUTIME_ID 2
+#define AX_CLOCK_THREAD_CPUTIME_ID 3
+#define AX_CLOCK_MONOTONIC_RAW 4
+#define AX_CLOCK_REALTIME_COARSE 5
+#define AX_CLOCK_MONOTONIC_COARSE 6
+#define AX_CLOCK_BOOTTIME 7
+
+/* getrandom(2) flags. */
+#define AX_GRND_NONBLOCK 0x0001
+#define AX_GRND_RANDOM   0x0002
+#define AX_GRND_INSECURE 0x0004
+
+/* madvise(2) advice. Linux values. Only the stable common set (0..19); COLD, PAGEOUT, POPULATE_*,
+ * COLLAPSE, GUARD_* and the testing-only HWPOISON/SOFT_OFFLINE are not defined. */
+#define AX_MADV_NORMAL 0
+#define AX_MADV_RANDOM 1
+#define AX_MADV_SEQUENTIAL 2
+#define AX_MADV_WILLNEED 3
+#define AX_MADV_DONTNEED 4
+#define AX_MADV_FREE 8
+#define AX_MADV_REMOVE 9
+#define AX_MADV_DONTFORK 10
+#define AX_MADV_DOFORK 11
+#define AX_MADV_MERGEABLE 12
+#define AX_MADV_UNMERGEABLE 13
+#define AX_MADV_HUGEPAGE 14
+#define AX_MADV_NOHUGEPAGE 15
+#define AX_MADV_DONTDUMP 16
+#define AX_MADV_DODUMP 17
+#define AX_MADV_WIPEONFORK 18
+#define AX_MADV_KEEPONFORK 19
+
+/* mremap(2) flags. */
+#define AX_MREMAP_MAYMOVE 1
+#define AX_MREMAP_FIXED 2
+#define AX_MREMAP_DONTUNMAP 4
+
+/* msync(2) flags. NAMING: these are AX_MSYNC_*, NOT AX_MS_*. The AX_MS_ prefix is the MOUNT flag set above
+ * (AX_MS_RDONLY is 1, like Linux's MS_ASYNC is 1): the Linux names MS_ASYNC/MS_INVALIDATE/MS_SYNC are
+ * deliberately not carried over, to avoid confusing msync flags with mount flags. */
+#define AX_MSYNC_ASYNC 1
+#define AX_MSYNC_INVALIDATE 2
+#define AX_MSYNC_SYNC 4
 
 #endif /* AX_ABI_TYPES_H */

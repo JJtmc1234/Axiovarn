@@ -35,11 +35,35 @@ static uint64_t fake_fs, fake_rsp0; static int rsp0_n;
 static uint64_t h_get(void) { return fake_fs; }
 static int h_set(uint64_t b) { fake_fs = b; return 0; }
 static void h_rsp0(uint64_t t) { fake_rsp0 = t; rsp0_n++; }
-static const struct ax_sched_arch_ops ops = { h_get, h_set, h_rsp0 };
+static const struct ax_sched_arch_ops ops = { .get_fs_base = h_get, .set_fs_base = h_set, .set_rsp0 = h_rsp0 };
 static int fsok[2]; static uint64_t fsv[2] = { 0x1000, 0x2000 };
 static void fs_user(void *a) { int me = (int)(long)a; fake_fs = fsv[me]; int ok = 1;
 	for (int i = 0; i < 4; i++) { ax_sched_yield(); if (fake_fs != fsv[me]) ok = 0; } fsok[me] = ok; }
 static void fs_kern(void *a) { (void)a; for (int i = 0; i < 4; i++) { fake_fs = 0x9999; ax_sched_yield(); } }
+
+/* FPU/SSE: two threads keep distinct xmm0/xmm1 values across yields */
+static inline void set_xmm(unsigned long a, unsigned long b)
+{ __asm__ volatile("movq %0, %%xmm0\n\tmovq %1, %%xmm1" : : "r"(a), "r"(b) : "xmm0", "xmm1"); }
+static inline void get_xmm(unsigned long *a, unsigned long *b)
+{ __asm__ volatile("movq %%xmm0, %0\n\tmovq %%xmm1, %1" : "=r"(*a), "=r"(*b) : : "xmm0", "xmm1"); }
+static int fpu_ok[2]; static unsigned long mx_seen[2];
+static void fpu_thr(void *a)
+{
+	int me = (int)(long)a; unsigned long x, y, ok = 1;
+	unsigned int mx; __asm__ volatile("stmxcsr %0" : "=m"(mx)); mx_seen[me] = mx;   /* fresh thread: default MXCSR */
+	unsigned long va = 0x1111000000000000UL + me, vb = 0x2222000000000000UL + me;
+	set_xmm(va, vb);
+	for (int i = 0; i < 5; i++) {
+		ax_sched_yield();
+		get_xmm(&x, &y);
+		if (x != va || y != vb) ok = 0;
+		/* change them so a stale restore would be noticed next round */
+		va += 0x100; vb += 0x100; set_xmm(va, vb);
+	}
+	fpu_ok[me] = (int)ok;
+}
+static unsigned long child_x;
+static void fpu_child(void *a) { (void)a; unsigned long y; get_xmm(&child_x, &y); }
 
 /* run the scheduler from "idle" until nothing is left */
 static void drain(void) { while (ax_sched_ready_count()) ax_sched_yield(); }
@@ -86,6 +110,31 @@ int main(void)
 	(void)r; (void)code_seen;
 	CHECK("deep-stack-ok", strcmp(trace, "ddDD") == 0);
 	if (strcmp(trace, "ddDD")) printf("  trace=%s\n", trace);
+
+	/* FPU state */
+	static const struct ax_sched_arch_ops fops = { .save_fpu = ax_arch_fpu_save, .restore_fpu = ax_arch_fpu_restore };
+	ax_sched_set_arch_ops(&fops);
+	struct ax_thread *f0 = ax_thread_create_suspended("f0", fpu_thr, (void *)0L);
+	struct ax_thread *f1 = ax_thread_create_suspended("f1", fpu_thr, (void *)1L);
+	ax_thread_set_user(f0, 0); ax_thread_set_user(f1, 0);
+	ax_thread_start(f0); ax_thread_start(f1);
+	drain(); ax_sched_yield();
+	CHECK("fpu-xmm-per-thread", fpu_ok[0] && fpu_ok[1]);
+	CHECK("fpu-new-thread-default-mxcsr", mx_seen[0] == 0x1f80 && mx_seen[1] == 0x1f80);
+	{
+		/* clone: child sees the parent's xmm0 at the fork */
+		struct ax_thread *c = ax_thread_create_suspended("fc", fpu_child, 0);   /* libc: before xmm is set */
+		set_xmm(0xABCDEF0123456789UL, 0);
+		ax_thread_set_user(ax_sched_current(), 0);
+		ax_thread_fpu_clone(c, ax_sched_current());
+		ax_thread_set_user(c, 0);    /* no libc between set_xmm and the clone */
+		ax_thread_start(c);
+		drain(); ax_sched_yield();
+		CHECK("fpu-clone-copies-parent-state", child_x == 0xABCDEF0123456789UL);
+	}
+
+	ax_sched_set_arch_ops(0);
+	ax_sched_current()->has_user = 0;
 
 	/* wake-before-block is remembered (no lost wakeup) */
 	tn = 0; trace[0] = 0;

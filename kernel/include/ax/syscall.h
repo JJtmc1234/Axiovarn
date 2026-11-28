@@ -128,7 +128,9 @@
     X(dup3, 292) \
     X(prlimit64, 302) \
     X(getrandom, 318) \
-    X(reboot, 169)
+    X(reboot, 169) \
+    X(rt_sigsuspend, 130) \
+    X(setrlimit, 160)
 
 
 /* Native range. Empty for now. X(name, number), numbers from AX_SYS_NATIVE_FIRST. */

@@ -13,7 +13,7 @@
 #include <ax/printk.h>
 #include <ax/sched_selftest.h>
 
-#define MAX_T   24
+#define MAX_T   32
 #define STK     8192
 static struct ax_thread tpool[MAX_T];
 static unsigned char spool[MAX_T][STK] __attribute__((aligned(16)));
@@ -93,6 +93,36 @@ static void pong(void *arg)
 static void selfwake(void *a) { (void)a; mark('s'); int r = ax_sched_wake(ax_sched_current()); mark(r == 0 ? 't' : '!'); ax_sched_block(); mark('u'); }
 static void marker_x(void *a) { (void)a; mark('x'); }
 
+/* --- FPU/SSE: per-thread xmm state (eager FXSAVE/FXRSTOR) --- */
+static inline void set_xmm(uint64_t a, uint64_t b)
+{ __asm__ volatile("movq %0, %%xmm0\n\tmovq %1, %%xmm1" : : "r"(a), "r"(b) : "xmm0", "xmm1"); }
+static inline void get_xmm(uint64_t *a, uint64_t *b)
+{ __asm__ volatile("movq %%xmm0, %0\n\tmovq %%xmm1, %1" : "=r"(*a), "=r"(*b) : : "xmm0", "xmm1"); }
+static int fpu_ok[2]; static uint32_t fpu_mxcsr[2]; static uint64_t fpu_child_x;
+static void fpu_thr(void *arg)
+{
+	int me = (int)(long)arg; uint64_t x, y; int ok = 1;
+	uint32_t mx; __asm__ volatile("stmxcsr %0" : "=m"(mx)); fpu_mxcsr[me] = mx;
+	uint64_t va = 0x1111000000000000ULL + me, vb = 0x2222000000000000ULL + me;
+	set_xmm(va, vb);
+	for (int i = 0; i < 5; i++) {
+		ax_sched_yield();
+		get_xmm(&x, &y);
+		if (x != va || y != vb) ok = 0;
+		va += 0x100; vb += 0x100; set_xmm(va, vb);
+	}
+	fpu_ok[me] = ok;
+}
+static void fpu_child(void *arg) { (void)arg; uint64_t y; get_xmm(&fpu_child_x, &y); }
+static void enable_sse_in_cpu(void)      /* normally L04's cpu init; the selftest must stand alone */
+{
+	uint64_t cr0, cr4;
+	__asm__ volatile("movq %%cr0, %0" : "=r"(cr0)); cr0 &= ~(1ULL << 2); cr0 |= (1ULL << 1);   /* EM=0 MP=1 */
+	__asm__ volatile("movq %0, %%cr0" : : "r"(cr0));
+	__asm__ volatile("movq %%cr4, %0" : "=r"(cr4)); cr4 |= (1ULL << 9) | (1ULL << 10);       /* OSFXSR OSXMMEXCPT */
+	__asm__ volatile("movq %0, %%cr4" : : "r"(cr4));
+}
+
 /* --- FS base (musl TLS) and RSP0 are per-thread: switched through ax_sched_arch_ops --- */
 #define MSR_FS_BASE 0xC0000100u
 static inline uint64_t rdmsr_(uint32_t m)
@@ -103,7 +133,7 @@ static uint64_t hook_get_fs(void) { return rdmsr_(MSR_FS_BASE); }
 static int hook_set_fs(uint64_t b) { wrmsr_(MSR_FS_BASE, b); return 0; }
 static uint64_t last_rsp0; static int rsp0_calls;
 static void hook_rsp0(uint64_t top) { last_rsp0 = top; rsp0_calls++; }
-static const struct ax_sched_arch_ops real_ops = { hook_get_fs, hook_set_fs, hook_rsp0 };
+static const struct ax_sched_arch_ops real_ops = { .get_fs_base = hook_get_fs, .set_fs_base = hook_set_fs, .set_rsp0 = hook_rsp0 };
 
 static int fs_ok[2], fs_seen[2]; static uint64_t fs_val[2] = { 0x11110000ULL, 0x22220000ULL };
 static void fs_user(void *arg)
@@ -165,6 +195,28 @@ int ax_sched_selftest(void)
 	pb = spawn("pong", pong, 0);
 	drain();
 	result("ping-pong-10-rounds", rounds == 10 && streq(trace, "pPpPpPpPpP"));
+
+	enable_sse_in_cpu();
+	ax_sched_arch_bind();                      /* x86 glue: FXSAVE/FXRSTOR (FS/RSP0 hooks only with W12 headers) */
+	struct ax_thread *f0 = spawn("f0", fpu_thr, (void *)0L);
+	struct ax_thread *f1 = spawn("f1", fpu_thr, (void *)1L);
+	ax_thread_set_user(f0, 0); ax_thread_set_user(f1, 0);   /* user-context threads get FPU save/restore */
+	drain();
+	result("fpu-xmm-per-thread", fpu_ok[0] && fpu_ok[1]);
+	result("fpu-new-thread-default-mxcsr", fpu_mxcsr[0] == 0x1f80 && fpu_mxcsr[1] == 0x1f80);
+	{
+		int i = tused++;
+		struct ax_thread *c = ax_thread_init_static(&tpool[i], spool[i], STK, "fc", fpu_child, 0);
+		set_xmm(0xABCDEF0123456789ULL, 0);
+		ax_thread_set_user(ax_sched_current(), 0);
+		ax_thread_fpu_clone(c, ax_sched_current());
+		ax_thread_set_user(c, 0);
+		ax_thread_start(c);
+		drain();
+		result("fpu-clone-copies-parent-state", fpu_child_x == 0xABCDEF0123456789ULL);
+	}
+	ax_sched_set_arch_ops(0);
+	ax_sched_current()->has_user = 0;
 
 	tclear();
 	spawn("selfwake", selfwake, 0);

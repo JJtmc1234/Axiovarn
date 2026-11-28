@@ -37,6 +37,24 @@ static struct ax_thread *rq_pop(void)
 	return t;
 }
 
+void ax_thread_fpu_reset(struct ax_thread *t)
+{
+	t->fpu = (uint8_t *)(((uintptr_t)t->fpu_raw + 63) & ~(uintptr_t)63);
+	for (int i = 0; i < 512; i++) t->fpu[i] = 0;
+	t->fpu[0] = 0x7f; t->fpu[1] = 0x03;                  /* FCW = 0x037f */
+	t->fpu[24] = 0x80; t->fpu[25] = 0x1f;                /* MXCSR = 0x1f80 */
+}
+
+void ax_thread_fpu_clone(struct ax_thread *dst, struct ax_thread *src)
+{
+	if (!dst || !src) return;
+	uint64_t f = ax_sched_irq_save();
+	if (!dst->fpu) ax_thread_fpu_reset(dst);
+	if (src == current && src->has_user && arch_ops && arch_ops->save_fpu) arch_ops->save_fpu(src->fpu);
+	for (int i = 0; i < 512; i++) dst->fpu[i] = src->fpu[i];
+	ax_sched_irq_restore(f);
+}
+
 static void copy_name(char *dst, const char *src)
 {
 	size_t i = 0;
@@ -56,6 +74,7 @@ void ax_thread_set_user(struct ax_thread *t, uint64_t initial_fs_base)
 void ax_sched_init(void)
 {
 	idle_thread.id = 0;
+	ax_thread_fpu_reset(&idle_thread);
 	copy_name(idle_thread.name, "idle");
 	idle_thread.state = AX_THREAD_RUNNING;
 	current = &idle_thread;
@@ -74,6 +93,7 @@ struct ax_thread *ax_thread_create_suspended(const char *name, void (*entry)(voi
 	copy_name(t->name, name);
 	t->rsp = ax_ctx_prepare(t->kstack, AX_KSTACK_SIZE, entry, arg);
 	t->kstack_top = ((uint64_t)(uintptr_t)t->kstack + AX_KSTACK_SIZE) & ~15ULL;
+	ax_thread_fpu_reset(t);
 	uint64_t f = ax_sched_irq_save();
 	t->id = next_id++;
 	t->state = AX_THREAD_NEW;
@@ -109,6 +129,7 @@ struct ax_thread *ax_thread_init_static(struct ax_thread *t, void *stack, size_t
 	copy_name(t->name, name);
 	t->rsp = ax_ctx_prepare(stack, stack_size, entry, arg);
 	t->kstack_top = ((uint64_t)(uintptr_t)stack + stack_size) & ~15ULL;
+	ax_thread_fpu_reset(t);
 	uint64_t f = ax_sched_irq_save();
 	t->id = next_id++;
 	t->state = AX_THREAD_NEW;
@@ -164,10 +185,15 @@ static void schedule(void)
 			if (arch_ops->set_rsp0) arch_ops->set_rsp0(next->kstack_top);
 		}
 	}
+#ifndef AX_SCHED_TEST_NO_FPU_SAVE    /* negative control for the selftests only */
+	if (arch_ops && prev->has_user && arch_ops->save_fpu) arch_ops->save_fpu(prev->fpu);
+#endif
 	current = next;
 	ax_ctx_switch(&prev->rsp, next->rsp);
-	/* Resumed here, as `prev`, some time later. */
+	/* Resumed here, as `prev`, some time later. Reap first (it may call into the allocator), restore
+	 * our FPU state last so nothing in between can disturb it. */
 	ax_sched_reap();
+	if (arch_ops && current->has_user && arch_ops->restore_fpu) arch_ops->restore_fpu(current->fpu);
 }
 
 void ax_sched_thread_begin(void)
@@ -175,6 +201,7 @@ void ax_sched_thread_begin(void)
 	/* First run of a new thread: we got here through ax_ctx_switch inside some
 	 * other thread's schedule() with IRQs off. Finish what schedule() would do. */
 	ax_sched_reap();
+	if (arch_ops && current->has_user && arch_ops->restore_fpu) arch_ops->restore_fpu(current->fpu);
 	ax_sched_irq_restore(0x200);    /* new threads start with IRQs enabled */
 }
 

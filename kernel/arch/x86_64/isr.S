@@ -1,6 +1,20 @@
 /* 256 interrupt entry stubs and common entry/exit. GNU as, AT&T syntax. */
 
+#include <ax/regs_layout.h>
+
 .altmacro
+
+/* The push sequence below must produce exactly struct ax_regs. These checks
+ * tie the asm to ax/regs_layout.h (C pins the struct to the same numbers). */
+.if AX_REGS_SIZE != 22 * 8
+.error "AX_REGS_SIZE must be 22 words"
+.endif
+.if AX_REGS_CS - AX_REGS_VECTOR != 3 * 8
+.error "isr_common reads CS at 24(%rsp) before pushing registers"
+.endif
+.if AX_REGS_RAX != 14 * 8
+.error "rax must be the 15th (last pushed) general register slot"
+.endif
 
 /* Stack on entry to ax_isr_common, matching struct ax_regs (low to high):
  * r15 r14 r13 r12 r11 r10 r9 r8 rbp rdi rsi rdx rcx rbx rax
