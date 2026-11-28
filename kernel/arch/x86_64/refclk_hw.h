@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Private hardware helpers for pit.c/tsc.c/hpet.c. Replace with ax/cpu.h once W14 lands it. */
 #ifndef AX_REFCLK_HW_H
 #define AX_REFCLK_HW_H

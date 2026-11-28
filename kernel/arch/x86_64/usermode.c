@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Ring 3 entry and SYSCALL/SYSRET (T008, L05-W12). See <ax/usermode.h>.
  * GDT/TSS belong to L04 (ax/gdt.h); this file only programs MSRs, the entry stub and iretq. */
 #include <ax/usermode.h>

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* IDT gate encoding. Pure, host-testable: no hardware access, only <stdint.h>. */
 #ifndef AX_IDT_GATE_H
 #define AX_IDT_GATE_H

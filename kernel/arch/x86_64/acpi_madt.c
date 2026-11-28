@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ACPI RSDP/RSDT/XSDT/MADT parser. See acpi_madt.h. Owner: L04-W06. */
 #include "acpi_madt.h"
 

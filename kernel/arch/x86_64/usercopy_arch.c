@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Fault-safe user copies and FS base (T008, L05-W12). See <ax/arch_user.h>. */
 #include <ax/arch_user.h>
 #include <ax/fixup.h>

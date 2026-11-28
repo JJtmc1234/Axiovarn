@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Boot entry for Axiovarn on x86-64 via the Limine boot protocol.
  * Owner: L06-W02. Request IDs and structs come from <ax/limine.h>
  * (vendored upstream header, see third_party/limine-protocol/README.md). */

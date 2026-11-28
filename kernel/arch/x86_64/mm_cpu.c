@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* CPU-side paging support: PAT, NX, CR0.WP, CR4.PGE, CPUID probe, TLB flush.
  * T005, owner L04-W05. See ax/mm_cpu.h. UNVERIFIED until run in QEMU.
  * Self-contained (private cpuid/msr/cr helpers) so it builds standalone. */

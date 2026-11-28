@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* LAPIC timer driver (T006, L04-W08).
  * Calibrates the timer against the reference clock (W09), then runs it in
  * periodic mode at the requested rate (default 100 Hz). The tick IRQ handler

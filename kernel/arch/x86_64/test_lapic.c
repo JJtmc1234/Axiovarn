@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Suite arch_x86_64_lapic. UNVERIFIED (not yet run in QEMU). Owner: L04-W05.
  * Plugs into W13's ax_arch_selftest() (test_x86_64.c) and test.mk; uses test_axv.h markers.
  * Cases: mode_xapic|mode_x2apic (reports which mode ran), id_read, apic_base_enabled,

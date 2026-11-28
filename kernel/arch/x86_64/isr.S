@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* 256 interrupt entry stubs and common entry/exit. GNU as, AT&T syntax. */
 
 #include <ax/regs_layout.h>

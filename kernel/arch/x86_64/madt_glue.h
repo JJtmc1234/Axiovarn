@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Kernel-side MADT glue: runs the pure parser (acpi_madt.c) and feeds the
  * LAPIC and I/O APIC drivers. Owner: L04-W06. Not host-tested (needs drivers). */
 #ifndef AX_ARCH_X86_64_MADT_GLUE_H

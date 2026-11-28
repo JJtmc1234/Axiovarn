@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ACPI RSDP/RSDT/XSDT/MADT parser. Pure: no globals, no libc, no kernel deps.
  * Physical memory is reached only through the caller's map callback, so the
  * same code runs in the kernel (HHDM) and in host unit tests (fixtures).

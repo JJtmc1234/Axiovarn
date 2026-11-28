@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Legacy 8259 PIC: remap, mask-off, spurious IRQ handling. Owner: L04-W04 (T006). */
 #ifndef AX_ARCH_X86_64_PIC_H
 #define AX_ARCH_X86_64_PIC_H

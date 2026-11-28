@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* x86-64 glue between the scheduler and the CPU/user-mode code. L05-W08.
  * Per-thread state the context switch does not save: FPU/SSE (FXSAVE area), FS base (musl TLS) and the
  * ring 3 -> ring 0 kernel stack (SYSCALL entry stack and TSS.RSP0). The FS/RSP0 part is only built when

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /*
  * Local APIC driver: xAPIC (MMIO via HHDM) and x2APIC (MSR) modes.
  * T006, L04-W05. See lapic.h for the interface.

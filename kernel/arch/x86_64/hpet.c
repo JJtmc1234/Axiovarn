@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* HPET main counter access. Registers: 0x00 capabilities, 0x10 config, 0xF0 main counter. */
 #include <ax/refclk.h>
 

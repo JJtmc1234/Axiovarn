@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Local APIC driver interface (T006, L04-W05). Arch private: kernel/arch/x86_64. */
 #ifndef AX_ARCH_X86_64_LAPIC_H
 #define AX_ARCH_X86_64_LAPIC_H

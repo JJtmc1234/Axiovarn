@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* IDT setup and common interrupt entry (C side). Stubs are in isr.S. */
 #include <stdint.h>
 #include <ax/cpu.h>

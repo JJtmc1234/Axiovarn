@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Axiovarn x86-64 kernel linker script (L06-W01).
  * Higher-half kernel at 0xffffffff80000000, loaded by Limine.
  * Section names the boot code (W02) must use for Limine data:

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /*
  * IRQ dispatch framework (T006, L04-W10).
  *

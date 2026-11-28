@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Pure initial-user-stack builder: no asm, no globals, host testable (T008, L05-W12). */
 #include <ax/usermode.h>
 

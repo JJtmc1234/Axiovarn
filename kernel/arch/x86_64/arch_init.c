@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* arch_init - x86-64 early CPU, memory, interrupt and timer bring-up. Owner: L04-W14.
  * Order is fixed by agents/L04/PLAN-T006.md. Glue only; drivers live in sibling files. */
 #include <stddef.h>

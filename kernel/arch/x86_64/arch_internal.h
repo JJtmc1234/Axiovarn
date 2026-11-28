@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Internal init entry points of the x86-64 arch unit, called by arch_init().
  * Owner: L04-W14. Each named function is implemented by the listed worker.
  * Include as "arch_internal.h" from files in kernel/arch/x86_64/. */
