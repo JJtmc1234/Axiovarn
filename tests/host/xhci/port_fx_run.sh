@@ -23,7 +23,7 @@ export ASAN_OPTIONS=handle_segv=0:handle_abort=0:handle_sigbus=0:handle_sigfpe=0
 export UBSAN_OPTIONS=abort_on_error=0:halt_on_error=1
 D=tests/host/xhci
 $CC -std=gnu11 -Wall -Wextra -Wno-unused-parameter $SAN -Ikernel/include -Ikernel/drivers/usb -I$D -Itests/host/dma -Itests/host/pci \
-    $D/test_port_fx.c $D/fakexhci.c tests/host/dma/fake_phys.c kernel/drivers/usb/xhci_core.c kernel/drivers/usb/xhci_ring.c "$SRC" \
+    $D/test_port_fx.c $D/fakexhci.c tests/host/dma/fake_phys.c kernel/drivers/usb/xhci_core.c kernel/drivers/usb/xhci_ring.c "$SRC" -Wl,--wrap=xhci_cmd_submit \
     -o "$T/t" || exit 3
 [ -z "${BIN_OUT:-}" ] || cp "$T/t" "$BIN_OUT"
 ulimit -c 0

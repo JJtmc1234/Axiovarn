@@ -81,10 +81,20 @@ static void world(const struct fx_cfg *cfg)
 {
 	FX_CUR = NULL; used = 0; live = 0; bad_free = 0; nblk = 0; memset(blks, 0, sizeof blks); n_warn = n_info = 0; up = 0;
 	FX_CUR = fx_new(cfg); fx_set_phys_map(FX_CUR, fx_phys_identity, NULL);
-	HW_ORIG = fx_hw(FX_CUR); HW = HW_ORIG; HW.write = hw_write; trig_db0_n = trig_slot_n = seen_db0 = seen_slot = 0;
+	HW_ORIG = fx_hw(FX_CUR); HW = HW_ORIG; HW.write = hw_write; trig_db0_n = trig_slot_n = seen_db0 = seen_slot = dead_cmds = 0;
 	memset(&X, 0, sizeof X); X.hw = &HW; X.mmio_len = 0x10000;
 }
 /* bring the controller up with whatever is attached; returns xhci_bringup's result */
+/* Every command the driver hands to W06's ring layer is seen here. W06's xhci_cmd refuses a dead controller itself,
+ * so a command that reaches it while USBSTS shows HCH/HSE means OUR check before the command did not run: that is
+ * counted here and asserted zero, which tests xhci_port.c's own health check independently of W06's gate. */
+static int dead_cmds;
+int __real_xhci_cmd_submit(struct ax_xhci *x, u64 param, u32 status, u32 control, struct xhci_cmd_result *res, u32 timeout_ms);
+int __wrap_xhci_cmd_submit(struct ax_xhci *x, u64 param, u32 status, u32 control, struct xhci_cmd_result *res, u32 timeout_ms)
+{
+	if (FX_CUR && (fx_peek_op(FX_CUR, 4) & 0x5u)) dead_cmds++;   /* USBSTS.HCH | HSE */
+	return __real_xhci_cmd_submit(x, param, status, control, res, timeout_ms);
+}
 static int er;   /* last xhci_enumerate_ports() result */
 static int last_bring;   /* raw xhci_bringup result: 0, or AX_XHCI_E_ENUM (-3) when attached devices failed (controller keeps running) */
 static int bring(void)
@@ -286,6 +296,7 @@ static void t_hse(void)
 		er = xhci_enumerate_ports(&X);
 		hse_after_info = 0;
 		CHECK_EQ(er, -1);                                                 /* controller-wide failure */
+		CHECK_EQ(dead_cmds, 0);                                           /* our own check, not only W06's gate */
 		CHECK_EQ(n_warn, 1);                                              /* one line says why, none per skipped port */
 		CHECK(strstr(last_warn, "host system error") != NULL);
 		CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, k ? 2 : 0);            /* k=1: Enable Slot + Address Device of port 1 only */
@@ -311,7 +322,7 @@ static void t_hse(void)
 			if (c[k].script_addr_fail) fx_script_cmd(FX_CUR, FX_TRB_CMD_ADDRESS_DEVICE, FX_CC_USB_TRANSACTION, 1);
 			trig_db0_n = c[k].db0; trig_slot_n = c[k].slot; seen_db0 = seen_slot = 0;
 			er = xhci_enumerate_ports(&X);
-			CHECK_EQ(er, -1);
+			CHECK_EQ(er, -1); CHECK_EQ(dead_cmds, 0);
 			CHECK_EQ(n_warn, 1 + c[k].script_addr_fail);                      /* the HSE line (plus the scripted failure's own line) */
 			CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, c[k].cmds);
 			NOINFO(0); NOINFO(1);
