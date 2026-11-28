@@ -67,7 +67,8 @@ struct fakexhci {
 	struct fx_script cmd_script[8]; int ncs;
 	struct fx_script xfer_script;
 	uint8_t slot_id_script; int slot_force;
-	struct fx_fl fl[8];
+	struct fx_fl fl[16];
+	int stuck; uint64_t stuck_at;
 	struct fx_addr_record rec[MAXREC]; unsigned nrec;
 	char viol[MAXV][96]; unsigned nviol;
 };
@@ -539,6 +540,7 @@ static void ring_commands(struct fakexhci *fx)
 		return;
 	}
 	if (!fx->crcr_ptr) { viol(fx, "DB0 rung with no command ring pointer"); return; }
+	if (fx->stuck) return;                            /* a stuck command: doorbells do nothing until abort/stop */
 	fx->crr = 1;
 	for (int guard = 0; guard < 4096; guard++) {
 		uint32_t t[4];
@@ -556,6 +558,10 @@ static void ring_commands(struct fakexhci *fx)
 			continue;
 		}
 		uint64_t at = fx->cmd_deq;
+		if (take_fault(fx, FX_F_CMD_STUCK, NULL)) {
+			fx->stuck = 1; fx->stuck_at = at;
+			return;                               /* CRR stays 1, cmd_deq stays on this TRB */
+		}
 		fx->cmd_deq += 16;
 		run_command(fx, at, t);
 	}
@@ -802,15 +808,29 @@ static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 			if (o == FX_CRCR && (v & 0x30)) viol(fx, "CRCR written with reserved bits 5:4 set (command ring not 64-byte aligned)");
 			if (o == FX_CRCR + 4) a32(fx, (uint64_t)v << 32, "CRCR");
 			if (fx->c.strict_order) { if (o == FX_CRCR) fx->lo_seen[0] = 1; else { if (!fx->lo_seen[0]) viol(fx, "CRCR high dword written before low dword"); fx->lo_seen[0] = 0; } }
-			uint64_t cur = fx->crcr_ptr | (fx->cmd_ccs ? 1u : 0);
-			if (fx->crr) { viol(fx, "CRCR written while CRR=1"); return; }
+			if (o == FX_CRCR && (v & (uint32_t)(FX_CRCR_CA | FX_CRCR_CS))) {
+				if (fx->crr) {
+					/* xHCI 4.6.1.2: stop the ring; CA also aborts the command being executed (event cc 25 first),
+					 * then Command Ring Stopped (cc 24). Both carry the stopped TRB's address. */
+					int ca = (v & (uint32_t)FX_CRCR_CA) != 0;
+					uint64_t at = fx->stuck_at;
+					fx->crr = 0; fx->stuck = 0; fx->st.cmd_aborts++;
+					if (ca) post_cmd_event(fx, at, FX_CC_CMD_ABORTED, 0);
+					post_cmd_event(fx, at, FX_CC_CMD_RING_STOPPED, 0);
+					return;
+				}
+				fx->st.ca_idle++;
+				v &= ~(uint32_t)(FX_CRCR_CA | FX_CRCR_CS);
+			} else if (fx->crr) {
+				viol(fx, "CRCR written while CRR=1 (and neither CA nor CS)");
+				return;
+			}
 			if (o == FX_CRCR) {
 				fx->cmd_ccs = v & 1;
 				fx->crcr_ptr = (fx->crcr_ptr & 0xFFFFFFFF00000000ull) | (v & ~0x3Full);
 			} else {
 				fx->crcr_ptr = (fx->crcr_ptr & 0xFFFFFFFFull) | ((uint64_t)v << 32);
 			}
-			(void)cur;
 			fx->cmd_deq = fx->crcr_ptr;
 			return;
 		}
@@ -987,7 +1007,7 @@ void fx_script_slot_id(struct fakexhci *fx, uint8_t slot) { fx->slot_id_script =
 void fx_script_slot_id_force(struct fakexhci *fx, uint8_t slot) { fx->slot_id_script = slot; fx->slot_force = 1; }
 void fx_fault(struct fakexhci *fx, enum fx_fault k, uint64_t arg, int count)
 {
-	if ((int)k >= 0 && (int)k < 8) {
+	if ((int)k >= 0 && (int)k < 16) {
 		if (k == FX_F_HSE) { fx->usbsts |= FX_STS_HSE | FX_STS_HCH; return; }
 		fx->fl[k].count = count; fx->fl[k].arg = arg;
 	}
