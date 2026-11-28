@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# T020 random boot test (L16-W05). Boots the AX_BOOT_TEST kernel in QEMU and judges the serial log.
+# T020 random boot test . Boots the AX_BOOT_TEST kernel in QEMU and judges the serial log.
 # Uses the existing machinery only: `make test-iso` (build/test, -DAX_BOOT_TEST=1), scripts/run-qemu.sh
 # (-display none always, isa-debug-exit). No new harness. Pass = QEMU status 33 AND the log checks below.
 #
@@ -24,8 +24,7 @@
 # Exit: 0 pass, 1 fail, 2 usage/missing input.
 set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-ID=L16-W05
-OUT=${RANDOM_TEST_OUT:-$HOME/.cache/axiovarn/$ID}
+OUT_BASE=${RANDOM_TEST_OUT:-$HOME/.cache/axiovarn/rng-tests}
 TIMEOUT=${RANDOM_TEST_TIMEOUT:-60}
 TESTISO=${TEST_ISO:-$ROOT/build/test/axiovarn.iso}
 
@@ -81,7 +80,9 @@ if [ "${1:-}" = --check ]; then
 fi
 [ $# -eq 0 ] || { sed -n 2,14p "$0"; exit 2; }
 
-mkdir -p "$OUT"
+mkdir -p "$OUT_BASE" || exit 2
+OUT=$(mktemp -d -p "$OUT_BASE" boot.XXXXXX) || exit 2
+trap '[ "${RANDOM_TEST_KEEP:-0}" = 1 ] || rm -rf "$OUT"' EXIT  # logs kept only with RANDOM_TEST_KEEP=1
 ( cd "$ROOT" && make test-iso ) || { echo "random: make test-iso failed" >&2; exit 2; }
 [ -r "$TESTISO" ] || { echo "random: no test ISO at $TESTISO" >&2; exit 2; }
 ACCELS=${RANDOM_TEST_ACCELS:-}
@@ -94,7 +95,7 @@ for spec in $ACCELS; do
   tag=${spec//:/-}; LOG=$OUT/random-serial-$tag.log; rc=0
   timeout "$TIMEOUT" "$ROOT/scripts/run-qemu.sh" --iso "$TESTISO" --headless --serial-file "$LOG" "${extra[@]}" 2>"$LOG.runner" || rc=$?
   echo "random[$spec]: qemu status $rc, log $LOG"
-  if judge "$LOG" "$rc"; then echo "random[$spec]: PASS (run in QEMU, log kept: $LOG)"
+  if judge "$LOG" "$rc"; then echo "random[$spec]: PASS (run in QEMU, log: $LOG (removed on exit unless RANDOM_TEST_KEEP=1))"
   else tail -n 8 "$LOG" | sed "s/^/random[$spec]: log| /"; echo "random[$spec]: FAIL"; allok=0; fi
 done
 [ $allok = 1 ] && exit 0 || exit 1

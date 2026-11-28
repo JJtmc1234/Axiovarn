@@ -11,7 +11,7 @@ if [ ! -f "$INC/ax/random_lock.h" ] || ! command -v "$CC" >/dev/null 2>&1; then
   exit 77
 fi
 ulimit -c 0 2>/dev/null
-BASE=${AX_TMP:-$HOME/.cache/axiovarn/L16-W04}
+BASE=${AX_TMP:-$HOME/.cache/axiovarn/rng-tests}
 mkdir -p "$BASE" || exit 2
 T=$(mktemp -d "$BASE/lockdef.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT

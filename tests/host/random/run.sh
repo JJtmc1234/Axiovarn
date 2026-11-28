@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Host tests for the kernel RNG (T020). Evidence: host-tested, no QEMU.
 # Contract: exit 0 pass, 77 skip (random.c/random.h or compiler missing), anything else fail.
-# Test binaries disable core dumps (nodump.h, ulimit -c 0). Writes only under $AX_TMP (else ~/.cache/axiovarn/L16-W04), never /tmp. Removes its own subdir on exit.
+# Test binaries disable core dumps (nodump.h, ulimit -c 0). Writes only under $AX_TMP (else ~/.cache/axiovarn/rng-tests), never /tmp. Removes its own subdir on exit.
 # AX_RANDOM_SRC overrides the core source (default kernel/core/random.c).
 # AX_RANDOM_INC overrides the include dir (default kernel/include).
 cd "$(dirname "$0")/../../.." || exit 2
@@ -13,7 +13,7 @@ if [ ! -f "$SRC" ] || [ ! -f "$INC/ax/random.h" ] || ! command -v "$CC" >/dev/nu
   echo "SKIP: $SRC, $INC/ax/random.h or $CC not available"
   exit 77
 fi
-BASE=${AX_TMP:-$HOME/.cache/axiovarn/L16-W04}
+BASE=${AX_TMP:-$HOME/.cache/axiovarn/rng-tests}
 mkdir -p "$BASE" || exit 2
 T=$(mktemp -d "$BASE/random.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
