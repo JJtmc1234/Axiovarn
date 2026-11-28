@@ -2,6 +2,10 @@
 # Every test builds a throwaway sandbox: a copy of the real top-level Makefile and make/*.mk
 # plus STUB delegate scripts that log what they were called with. Nothing here touches the real tree.
 AX_ROOT=${AX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+# Hermetic: when run via `make check-make`, the outer make exports ARCH/BUILD/KERNEL/ISO/AXV_*/MAKEFLAGS
+# into our environment. Those would override the sandbox Makefile's ?= defaults, so drop them.
+unset ARCH BUILD KERNEL ISO CONFIG CC LD CFLAGS J V AXV_ISO AXV_BUILD AXV_CONFIG \
+      MAKEFLAGS MAKELEVEL MFLAGS MAKEOVERRIDES MAKE_TERMOUT MAKE_TERMERR GNUMAKEFLAGS
 T_PASS=0; T_FAIL=0
 
 pass() { T_PASS=$((T_PASS+1)); echo "  ok   - $1"; }

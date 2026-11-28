@@ -34,6 +34,8 @@ assert_eq "axv-test never ran after iso failure" 0 "$(calls axv-test)"
 # a failing test harness must not be hidden by a later successful goal
 mk_env STUB_RC_axv_test=1 -- test iso; assert_rc_nonzero "make test iso still fails when tests fail" $RC
 # no kernel rule at all: must fail loudly, not "nothing to be done"
-rm -f "$SB/kernel/Makefile.inc"; rm -rf "$SB/build"; mk iso
+rm -f "$SB/kernel/Makefile.inc"; rm -rf "$SB/build"; : > "$LOG"; mk iso
 assert_rc_nonzero "make iso with no kernel rule fails" $RC
+assert_contains "missing-kernel error names the kernel file" "$OUT" "kernel.elf"
+assert_eq "mkiso not run when kernel rule is missing" 0 "$(calls mkiso)"
 finish
