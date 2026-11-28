@@ -4,7 +4,7 @@
 # Override tool paths, e.g. make SHELLCHECK=/path/to/shellcheck PYFLAKES="/path/to/pyflakes".
 
 SHELLCHECK ?= shellcheck
-PYFLAKES   ?= python3 -m pyflakes
+PYFLAKES   ?= pyflakes
 PYTHON     ?= python3
 SELFTEST   ?= ./selftest.sh
 
