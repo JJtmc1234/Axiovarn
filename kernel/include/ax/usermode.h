@@ -16,10 +16,11 @@
 
 #define AX_USER_RFLAGS     0x202ULL                 /* IF set, DF clear (ELF contract) */
 #define AX_SFMASK          0x47700ULL               /* clear IF DF TF NT AC IOPL on SYSCALL entry */
-/* STAR[63:48] must be 0x13 (UDATA 0x1b - 8), not 0x10: on AMD (Ryzen/Threadripper, seen under KVM) SYSRET loads
- * SS = STAR[63:48] + 8 WITHOUT forcing RPL 3, so 0x10 leaves SS = 0x18 in ring 3 and the first interrupt taken after
- * a SYSRET pushes SS = 0x18, and the isr_common iretq then takes #GP(0x18). Intel ORs in the RPL, which hid it.
- * With 0x13 both CPUs give SS = 0x1b and CS = 0x13 + 16 = 0x23 (CS has RPL 3 forced; the base carries it anyway). */
+/* STAR[63:48] must be 0x13 (UDATA 0x1b - 8), not 0x10. MEASURED (QEMU/KVM, AMD Threadripper PRO 9965WX): with base 0x10 a
+ * user program reads SS = 0x18 after one SYSRET (0x1b after an iretq entry), the next interrupt taken in ring 3 pushes
+ * SS = 0x18, and the isr_common iretq takes #GP(0x18). With 0x13 SS = 0x1b. NOT VERIFIED: how Intel or AMD documents the
+ * SS RPL on SYSRET (my recollection of the SDM/APM is that Intel ORs in RPL 3 and that AMD does not; from memory, unverified,
+ * and no Intel CPU was tested). The value 0x13 is correct either way: SS = 0x13 + 8 = 0x1b and CS = 0x13 + 16 = 0x23. */
 #define AX_STAR_VALUE      ((0x13ULL << 48) | (0x08ULL << 32))   /* user base 0x13 (0x10 | RPL 3), kernel CS 0x08 */
 
 /* Per-CPU block reached through GS after SWAPGS. Offsets are used by the asm stub. */

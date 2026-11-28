@@ -12,7 +12,7 @@ int main(void)
 {
 	printf("AXV-TEST BEGIN host-usermode\n");
 	CHECK("star", AX_STAR_VALUE == 0x0013000800000000ULL);
-	CHECK("sysret_ss", ((AX_STAR_VALUE >> 48) + 8) == AX_SEL_UDATA);   /* exact: AMD does not OR in RPL 3 */
+	CHECK("sysret_ss", ((AX_STAR_VALUE >> 48) + 8) == AX_SEL_UDATA);   /* exact: STAR must carry RPL 3 itself (SS was 0x18 after SYSRET with base 0x10, measured on AMD) */
 	CHECK("sysret_cs", ((AX_STAR_VALUE >> 48) + 16) == AX_SEL_UCODE);
 	CHECK("syscall_cs", ((AX_STAR_VALUE >> 32) & 0xFFFF) == AX_SEL_KCODE);
 	CHECK("syscall_ss", (((AX_STAR_VALUE >> 32) & 0xFFFF) + 8) == AX_SEL_KDATA);

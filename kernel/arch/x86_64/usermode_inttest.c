@@ -12,7 +12,7 @@
  * the SYSCALL path. TEST SCAFFOLDING: private PML4 as in usermode_selftest.c.
  * Negative control (-DAX_USERMODE_INT_NEG): the tick hook flips a bit in the interrupted frame's saved r12; the user
  * program must notice (exit 2) and the run must FAIL. Negative control 2 (-DAX_USERMODE_INT_OLDSTAR): STAR is set back
- * to the old 0x10 base after ax_usermode_init; this is the original bug (SYSRET leaves SS=0x18 on AMD), the first interrupt
+ * to the old 0x10 base after ax_usermode_init; this is the original bug (measured on AMD under KVM: SYSRET leaves SS=0x18; vendor documentation not verified), the first interrupt
  * after a SYSRET takes #GP(0x18) in isr_common, the gp_hook prints it and the run ends in a panic (no PASS). Exit: isa-debug-exit 0x10 = pass (rc 33), 0x11 = fail (rc 35). */
 #ifdef AX_USERMODE_INTTEST
 #include <stdint.h>
