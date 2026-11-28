@@ -37,13 +37,10 @@ s/if (!fx->lo_seen\[0\]) viol/if (0) viol/
 s/if (fx->c.strict_order) fx->lo_seen\[1\] = 1;/;/
 s/return fx->c.xecp_layout == 1 ? 0x3010 : 0x3000;/return 0x3000;/
 s/case 0: return 2u | (fx->c.xecp_layout == 1 ? (4u << 8) : 0)/case 0: return 2u | 0/
-s/fx->c.legacy_handoff \&\& fx->c.xecp_layout != 2 \&\& off >= legacy_off(fx) \&\& off < legacy_off(fx) + 8) {\n/XX/
 s/has_xecp(fx) ? (0x3000u \/ 4) << 16 : 0)/(fx->c.legacy_handoff ? (0x3000u \/ 4) << 16 : 0))/
 s/if (tmp.speed != p->speed)/if (0)/
 s/p->speed == FX_SPEED_SUPER \&\& tmp.max_packet != 512/0/
-s/if (fx->usbsts \& FX_STS_HCH)\n/XX/
 s/if (!(fx->usbsts \& FX_STS_HCH))$/if (0)/
-s/if (fx->c.pagesize) /XX/
 LIST
 end=$(date '+%Y-%m-%d %H:%M:%S')
 echo "mutants: $i, killed $killed, survived $surv, no-op $noop"

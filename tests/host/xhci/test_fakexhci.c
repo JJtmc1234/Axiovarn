@@ -112,6 +112,13 @@ static int ev_get(struct env *e, uint32_t out[4])
 }
 static int cc_of(const uint32_t ev[4]) { return ev[2] >> 24; }
 
+static int has_viol(const char *sub)
+{
+	for (unsigned i = 0; fx_violation(FX, i); i++)
+		if (strstr(fx_violation(FX, i), sub)) return 1;
+	return 0;
+}
+
 static void caps_and_reset(void)
 {
 	struct fx_cfg c; struct env e;
@@ -267,7 +274,7 @@ static const uint8_t DESC[18] = { 18, 1, 0x00, 0x02, 9, 0, 1, 64, 0x34, 0x12, 0x
 
 struct xfer { uint32_t *ring; uint64_t ring_p; };
 
-static void enum_device(int ctx64, enum fx_speed sp, int mps)
+static void enum_device(int ctx64, enum fx_speed sp, int mps, int slot_speed, uint64_t expect_viol, const char *viol_text)
 {
 	struct fx_cfg c; struct env e; uint32_t ev[4];
 	fx_cfg_default(&c); c.ctx64 = ctx64; setup(&c, &e);
@@ -302,7 +309,7 @@ static void enum_device(int ctx64, enum fx_speed sp, int mps)
 	e.dcbaa[slot] = dev_p;
 	uint32_t *ic = (uint32_t *)in, *sc = (uint32_t *)(in + e.ctx), *ep = (uint32_t *)(in + 2 * e.ctx);
 	ic[1] = 3;
-	sc[0] = ((uint32_t)sp << 20) | (1u << 27); sc[1] = 2u << 16;
+	sc[0] = ((uint32_t)slot_speed << 20) | (1u << 27); sc[1] = 2u << 16;
 	ep[1] = (3u << 1) | (4u << 3) | ((uint32_t)mps << 16);
 	ep[2] = (uint32_t)ring_p | 1; ep[3] = (uint32_t)(ring_p >> 32);
 	cmd_submit(&e, (uint32_t)in_p, (uint32_t)(in_p >> 32), 0, (FX_TRB_CMD_ADDRESS_DEVICE << 10) | ((uint32_t)slot << 24));
@@ -315,7 +322,7 @@ static void enum_device(int ctx64, enum fx_speed sp, int mps)
 	const struct fx_addr_record *r = fx_addr_get(FX, 0);
 	CHECK(r != NULL);
 	if (r) {
-		CHECK_EQ(r->slot_id, slot); CHECK_EQ(r->bsr, 0); CHECK_EQ(r->speed, (unsigned)sp);
+		CHECK_EQ(r->slot_id, slot); CHECK_EQ(r->bsr, 0); CHECK_EQ(r->speed, (unsigned)slot_speed);
 		CHECK_EQ(r->root_hub_port, 2u); CHECK_EQ(r->max_packet, (unsigned)mps); CHECK_EQ(r->ep_type, 4u);
 		CHECK_EQ(r->tr_dequeue, ring_p); CHECK_EQ(r->dcs, 1); CHECK_EQ(r->add_flags, 3u); CHECK_EQ(r->route_string, 0u);
 		CHECK_EQ(r->context_entries, 1u); CHECK_EQ(r->result, FX_CC_SUCCESS);
@@ -365,7 +372,8 @@ static void enum_device(int ctx64, enum fx_speed sp, int mps)
 	XFER(12, 8);
 	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_USB_TRANSACTION);
 	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_SUCCESS);
-	CHECK_EQ(fx_get_stats(FX)->violations, 0u);
+	CHECK_EQ(fx_get_stats(FX)->violations, expect_viol);
+	if (viol_text) CHECK(has_viol(viol_text));
 	CHECK_EQ(fx_get_stats(FX)->port_disable_writes, 0u);
 	done();
 }
@@ -452,11 +460,11 @@ static void prerun_scratch(struct env *e)
 	uint64_t pg_p; (void)dma(8192, &pg_p);
 	uint64_t pages[4];
 	for (int i = 0; i < 4; i++) { void *pg = dma(4096, &pages[i]); (void)pg; }
-	scratch_arr = dma(64, &scratch_arr_p);
+	scratch_arr = dma(128, &scratch_arr_p);
+	if (scratch_mode == 2) { for (int i = 0; i < 3; i++) scratch_arr[1 + i] = pages[i]; e->dcbaa[0] = scratch_arr_p + 8; return; }
 	switch (scratch_mode) {
 	case 0: for (int i = 0; i < 3; i++) scratch_arr[i] = pages[i]; e->dcbaa[0] = scratch_arr_p; break;   /* correct */
 	case 1: e->dcbaa[0] = 0; break;                                                                    /* no array */
-	case 2: for (int i = 0; i < 3; i++) scratch_arr[i] = pages[i]; e->dcbaa[0] = scratch_arr_p + 8; break;   /* array unaligned */
 	case 3: for (int i = 0; i < 3; i++) scratch_arr[i] = pages[i]; scratch_arr[1] += 0x200; e->dcbaa[0] = scratch_arr_p; break; /* page unaligned */
 	case 4: scratch_arr[0] = pages[0]; scratch_arr[1] = pages[1]; e->dcbaa[0] = scratch_arr_p; break;        /* only 2 of 3 */
 	case 5: scratch_arr[0] = pages[0]; scratch_arr[1] = pages[0]; scratch_arr[2] = pages[1]; e->dcbaa[0] = scratch_arr_p; break; /* duplicate */
@@ -485,8 +493,9 @@ static void strictness(void)
 		g_prerun = prerun_scratch;
 		CHECK_EQ(bringup(&e), 0);
 		g_prerun = NULL;
-		uint64_t v = fx_get_stats(FX)->violations;
-		if (scratch_mode == 0) CHECK_EQ(v, 0u); else CHECK(v >= 1);
+		static const char *want[] = { NULL, "pointer is 0", "scratchpad array 0x", "controller page", "pointer is 0", "share page" };
+		if (scratch_mode == 0) CHECK_EQ(fx_get_stats(FX)->violations, 0u);
+		else CHECK(has_viol(want[scratch_mode]));
 		done();
 	}
 	/* alignment of 64-bit register values */
@@ -547,6 +556,8 @@ static void strictness(void)
 	CHECK_EQ(fx_get_stats(FX)->violations, 2u);
 	WR(RT + FX_ERDP(0) + 4, 0);
 	CHECK_EQ(fx_get_stats(FX)->violations, 3u);
+	WR(OP + FX_CRCR + 4, 0);
+	CHECK_EQ(fx_get_stats(FX)->violations, 4u);
 	done();
 	fx_cfg_default(&c); c.strict_order = 0; setup(&c, &e);
 	WR(OP + FX_DCBAAP + 4, 0);
@@ -619,8 +630,11 @@ int main(void)
 	reset_variants();
 	strictness();
 	access_rules();
-	enum_device(0, FX_SPEED_HIGH, 64);
-	enum_device(1, FX_SPEED_SUPER, 512);
+	enum_device(0, FX_SPEED_HIGH, 64, FX_SPEED_HIGH, 0, NULL);
+	enum_device(1, FX_SPEED_SUPER, 512, FX_SPEED_SUPER, 0, NULL);
+	enum_device(0, FX_SPEED_HIGH, 64, FX_SPEED_FULL, 1, "slot speed");        /* slot context speed != port speed */
+	enum_device(0, FX_SPEED_SUPER, 64, FX_SPEED_SUPER, 1, "SuperSpeed");      /* SS needs EP0 max packet 512 */
+	enum_device(0, FX_SPEED_HIGH, 8, FX_SPEED_HIGH, 1, "High-Speed");
 	runaway();
 	return FBT_END();
 }
