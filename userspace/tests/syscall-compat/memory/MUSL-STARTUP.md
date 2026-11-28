@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # musl startup expectations (document only, no test)
 
 SPDX-License-Identifier: MIT. Status: notes from reading musl behaviour, not executed on Axiovarn.
