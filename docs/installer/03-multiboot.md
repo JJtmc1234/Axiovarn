@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 03 Multiboot safety: detection, never-touch list, resize policy
 
 Owner: L09-W03. Task: T015. Status: design draft, no code. Nothing here was run against a disk; every claim about

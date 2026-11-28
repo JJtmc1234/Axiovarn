@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 12 Installer failure and recovery design (T015, L09-W12)
 
 Status: design draft. Evidence level of everything below is "design" unless a section says otherwise.

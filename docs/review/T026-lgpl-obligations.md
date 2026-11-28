@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # T026 review pack: LGPL-3.0-only obligations for original system libraries
 
 Author: L14-W11 (worker, team L14). Date: 2026-11-28. Status: DRAFT for L14, then Archie, JJ, Atlas and counsel.

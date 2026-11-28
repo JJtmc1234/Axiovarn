@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # T017 review: TARGET.md, ROADMAP.md, STATUS.md
 
 Reviewer: L14-W14. Date: 2026-11-28. Based on main as of the merge into agent/L14-W14 (docs at the Q65/Q79/Q91/Q93/Q94 resolution, integration 6). Reviewed docs were not edited. Line numbers refer to that state.

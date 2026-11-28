@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Console interface spec (T007)
 
 Owner: L03 team. Author of this document: L03-W14. Written against the merged tree on agent/L03-W14 (agent/L03 merged in). Sections cite files, not commits; if code and this document disagree, the code wins and this document is a bug.

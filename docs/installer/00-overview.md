@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Installer overview, threat model and invariants (T015)
 
 Owner: L09-W01. Status: DRAFT v1. Other T015 docs cite invariants by ID (INV-nn).

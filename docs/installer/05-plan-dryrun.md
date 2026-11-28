@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # 05 Plan and dry-run engine
 
 Status: design plus host-tested prototype (`tools/installer/plan.py`). Owner: L09-W05. Evidence level: host-tested only. No device was ever opened.

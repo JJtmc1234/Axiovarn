@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # T015 installer: invariant -> test -> evidence traceability
 
 Owner: L09-W15. Status: FINAL CANDIDATE for integration 64d24b0c (+ W15 review fixes). Invariants imported from W01's 00-overview.md (branch agent/L09-W01, commit 022be963). As of this commit no executable test exists on any branch, so every row is NONE. Nothing below is claimed as passing.

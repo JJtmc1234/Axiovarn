@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # T026 review: Axiovarn syscall exception (draft 0)
 
 Author: L14-W10 (part of T026, team W10 to W12). Date: 2026-11-28.
