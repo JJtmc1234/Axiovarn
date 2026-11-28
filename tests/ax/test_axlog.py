@@ -106,7 +106,7 @@ class AxlogToolTests(unittest.TestCase):
     """Tests of axlog.py as reconciled with LOGGING.md draft 1 (W12 424e210d)."""
 
     def setUp(self):
-        cache = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
+        cache = os.path.expanduser(os.environ.get("AX_TEST_TMP", "~/.cache/axiovarn/ax-tests"))
         os.makedirs(cache, exist_ok=True)
         self._tmp = tempfile.TemporaryDirectory(dir=cache)
         self.addCleanup(self._tmp.cleanup)
@@ -309,7 +309,7 @@ class AxlogToolTests(unittest.TestCase):
         in_spec = set()
         for row in sec.splitlines():
             if row.startswith("|") and not row.startswith("|---"):
-                in_spec.update(re.findall(r"`([a-z]+\.[a-z_]+)`", row.split("|")[1]))
+                in_spec.update(re.findall(r"`([a-z]+(?:\.[a-z_]+)+)`", row.split("|")[1]))
         in_spec.discard("")
         self.assertTrue(in_spec)
         self.assertEqual(set(axlog.KNOWN_EVENTS), in_spec)

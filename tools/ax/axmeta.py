@@ -278,13 +278,25 @@ class Package:
     @classmethod
     def from_dict(cls, d: dict) -> "Package":
         """Build from a dict keyed by attribute name (installed_size) or AXINFO key
-        (InstalledSize). Unknown keys go to .extra. Ints are stored as str."""
+        (InstalledSize). Unknown keys go to .extra. Ints are stored as str. A list-valued field
+        (Depends, Conflicts, ...) must be given as a list or tuple of str: a bare str raises
+        AxMetaError (it used to be split into characters). To read the comma separated text form
+        use parse_axinfo()."""
         known = {f.name for f in fields(cls)} - {"extra"}
         p = cls()
         for k, v in d.items():
             a = ATTR_BY_KEY.get(k, k)
             if a in known:
-                setattr(p, a, list(v) if a in LIST_FIELDS else str(v))
+                if a in LIST_FIELDS:
+                    if isinstance(v, (str, bytes)) or not hasattr(v, "__iter__"):
+                        raise AxMetaError("%s: expected a list of strings, got %s %r"
+                                          % (a, type(v).__name__, v))
+                    v = list(v)
+                    if not all(isinstance(i, str) for i in v):
+                        raise AxMetaError("%s: list items must be strings: %r" % (a, v))
+                    setattr(p, a, v)
+                else:
+                    setattr(p, a, str(v))
             elif a != "extra":
                 p.extra[k] = v
             else:

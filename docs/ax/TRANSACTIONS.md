@@ -114,7 +114,25 @@ Because every file change is an atomic rename and database updates are written t
 - All failures end in exactly one of: `ok`, `failed` (nothing changed), `rolled_back`, `aborted` (found by recovery).
 
 ## Exit codes
-0 ok (also ok with warnings, which are printed), 1 failed or rolled back, 2 usage error, 3 lock held, 4 needs manual recovery (`E_ROLLBACK`), 5 dry-run found changes needed (only with `--check`).
+Implemented contract (phase 1, `tools/ax/axclient.py` and `axtxn.py`):
+
+| Exit | Meaning |
+|---|---|
+| 0 | ok (also ok with warnings, which are printed and returned in `Result.warnings`) |
+| 1 | any other failure: resolve, conflict, script, disk, internal, `rolled_back`, and a failed rollback (`E_ROLLBACK`, which is only visible in the log and the printed error, not in the exit code) |
+| 2 | usage error |
+| 3 | lock held (`E_LOCK`) |
+| 4 | trust or verify failure (`E_TRUST`, `E_VERIFY`) |
+| 5 | sandbox refusal (`E_SANDBOX`: host root, missing `.ax-root` marker, path outside the root, symlink escape, unsafe package or transaction name) |
+
+The earlier design assigned 4 to "needs manual recovery" and 5 to "dry-run found changes (`--check`)"; neither exists in phase 1.
+
+## Phase 1 status
+Phase 1 is non-interactive: there is no confirmation prompt, the plan is applied as soon as it is resolved (`--dry-run` shows it and changes nothing; a dry run takes no lock and writes only to the log). Conflicts in config files resolve as `keep` (CONFIG-SNAPSHOTS.md 1.4).
+
+Command line of phase 1 (global options go before the command): `--root DIR` or `$AX_ROOT` (required, never the host root), `--repo DIR|file://DIR`, `--channel stable|dev`, `--arch A`, `--keyring DIR`, `--log FILE` (default `<root>/var/log/ax/ax.jsonl`, or `$AX_LOG`), `--trust strict|signed|hash-only` (default `signed`), `--no-verify` and `--allow-reserved-names` (dev only, loud, logged as `trust.override`), `--dry-run`, and `--ignore-pin NAME` on install and upgrade. Commands: `init`, `install`, `remove`, `upgrade`, `list`, `verify`, `pin`.
+
+Not in phase 1 (designed here, not implemented): `--yes`, `--force`, `--force-deps`, `--recursive`, `--strict` (the engine has a `strict` parameter, the command line does not), `--check`, `--purge`, `--reinstall`, `--no-restart`, `--roll-forward`, `--cascade`, `ax rollback`, `ax recover` and `ax snapshot ...`, service restarts and pending state, snapshot pruning and retention, the 1 GiB free-space guard, `snapshots.required`, interactive config merge. Automatic rollback and crash recovery (rolled back by default) work; recovery runs at the start of the next mutating transaction.
 
 ## Test cases (for W13/W14)
 Host tests with `--root` in a temp dir:
@@ -123,7 +141,7 @@ Host tests with `--root` in a temp dir:
 3. kill -9 (not a core-dumping signal) during commit at each journal step: recovery restores consistent state;
 4. a user-modified config on upgrade is kept, new copy stored as `.axnew`; a declined merge equals keep (CONFIG-SNAPSHOTS.md 1.5); a missing config file is not recreated;
 5. file conflict between two packages aborts before commit;
-6. `pre-install` script exit 1 rolls back; `post-install` exit 1 gives ok with warning, `--strict` rolls back;
+6. `pre-install` script exit 1 aborts with nothing changed (result `failed`, `E_SCRIPT`); `post-install` exit 1 gives ok with warning, `--strict` rolls back;
 7. `ax rollback` after an upgrade restores old files and database; user-modified file kept with the old copy stored as `.axnew`;
 8. second concurrent transaction fails with exit 3;
 9. every transaction log has matching `txn.begin` and `txn.end` (LOGGING.md checklist);

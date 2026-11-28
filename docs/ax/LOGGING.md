@@ -51,18 +51,22 @@ Unknown fields must be ignored by readers. Writers must not remove or retype fie
 | `pkg.verify` | info/error | signature and hash check | `pkg`, `ver`, `ok` (bool), `trust` (`strict`/`signed`/`hash-only`, TRUST.md), `key` (key id/fingerprint), `reason` (on failure) |
 | `pkg.install` | info | package files placed | `pkg`, `ver`, `files` (count), `from` (previous version when replacing) |
 | `pkg.remove` | info | package files removed | `pkg`, `ver`, `files` (count), `kept` (count of kept config files) |
-| `script.run` | info/warn | install/remove hook run | `pkg`, `script` (`pre-install`, `post-install`, `pre-remove`, `post-remove`, `pre-upgrade`, `post-upgrade`, FORMAT.md), `exit` (int), `duration_ms` |
+| `script.run` | info/error | install/remove hook run (phase 1: no chroot, cwd = root) | `pkg`, `ver`, `script` (`pre-install`, `post-install`, `pre-remove`, `post-remove`, `pre-upgrade`, `post-upgrade`, FORMAT.md), `exit` (int, absent on timeout or when it could not be started), `ok` (bool), `duration_ms`, `msg` (tail of output or the error). Level `error` when not `ok` |
 | `config.keep` | info/warn | user's config file kept | `pkg`, `path`, `interactive` (bool), `old_pristine`, `new_pristine`, `live` (sha256 values) |
 | `config.merge` | info | three-way merge applied | same fields as `config.keep` |
 | `config.replace` | warn | owner chose to replace, old saved as `.axsave` | same fields, plus `saved` (path) |
 | `config.axnew_written` | warn | new shipped copy stored as `F.axnew` | `pkg`, `path`, `new_copy` |
 | `snapshot.create` | info | recovery snapshot made | `snapshot` (id, equal to `txn` for transaction snapshots), `kind` (`auto`/`manual`/`native`), `bytes`, `partial` (bool), `manifest_sha256` (hash of `manifest.json` as first written) |
+| `snapshot.skip` | warn | no snapshot made because `snapshots.auto = false` (CONFIG-SNAPSHOTS.md 3.2) | `msg` |
 | `snapshot.prune` | info | snapshot removed by retention | `snapshot`, `reason` |
 | `snapshot.restore` | info | snapshot restored | `snapshot`, `reason`, `manifest_sha256` (hash computed at restore time), `manifest_ok` (bool: equals the `snapshot_manifest_sha256` recorded in that snapshot's `txn.end`) |
 | `service.restart` | info/warn | affected service handled (UPDATES.md 4.2) | `unit`, `action` (`reload`/`restart`/`defer`/`skip`), `result` (`ok`/`failed`/`skipped`/`deferred`), `policy` (`ask`/`auto-safe`/`never`) |
 | `pending.set` / `pending.clear` | info | item written to or removed from `/var/lib/ax/pending/` | `kind` (`service`/`session`/`reboot`), `name`, `reason` |
-| `rollback.begin` / `rollback.end` | warn / info | rollback started/finished | `reason`, `result` |
-| `repo.sync` | info/error | index refreshed | `repo`, `channel`, `result`, `bytes` |
+| `rollback.begin` / `rollback.end` | warn / info | rollback started/finished | `reason` (begin), `result` (`ok`/`failed`, end), `error` (end, on failure) |
+| `repo.sync` | info/warn/error | index refreshed (client level, once per repository and channel) | `repo`, `channel`, `result`, `bytes`, `warnings` (list of strings, optional) |
+| `repo.refresh` | info | local repository index verified and state saved (axlocalrepo) | `serial`, `packages`, `warnings` (count) |
+| `repo.fetch` | info | package archive fetched from a local repository and verified | `pkg`, `ver` |
+| `repo.fetch.fail` | error | fetch or verification of an archive failed | `pkg`, `ver`, `msg` |
 | `pin.set` / `pin.clear` | info | version pin changed | `pkg`, `constraint` |
 | `pin.skip` / `pin.override` | info/warn | pinned package skipped in a plan / pin ignored with `--ignore-pin` | `pkg`, `constraint`, `ver` |
 | `key.import` | info | key added to keyring (after fingerprint confirmation) | `key` (id), `name`, `role`, `source`, `fingerprint` |
@@ -73,6 +77,7 @@ Unknown fields must be ignored by readers. Writers must not remove or retype fie
 | `repo.serial_reset` | warn | repo index serial went backwards and the owner accepted it | `repo`, `from`, `to` |
 | `repo.add` / `repo.remove` | info/warn | source added to or removed from the config | `repo`, `url` (credentials removed), `channel`, `trust` |
 | `repo.mirror_fail` | warn | mirror failed, next one tried (REPOSITORY.md) | `repo`, `url`, `reason` (`connect`/`http`/`size`/`checksum`/`signature`) |
+| `test.hook` | warn | a test-only hook is active (`AX_ALLOW_TEST_HOOKS=1`, e.g. `AX_TXN_PAUSE_AT`); never written in normal runs | `where`, `msg` |
 | `log.rotate` | info | first line after rotation | `previous` (filename) |
 | `log.recover` | warn | writer found a truncated last line | `dropped_bytes` |
 
@@ -118,7 +123,10 @@ Codes (stable strings): `E_LOCK`, `E_NETWORK`, `E_VERIFY`, `E_RESOLVE`, `E_DISK`
 - Every line parses as JSON object with `v`, `ts`, `seq`, `event`, `level`.
 - `ts` matches the RFC 3339 UTC millisecond form; `seq` strictly increasing within a file.
 - Every `txn.begin` has a matching `txn.end` unless the log is from a crash fixture.
-- No line contains `://user:pass@` style credentials.
+- No line contains `user:pass@` style credentials, with or without a scheme (`https://user:pass@host/x` and bare `user:pass@host/x` are both scrubbed by the writer and flagged by validation).
+
+## Phase 1 implementation (tools/ax/axtxn.py)
+`axtxn` writes the events above, including `script.run`, `snapshot.skip` and (tests only) `test.hook`. Not implemented in phase 1, so never logged yet: snapshot retention and pruning (`snapshot.prune`), the 1 GiB free-space guard, `snapshots.required`, `ax snapshot create` and `restore` commands (`snapshot.restore` is only written by an automatic rollback, with `reason` `rollback`), service restarts (`service.restart`, `pending.*`), and interactive config merge (`config.merge`). Validators accept unknown events, so these gaps are not errors.
 
 ## Open questions
 - Config style (ruled by L12): `/etc/ax/ax.conf` is `key = value` with dotted keys and no sections: `log.path`, `log.max_size`, `log.keep`. W01's master schema records it.

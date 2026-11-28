@@ -131,6 +131,12 @@ def fmt_stanza(pairs):
     return "".join("%s: %s\n" % (k, v.replace("\n", "\n ")) if v else "%s:\n" % k for k, v in pairs)
 
 
+def _read(path, mode="rb"):
+    """Read a whole file and close it (no ResourceWarning)."""
+    with open(path, mode, **({"encoding": "utf-8"} if "b" not in mode else {})) as f:
+        return f.read()
+
+
 def parse_stanzas(text):
     m = _axmeta()
     try:
@@ -305,7 +311,7 @@ def _next_serial(d, serial):
     if not os.path.isfile(mp):
         return 1
     try:
-        return int(parse_stanzas(open(mp, encoding="utf-8").read())[0]["Serial"]) + 1
+        return int(parse_stanzas(_read(mp, "r"))[0]["Serial"]) + 1
     except (KeyError, ValueError, IndexError, OSError, AxRepoError):
         raise AxRepoError("existing %s unreadable; pass --serial" % mp)
 
@@ -319,7 +325,7 @@ def _write_one(d, pkgs, repo, channel, arch, generated, expires, serial):
     if os.path.isfile(rv):  # REPOSITORY.md 6a: optional Revoked-Serial
         t = _axtrust()
         try:
-            rserial = t.parse_revoked(open(rv, "rb").read()).serial
+            rserial = t.parse_revoked(_read(rv)).serial
         except t.TrustError as ex:
             raise AxRepoError("%s: %s" % (rv, ex))
     _write_atomic(os.path.join(d, META),
@@ -429,8 +435,10 @@ def verify_dir(d, prev_meta=None, pubkey=None, keyring=None, require_sig=False):
     errs = []
     ip, mp = os.path.join(d, INDEX), os.path.join(d, META)
     try:
-        raw = open(ip, "rb").read()
-        meta = parse_stanzas(open(mp, encoding="utf-8").read())[0]
+        with open(ip, "rb") as f:
+            raw = f.read()
+        with open(mp, encoding="utf-8") as f:
+            meta = parse_stanzas(f.read())[0]
         text = raw.decode("utf-8")
         sts = parse_stanzas(text)
         declared = sts[0].get("Packages") if sts else None
@@ -445,7 +453,7 @@ def verify_dir(d, prev_meta=None, pubkey=None, keyring=None, require_sig=False):
         errs.append("INDEX contains a tab")
     t = _axtrust()
     try:
-        meta = t.parse_meta(open(mp, encoding="utf-8").read())
+        meta = t.parse_meta(_read(mp, "r"))
     except t.TrustError as ex:
         errs.append("INDEX.meta: %s" % ex)
         meta = {}
@@ -460,7 +468,7 @@ def verify_dir(d, prev_meta=None, pubkey=None, keyring=None, require_sig=False):
             errs.append("INDEX.meta bad Generated")
         if prev_meta:
             try:
-                prev = t.parse_meta(open(prev_meta, encoding="utf-8").read())
+                prev = t.parse_meta(_read(prev_meta, "r"))
                 t.check_meta(meta, stored_serial=int(prev["Serial"]), on_expired="warn")
             except t.TrustError as ex:
                 errs.append("INDEX.meta: %s" % ex)
@@ -469,7 +477,7 @@ def verify_dir(d, prev_meta=None, pubkey=None, keyring=None, require_sig=False):
     rv = os.path.join(d, REVOKED)
     if os.path.isfile(rv):
         try:
-            rserial = t.parse_revoked(open(rv, "rb").read()).serial
+            rserial = t.parse_revoked(_read(rv)).serial
             if meta and meta.get("Revoked-Serial") != str(rserial):
                 errs.append("INDEX.meta Revoked-Serial %s differs from %s Serial %d"
                             % (meta.get("Revoked-Serial"), REVOKED, rserial))
