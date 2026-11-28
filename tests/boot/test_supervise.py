@@ -206,9 +206,9 @@ class Diag(unittest.TestCase):
         d = tempfile.mkdtemp()
         open(os.path.join(d, "qmp.sock"), "w").close()
         # the dump records whether the guest is still alive when it runs
-        diag = self.fake(d, "pid=int(open(os.path.join(sys.argv[3],'guest.pid')).read())\\n"
-                            "os.kill(pid,0)\\n"
-                            "open(os.path.join(sys.argv[3],'dump.ran'),'w').write('guest alive')\\n")
+        diag = self.fake(d, "pid=int(open(os.path.join(sys.argv[3],'guest.pid')).read())\n"
+                            "os.kill(pid,0)\n"
+                            "open(os.path.join(sys.argv[3],'dump.ran'),'w').write('guest alive')\n")
         p, s, _ = run_in(d, 1, ["sh", "-c", "echo $$ > %s/guest.pid; sleep 60" % d],
                          ["--diag", diag])
         self.assertEqual(p.returncode, 124)
