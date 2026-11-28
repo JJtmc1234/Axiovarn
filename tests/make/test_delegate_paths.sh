@@ -26,7 +26,7 @@ mk test
 assert_rc_zero "make test: delegate that chdirs still resolves AXV_ISO/AXV_BUILD/AXV_CONFIG" $RC
 mk_env -- test BUILD=out
 assert_rc_zero "make test BUILD=out: still resolves after chdir" $RC
-assert_eq "BUILD=out ISO landed under out/" "yes" "$([ -f "$SB/out/axiovarn.iso" ] && echo yes || echo no)"
+assert_eq "BUILD=out: test ISO landed under out/test/" "yes" "$([ -f "$SB/out/test/axiovarn.iso" ] && echo yes || echo no)"
 
 # (Spaces in BUILD/ISO are not supported: GNU make splits them in prerequisite lists.)
 
