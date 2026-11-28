@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 #define LIMINE_NO_POINTERS
 #include <stdint.h>
 #include "limine.h"

@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- SPDX-License-Identifier: MIT -->
 # i686 notes for the architecture isolation layer (T013)
 
 Author: L14-W08. Status: DESIGN ONLY, no code written. Feeds W05's design.
