@@ -1,12 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Host test of kernel/lib/string.c against the real libc, plus kernel-flags
-# build checks. Scratch goes under ~/.cache/axiovarn/L06-W05/, deleted on exit.
+# build checks. Scratch goes under ~/.cache/axiovarn/host-tests/, deleted on exit.
 # Env: AX_STRING_SRC=<file> tests that file instead of kernel/lib/string.c
 # (used for mutation checks). HOST_CCS="clang gcc" selects host compilers.
 set -e
 cd "$(dirname "$0")/../../.."
-C=${AX_CACHE:-$HOME/.cache/axiovarn/L06-W05}
+C=${AX_CACHE:-$HOME/.cache/axiovarn/host-tests}
 mkdir -p "$C"
 T=$(mktemp -d "$C/string.XXXXXX"); trap 'rm -rf "$T"' EXIT
 SRC=${AX_STRING_SRC:-kernel/lib/string.c}
