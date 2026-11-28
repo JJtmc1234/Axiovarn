@@ -26,6 +26,14 @@ static void t_puth(uint32_t v)
 		axv_putc(hex[(v >> i) & 0xF]);
 }
 
+static void t_puth64(uint64_t v)
+{
+	static const char hex[] = "0123456789abcdef";
+	axv_puts("0x");
+	for (int i = 60; i >= 0; i -= 4)
+		axv_putc(hex[(v >> i) & 0xF]);
+}
+
 static int isr_set(uint8_t vec)
 {
 	return (lapic_read(LAPIC_REG_ISR0 + 0x10u * (vec >> 5)) >> (vec & 31)) & 1;
@@ -56,7 +64,13 @@ unsigned axv_test_lapic(void)
 	axv_puts("lapic: mode="); axv_puts(x2 ? "x2apic" : "xapic");
 	axv_puts(" id="); axv_putu(id);
 	axv_puts(" ver="); t_puth(ver);
-	axv_puts(" base="); t_puth((uint32_t)lapic_phys_base()); axv_puts("\n");
+	axv_puts(" apic_base_msr="); t_puth64(ax_rdmsr(MSR_APIC_BASE));
+	if (x2)
+		axv_puts(" (x2apic, no MMIO)");
+	else {
+		axv_puts(" mmio_phys="); t_puth((uint32_t)lapic_phys_base());
+	}
+	axv_puts("\n");
 	axv_pass(&s, x2 ? "mode_x2apic" : "mode_xapic");
 
 	/* id_read: matches what CPUID reports for this CPU. */

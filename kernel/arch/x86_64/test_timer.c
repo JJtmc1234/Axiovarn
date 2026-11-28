@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #ifdef AXV_SELFTEST
 /* Suite arch_x86_64_timer. UNVERIFIED. Owner: L04-W13. */
 #include "test_axv.h"

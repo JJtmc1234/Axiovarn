@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Suite mm_mmio: ax_mmio_map of LAPIC, IOAPIC and HPET pages. UNVERIFIED. Owner: L04-W13.
  * map_idempotent/offset_preserved come from W06's draft contract, not ax/mmio.h on int: drop if the final API differs.
  * ax_mmio_unmap is not in the int header, so no unmap case yet.

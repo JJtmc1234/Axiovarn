@@ -29,19 +29,21 @@
 #define AX_PTE_ADDR_MASK 0x000FFFFFFFFFF000ull
 
 /*
- * PAT layout programmed into IA32_PAT (same as Linux). Index = PAT<<2 | PCD<<1 | PWT.
- *   0 WB   1 WC   2 UC-   3 UC   4 WB   5 WP   6 UC-   7 WT
- * So for ANY page size, the cache type is selected by PWT/PCD alone, except WT/WP:
+ * PAT layout programmed into IA32_PAT: Limine-compatible, checked in QEMU. Index =
+ * PAT<<2 | PCD<<1 | PWT.
+ *   0 WB   1 WT   2 UC-   3 UC   4 WP   5 WC   6 UC-   7 UC
+ * IA32_PAT at Limine handoff, read in QEMU before any of our init (W06): 0x10500070406
+ * (index 6 = UC here, UC- in ours; unused). Index 5 = WC in both. (W13's 0x7010500070406 "handoff"
+ * was read after ax_mm_cpu_init, so it is our own value, not Limine's.)
+ * Limine maps the framebuffer with PAT|PWT (index 5 = WC); keeping index 5 = WC means those
+ * mappings stay WC and nothing has to be remapped.
  *   WB  : none                       (default; all RAM)
- *   WC  : PWT                        (framebuffer)
+ *   WT  : PWT
  *   UC- : PCD
- *   UC  : PCD|PWT                    (device MMIO: LAPIC, IOAPIC, HPET)  <- strong uncached
- *   WP  : PAT|PWT                    (PAT bit: AX_PTE_PAT_4K or _LARGE)
- *   WT  : PAT|PCD|PWT
+ *   UC  : PCD|PWT                    (device MMIO: LAPIC, IOAPIC, HPET) <- strong uncached
+ *   WP  : PAT                        (AX_PTE_PAT_4K or _LARGE)
+ *   WC  : PAT|PWT                    (framebuffer)
  * Use ax_pte_cache_bits() instead of hand-picking bits.
- * NOTE: this changes what PWT-only means (WT by default, WC here); any mapping that
- * already set PWT and expected WT will become WC. Limine/bootloader tables use WB (and WC
- * for the framebuffer), so this is the intended meaning.
  */
 enum ax_cache_type {
 	AX_CACHE_WB = 0,

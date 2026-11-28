@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Suite mm_map: ax_map/ax_map_alloc/ax_unmap/ax_protect/ax_translate, W^X, user range checks.
  * Owner: L04-W13. Uses fresh address spaces; never touches the kernel space. */
 #ifdef AXV_SELFTEST

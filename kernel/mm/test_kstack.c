@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Suite mm_kstack: kernel stack with guard page; guard fault caught via W03's hook (vector 14).
  * Owner: L04-W13. */
 #ifdef AXV_SELFTEST

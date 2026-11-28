@@ -13,6 +13,7 @@
 #include <ax/cpu.h>
 #include <ax/exception.h>
 #include <ax/log.h>
+#include <ax/pf.h>
 #include "arch_internal.h"
 
 #define COM1 0x3F8
@@ -287,6 +288,8 @@ void ax_exception_dispatch(struct ax_regs *r)
 		panic_puts("\n");
 		return;
 	case 14:
+		if (ax_pf_handle(r))
+			return;   /* handler or fixup resolved it */
 		panic_begin();
 		panic_puts("EXCEPTION #PF Page Fault\n");
 		dump_pf(r);

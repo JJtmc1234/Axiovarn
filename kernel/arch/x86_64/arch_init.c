@@ -11,6 +11,7 @@
 #endif
 #include <ax/arch.h>
 #include <ax/cpu.h>
+#include <ax/cpu_fpu.h>    /* W05: ax_cpu_fpu_init (SSE for ring 3) */
 #include "arch_internal.h"
 
 #ifndef AX_ARCH_MM_SELFTEST
@@ -35,9 +36,6 @@
 #include "madt_glue.h"   /* W06: ax_acpi_madt_init, ax_acpi_apply_nmi */
 #include "lapic.h"       /* W05 (arch-private) */
 #include "pic.h"         /* W04 */
-#ifdef AXV_SELFTEST
-#include "test_axv.h"     /* W13: ax_arch_selftest */
-#endif
 #endif
 
 #include <stdint.h>
@@ -90,6 +88,11 @@ void arch_init(void)
 	ax_gdt_init();
 	ax_idt_init();
 	ax_exceptions_init();
+	/* FPU/SSE state for user code (musl memset uses SSE). Always on: needs only CPUID and
+	 * CR0/CR4. Every AP must call it in its entry path before running user code. A failure
+	 * does not stop the kernel (it is built without SSE), but user programs will #UD. */
+	if (ax_cpu_fpu_init() != 0)
+		ax_log(AX_LOG_ERR, "arch: FPU/SSE init failed; user code using SSE will fault");
 #if !AX_ARCH_ENABLE_INTERRUPTS
 	ax_log(AX_LOG_INFO, "arch: GDT/IDT/exceptions live; PIC/LAPIC/IOAPIC/IRQ/timer/HPET/T005 "
 	       "disabled (AX_ARCH_ENABLE_INTERRUPTS=0)");
@@ -136,9 +139,6 @@ void arch_init(void)
 #if AX_ARCH_MM_SELFTEST
 		ax_mm_nx_selftest();
 #endif
-#ifdef AXV_SELFTEST
-		{ extern unsigned ax_mm_selftest(void); /* W13 kernel/mm/test_mm.c; W15 hook */ ax_mm_selftest(); }
-#endif
 		/* heap (W07) is separate; the PMM needs no further call */
 	} else {
 		ax_log(AX_LOG_WARN, "arch: T005 memory manager not linked, MMIO unavailable");
@@ -171,9 +171,5 @@ void arch_init(void)
 	ax_timer_init();   /* W11: starts the LAPIC timer via ax_lapic_timer_init() */
 	ax_log(AX_LOG_INFO, "arch: init done, enabling interrupts");
 	ax_sti();
-#ifdef AXV_SELFTEST
-	/* W15: build with -DAXV_SELFTEST=1 to run the T006 AXV-TEST suites (W13) after interrupts are on. */
-	ax_arch_selftest();
-#endif
 #endif /* AX_ARCH_ENABLE_INTERRUPTS */
 }

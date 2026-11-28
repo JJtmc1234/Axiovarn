@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Entry for the mm selftests. Owner: L04-W13. */
 #ifdef AXV_SELFTEST
 #include "test_mm.h"
@@ -14,6 +15,7 @@ unsigned ax_mm_selftest(void)
 	f += axv_test_kstack();
 	f += axv_test_mm_copy();
 	f += axv_test_mm_kstack();
+	f += axv_test_pf();
 	return f;
 }
 #endif

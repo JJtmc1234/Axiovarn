@@ -6,6 +6,9 @@
  * ax_irq_eoi() is defined here (the LAPIC is the only EOI target on the APIC path).
  */
 #include "lapic.h"
+#include <stddef.h>
+#include <ax/mmio.h>
+#include <ax/log.h>   /* ax_log, ax_panic (L06) */
 
 #define MSR_APIC_BASE      0x1B
 #define APIC_BASE_BSP      (1ull << 8)
@@ -17,10 +20,11 @@
 #define CPUID1_EDX_APIC    (1u << 9)
 #define CPUID1_ECX_X2APIC  (1u << 21)
 
-/* T005 implements this (ax/mmio.h, declared by W14): map `len` bytes of MMIO at `phys`
+/* T005 implements this (declared in ax/mmio.h): map `len` bytes of MMIO at `phys`
  * uncached and return the virtual address, or NULL. Weak so this links before T005 lands;
  * then xAPIC mode returns an error instead of touching an unmapped page. */
-extern void *ax_mmio_map(uint64_t phys, uint64_t len) __attribute__((weak));
+extern void *ax_mmio_map(uint64_t phys, size_t len) __attribute__((weak));  /* redeclares ax/mmio.h, adds weak */
+/* TEMPORARY (L04 ruling): remove the weak redeclaration above when T005 lands and L04 says so. */
 
 static volatile uint8_t *lapic_mmio;     /* HHDM virtual address, xAPIC mode */
 static uint64_t lapic_phys;
@@ -47,6 +51,8 @@ static inline void cpuid_(uint32_t leaf, uint32_t *a, uint32_t *b, uint32_t *c, 
 
 uint32_t lapic_read(uint32_t off)
 {
+    if (!ready)
+        ax_panic("lapic: register read before lapic_init");
     if (x2apic)
         return (uint32_t)rdmsr_(MSR_X2APIC_BASE + (off >> 4));
     return *(volatile uint32_t *)(lapic_mmio + off);
@@ -54,6 +60,8 @@ uint32_t lapic_read(uint32_t off)
 
 void lapic_write(uint32_t off, uint32_t val)
 {
+    if (!ready)
+        ax_panic("lapic: register write before lapic_init");
     if (x2apic)
         wrmsr_(MSR_X2APIC_BASE + (off >> 4), val);
     else
@@ -87,6 +95,16 @@ void lapic_set_nmi(uint8_t lint, uint16_t madt_flags)
     lapic_write(lint ? LAPIC_REG_LVT_LINT1 : LAPIC_REG_LVT_LINT0, v);
 }
 
+/*
+ * Idempotent by design: makes no assumption about the state the bootloader left.
+ * Limine base revision 4 leaves the LAPIC as firmware had it. Revision 5+ (L06 may move to
+ * it) hands over every CPU's LAPIC already enabled (SVR 0x1FF, TPR 0, LVTs masked, MADT NMI
+ * entries configured but masked). Both work because we (1) only set APIC_BASE enable/EXTD
+ * bits that are missing (xAPIC -> x2APIC on an enabled APIC is a legal transition),
+ * (2) re-mask every LVT, (3) write TPR and the whole SVR (enable | spurious vector 0xFF)
+ * rather than OR-ing into it, (4) leave LINT0/LINT1 masked: only lapic_set_nmi(), called
+ * from the MADT glue, unmasks the NMI entries we intend.
+ */
 void lapic_enable_this_cpu(void)
 {
     uint64_t base = rdmsr_(MSR_APIC_BASE);
@@ -159,21 +177,14 @@ int lapic_init(uint64_t hhdm_offset, uint64_t madt_phys, uint32_t flags)
         lapic_phys = 0;
     }
 
+    ready = true;   /* mode and mapping are settled; register access is now valid */
     lapic_enable_this_cpu();
-    ready = true;
     return 0;
 }
 
 /* ---- Entry points used by arch_init (arch_internal.h) and ax/irq.h ---- */
 
-/* ax_panic and ax_log come from ax/log.h (L06/L07). */
-#if defined(__has_include) && __has_include(<ax/log.h>)
-#include <ax/log.h>
 #define LAPIC_LOG(...) ax_log(AX_LOG_INFO, __VA_ARGS__)
-#else
-void ax_panic(const char *fmt, ...) __attribute__((noreturn));
-#define LAPIC_LOG(...) ((void)0)
-#endif
 
 /* Provided by W06's MADT code once it exports the parsed LAPIC base (physical, with the
  * type 5 override applied). Weak so lapic.c links before that exists: absent or 0 means
@@ -185,8 +196,11 @@ void ax_lapic_init(uint64_t hhdm_offset)
 {
     uint64_t madt = ax_acpi_lapic_base ? ax_acpi_lapic_base() : 0;
     int rc = lapic_init(hhdm_offset, madt, 0);
+    if (rc == -3)
+        ax_panic("lapic: xAPIC mode needs ax_mmio_map() (T005) and this CPU/VM does not expose "
+                 "x2APIC; run QEMU with -cpu host (KVM) or -cpu max (TCG)");
     if (rc)
-        ax_panic("lapic: init failed (%d): no usable local APIC or no MMIO mapper (xAPIC)", rc);
+        ax_panic("lapic: init failed (%d): no usable local APIC", rc);
     LAPIC_LOG("lapic: mode=%s id=%u ver=0x%x", lapic_is_x2apic() ? "x2apic" : "xapic",
               (unsigned)lapic_id(), (unsigned)lapic_version());
 }

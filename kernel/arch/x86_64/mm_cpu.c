@@ -16,8 +16,8 @@
 #define PAT_WP   0x05ull
 #define PAT_WB   0x06ull
 #define PAT_UCM  0x07ull
-#define PAT_VALUE ( (PAT_WB) | (PAT_WC << 8) | (PAT_UCM << 16) | (PAT_UC << 24) | \
-                    (PAT_WB << 32) | (PAT_WP << 40) | (PAT_UCM << 48) | (PAT_WT << 56) )
+#define PAT_VALUE ( (PAT_WB) | (PAT_WT << 8) | (PAT_UCM << 16) | (PAT_UC << 24) | \
+                    (PAT_WP << 32) | (PAT_WC << 40) | (PAT_UCM << 48) | (PAT_UC << 56) )
 
 static struct ax_mm_cpu_caps caps;
 static bool probed;
@@ -50,11 +50,11 @@ uint64_t ax_pte_cache_bits(enum ax_cache_type type, bool large)
 	uint64_t pat = large ? AX_PTE_PAT_LARGE : AX_PTE_PAT_4K;
 	switch (type) {
 	case AX_CACHE_WB:      return 0;
-	case AX_CACHE_WC:      return AX_PTE_PWT;
+	case AX_CACHE_WC:      return pat | AX_PTE_PWT;
 	case AX_CACHE_UCMINUS: return AX_PTE_PCD;
 	case AX_CACHE_UC:      return AX_PTE_PCD | AX_PTE_PWT;
-	case AX_CACHE_WP:      return pat | AX_PTE_PWT;
-	case AX_CACHE_WT:      return pat | AX_PTE_PCD | AX_PTE_PWT;
+	case AX_CACHE_WP:      return pat;
+	case AX_CACHE_WT:      return AX_PTE_PWT;
 	}
 	return 0;
 }

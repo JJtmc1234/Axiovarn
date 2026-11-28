@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #ifdef AXV_SELFTEST
 /* Suite arch_x86_64_ioapic. UNVERIFIED. Owner: L04-W13.
  * Real IOAPIC route: GSI 4 (ISA IRQ4, COM1). Enabling the THR-empty interrupt

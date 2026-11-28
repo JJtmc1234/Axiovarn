@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Suite mm_copy: ax_aspace_copy_to/from/zero. Owner: L04-W13. */
 #ifdef AXV_SELFTEST
 #include "test_mm.h"

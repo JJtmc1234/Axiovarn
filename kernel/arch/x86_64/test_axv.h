@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* AXV-TEST serial marker helpers (format: docs/DECISIONS.md, 2026-11-28).
  * Self-contained: writes COM1 directly so tests work before ax/log.h exists.
  * Owner: L04-W13. UNVERIFIED until run in QEMU on a bootable kernel. */
@@ -66,7 +67,11 @@ static inline void axv_end(struct axv_suite *s)
 }
 
 /* Suites; each returns its fail count. Run via ax_arch_selftest(). */
+unsigned axv_test_fpu(void);    /* W05 test_fpu.c; needs ax_cpu_fpu_init() */
 unsigned axv_test_lapic(void);
+unsigned axv_test_delay(void);  /* needs axv_delay_precollect() before arch_init */
+void axv_delay_precollect(void);
+unsigned axv_test_pf(void);   /* needs mm (ax_aspace_*) and W03 pf.c */
 unsigned axv_test_exceptions(void);
 unsigned axv_test_spurious(void);
 unsigned axv_test_timer(void);

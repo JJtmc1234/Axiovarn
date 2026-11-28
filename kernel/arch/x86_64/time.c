@@ -93,10 +93,23 @@ void ax_delay_us(uint64_t us)
         uint64_t start = ax_rdtsc();
         while (ax_rdtsc() - start < cycles)
             __builtin_ia32_pause();
-    } else {
-        /* Tick fallback needs interrupts enabled; resolution is 1/hz. */
-        uint64_t end = ax_time_ns() + us * 1000u;
-        while (ax_time_ns() < end)
-            __builtin_ia32_pause();
+        return;
     }
+    /* Not calibrated yet (before ax_timer_init, or no usable TSC): wall-time
+     * delay through the reference clock (W09), which uses the PIT until the TSC
+     * is calibrated and works with interrupts on or off. It takes 32-bit
+     * microseconds, so go in chunks. Never returns early. */
+    while (us) {
+        uint32_t chunk = us > 10000u ? 10000u : (uint32_t)us;
+        ax_refclk_delay_us(chunk);
+        us -= chunk;
+    }
+}
+
+/* Wall-clock time: seconds since 1970-01-01 00:00:00 UTC, 0 if no clock is
+ * known (L07's meaning). Stub: no RTC driver exists yet, so this returns 0.
+ * An RTC/wall-clock implementer may replace this function. */
+uint64_t ax_time_now(void)
+{
+    return 0;
 }
