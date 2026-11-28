@@ -38,10 +38,13 @@ node /dev/console      0600 c 5 1
 # Producers: W08 init, W06 shell, W07 tools, W11 tests. Paths are the contract.
 file /sbin/init        0755 build/userspace/init/init
 file /bin/sh           0755 build/userspace/shell/sh
-optfile /bin/ls        0755 build/userspace/tools/ls
-optfile /bin/cat       0755 build/userspace/tools/cat
-optfile /bin/echo      0755 build/userspace/tools/echo
-optfile /bin/mkdir     0755 build/userspace/tools/mkdir
+# toybox is ONE multicall binary; the applets are symlinks to it. This needs the kernel's cpio
+# loader to handle symlink entries (S_IFLNK, target in the data): L07 confirmed agent/L07-W09 does.
+file /bin/toybox       0755 build/userspace/tools/toybox
+sym  /bin/ls           toybox
+sym  /bin/cat          toybox
+sym  /bin/echo         toybox
+sym  /bin/mkdir        toybox
 optfile /bin/ps        0755 build/userspace/tools/ps
 # Tests: every executable in build/userspace/tests/ is packed into /tests (glob entry).
 glob /tests            0755 build/userspace/tests

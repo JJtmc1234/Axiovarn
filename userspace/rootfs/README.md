@@ -15,17 +15,18 @@ Required inputs missing = build fails. `ALLOW_MISSING=1` builds a partial image 
 |---|---|---|
 | /sbin/init | build/userspace/init/init | W08 |
 | /bin/sh | build/userspace/shell/sh | W05 |
-| /bin/ls /bin/cat /bin/echo /bin/mkdir | build/userspace/tools/<name> (toybox multicall) | W06 |
+| /bin/toybox, and /bin/{ls,cat,echo,mkdir} symlinks to it | build/userspace/tools/toybox | W06 |
 | /bin/ps | build/userspace/tools/ps (axps, native syscall 4096) | W06 |
 | /tests/* incl. axv-run-tests | build/userspace/tests/* (W07's place.sh) | W07 |
 | /etc/{os-release,passwd,group,shells,motd} | userspace/rootfs/etc-skel/ | W06 |
 | /usr/share/licenses/* | userspace/rootfs/notices/ | W06 |
 
 ## Known limitations
-- **/bin/ls, cat, echo and mkdir are four separate copies of the same 116 KB toybox binary** in
-  the image, because the manifest's `optfile`/`glob` entries only take regular files. When
-  the kernel's cpio loader handles symlink entries (`sym` is supported by the builder), they
-  should become symlinks to /bin/toybox. Open question to L07: will their loader handle `sym`?
+- **Symlinks in the image:** /bin/ls, cat, echo and mkdir are symlinks to the single multicall
+  /bin/toybox (cpio S_IFLNK entries, target in the data). DEPENDENCY: the kernel's cpio loader
+  must handle symlink entries; L07 confirmed agent/L07-W09 does (not tested by me). If a loader
+  cannot, switch the four `sym` lines in layout.manifest back to `optfile` copies (4 x 116 KB).
+  Host extraction with `cpio` as a normal user creates them correctly; verify.sh checks each.
 - `/dev/console` is a char node 5:1 (placeholder numbering).
 - `ps` needs the kernel side of `ax_procinfo` (4096); until then it prints an ENOSYS message.
 

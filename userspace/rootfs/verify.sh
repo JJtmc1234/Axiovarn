@@ -32,6 +32,14 @@ else
   [ ! -e "$d/etc/axv-test-mode" ] || { echo "FAIL /etc/axv-test-mode present without AXV_TEST_MODE=1"; exit 1; }
   echo "ok no test-mode marker (normal mode)"
 fi
+echo "== symlinks"
+nsym=0
+while read -r k path target; do
+  [ "$k" = sym ] || continue
+  [ -L "$d$path" ] && [ "$(readlink "$d$path")" = "$target" ] || { echo "FAIL symlink $path -> $target"; exit 1; }
+  nsym=$((nsym+1))
+done < "$man"
+echo "ok $nsym symlinks"
 echo "== content vs source"
 n=0
 grep -E '^(file|optfile) ' "$man" > "$d.m"

@@ -19,3 +19,4 @@
 - AXV_TEST_MODE=1 option (marker /etc/axv-test-mode), verify checks /tests/axv-run-tests + marker. Host-verified with real W08 init, real W07 runner (musl static), stub sh. Runner extracted from the cpio ran on host: runner pass=6 fail=0. NOT QEMU-TESTED.
 - 2026-11-28 toybox 0.8.12 BUILT (Q93 A): sha256 6048d62d86c4b0d6b18441b09a9303d2a027b251059e67936b4348d349b3bb6e, 116232 B, static musl, reproducible x3. Syscalls 24, all in W01 table. rootfs with real toybox+axps+init+runner VERIFY OK (18 files), stub sh. Scratch deleted.
 - dash from W05 merged, rebuilt (sha 4f26be5c... matches W05), rootfs verify both modes with real sh, 18/19 files. scratch deleted.
+- rootfs: toybox applets are sym entries (needs cpio loader symlinks, L07-W09 confirmed); verify checks symlinks; real dash; image verified both modes (15/16 files).
