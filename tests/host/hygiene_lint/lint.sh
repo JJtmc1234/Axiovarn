@@ -120,7 +120,7 @@ hits=$(for f in $files; do
 					print F "\t" i "\tB\t" t "\t" nz(s)
 				}
 			}
-			if (DIS !~ /T/ && s ~ /(^|[^A-Za-z0-9_.\/-])\/tmp(\/|[ \t"\x27;)]|$)/ && s !~ /(never|guard|refus|reject|forbid|not under|die |error|echo|printf|usage)/ && s !~ /\/tmp[^ ]*\)[ \t]*(die|exit|return|echo)/ && s !~ /^[ \t]*(\/tmp|"?\/tmp)[^ ]*\)/) {
+			if (DIS !~ /T/ && s ~ /(^|[^A-Za-z0-9_.\/-])\/tmp(\/|[ \t"\x27;)]|$)/ && s !~ /(never|guard|refus|reject|forbid|not under|die |error|echo|printf|usage)/ && s !~ /case[ \t].* in[ \t]+\"?\/tmp/ && s !~ /\/tmp[^ ]*\)[ \t]*(die|exit|return|echo)/ && s !~ /^[ \t]*(\/tmp|"?\/tmp)[^ ]*\)/) {
 				t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
 				print F "\t" i "\tT\t" t "\t" nz(s)
 			}
