@@ -68,7 +68,7 @@ All **host-now**. Build as tests/host/random/run.sh does (random.c + test file, 
 | D3 | QEMU-needs-L05 | ring 3 program reads auxv (walk past envp NUL) and prints the 16 bytes at AT_RANDOM; run it 5 times via exec from a launcher | all 5 distinct, none all zero. The AT_RANDOM pointer must be inside the stack mapping and 16 bytes readable |
 | D4 | QEMU-needs-L05 | child forks then execs the same program | AT_RANDOM of the exec'd image differs from the pre-exec (forked) image's AT_RANDOM and from the parent's |
 | D5 | QEMU-needs-L05 | fork only, no exec: child prints AT_RANDOM | **equal to parent's** (design fact 2). This is an expectation test, not a bug test. If L05 chooses to re-randomise it, update the plan and say so |
-| D6 | QEMU-needs-L05 | exec when the pool is unseeded (`-cpu qemu64`) | per W09 K3: exec still succeeds, the AT_RANDOM bytes come from the INSECURE path, and exactly one warning line is printed per boot. Pass = exec succeeds, warning line present once, bytes not all zero and differ between two execs. The test records that these bytes are predictable and make no secrecy claim |
+| D6 | QEMU-needs-L05 | exec when the pool is unseeded (`-cpu qemu64`) | per W09 K3 and L05's confirmation: exec calls `ax_rng_getrandom(buf,16,0)`; on -EAGAIN it retries with INSECURE and prints exactly ONE warning line per boot, "AT_RANDOM from an unseeded pool"; any other error fails the exec with that errno. Pass = exec succeeds, the warning line is present exactly once even after several execs, a forced non-EAGAIN error (host seam, D2) makes exec fail with that errno, bytes not all zero and differ between two execs. The test records that these bytes are predictable and make no secrecy claim |
 
 ### E. Not covered, listed so nobody assumes it
 - VM snapshot restore or QEMU clone: a restored VM resumes the same pool state (docs/RANDOM.md says reseed-after-restore is not implemented). A test would boot, snapshot, restore twice, draw getrandom, and expect different bytes. It will FAIL today. Listed as a known gap for L16, not a test to schedule.
@@ -96,6 +96,11 @@ All **host-now**. Build as tests/host/random/run.sh does (random.c + test file, 
 | 3. fork child canary equals parent's | F1, D5 |
 | 4. concurrent getrandom with RNG_LOCK hooked, no duplicates | F2 (host), F3 (QEMU) |
 | 5. `-cpu qemu64`: getrandom(…, 0) = -EAGAIN, exec still succeeds, K3 warning appears | A1 (host), D6 (QEMU) |
+
+## Prerequisites for every QEMU test (state on main, as confirmed by L05)
+- fork and clone are inert on main: proc.h is not on main, so ops_wire.c compiles to nothing. No fork/clone test (C2-C6, D4, D5, F1) can run until proc.h and the fork/clone code are merged.
+- No boot code installs any `ax_syscall_ops`, so ring 3 gets ENOSYS for every syscall, `getrandom` included, until a boot ops table exists. This blocks B5 as well. Each QEMU test must first print a precondition line (ops table installed, `getrandom` not ENOSYS); if it is absent the test is SKIP with that reason, never PASS and never FAIL.
+- Exec fills AT_RANDOM as described in D6.
 
 ## Dependencies on L05 (to be relayed by L16)
 1. Define and wire `ax_proc_sys_fork` and `ax_proc_sys_clone` (referenced in ops_wire.c, not defined on main).
