@@ -15,7 +15,8 @@ case "$NEG" in
   --negative=suspended) DEFS="$DEFS -DAX_SCHED_TEST_QUEUE_ON_CREATE"; B=build/sched-neg-suspended ;;
   --negative=nofpu)     DEFS="$DEFS -DAX_SCHED_TEST_NO_FPU_SAVE"; B=build/sched-neg-nofpu ;;
   --negative=staleintr) DEFS="$DEFS -DAX_SCHED_TEST_STALE_INTR"; B=build/sched-neg-staleintr ;;
-  *) echo "usage: $0 [--negative=pending|suspended|nofpu|staleintr]" >&2; exit 64 ;;
+  --negative=badfpu)    DEFS="$DEFS -DAX_SCHED_TEST_BAD_FPU_DEFAULT"; B=build/sched-neg-badfpu ;;
+  *) echo "usage: $0 [--negative=pending|suspended|nofpu|staleintr|badfpu]" >&2; exit 64 ;;
 esac
 mkdir -p "$B"; rm -f "$B"/kobj/sched/sched_selftest.o "$B"/kobj/sched/sched.o
 make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf"

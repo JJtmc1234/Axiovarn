@@ -22,5 +22,5 @@ echo "AXV-TEST PASS sched.default-build-saves-fpu"
 echo "AXV-TEST PASS sched.default-build-clears-intr-ok"
 echo "AXV-TEST PASS sched.default-build-no-queue-on-create"
 # and the control build really differs (guard is not vacuous)
-pp2=$(cc -E -P -DAX_HOST_TEST -DAX_SCHED_TEST_NO_PENDING -DAX_SCHED_TEST_QUEUE_ON_CREATE -DAX_SCHED_TEST_NO_FPU_SAVE -DAX_SCHED_TEST_STALE_INTR -Ikernel/include -Itests/host/sched/stub-include kernel/sched/sched.c)
+pp2=$(cc -E -P -DAX_HOST_TEST -DAX_SCHED_TEST_NO_PENDING -DAX_SCHED_TEST_QUEUE_ON_CREATE -DAX_SCHED_TEST_NO_FPU_SAVE -DAX_SCHED_TEST_STALE_INTR -DAX_SCHED_TEST_BAD_FPU_DEFAULT -DAX_SCHED_TEST_WAKE_INTR_ANY -DAX_SCHED_TEST_NO_WAITER_CHECK -Ikernel/include -Itests/host/sched/stub-include kernel/sched/sched.c)
 [ "$pp" != "$pp2" ] && echo "AXV-TEST PASS sched.guard-not-vacuous"

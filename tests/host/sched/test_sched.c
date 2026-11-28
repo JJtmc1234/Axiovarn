@@ -68,6 +68,13 @@ static unsigned long child_x;
 static void fpu_child(void *a) { (void)a; unsigned long y; get_xmm(&child_x, &y); }
 
 /* interruptible block (ax_sched_block_intr / ax_sched_wake_intr) */
+extern void (*ax_sched_test_panic_hook)(struct ax_thread *t);
+static int panic_calls; static struct ax_thread *panic_t;
+static void panic_rec(struct ax_thread *t) { panic_calls++; panic_t = t; }
+static void ib_dies_on_queue(void *a) { (void)a; ax_sched_current()->waiter = (struct ax_waiter *)(void *)ax_sched_current(); ax_thread_exit(0); }
+static int ib_self_rc, ib_self_wp, ib_self_hit;
+static void ib_self(void *a) { (void)a; struct ax_thread *me = ax_sched_current();
+	ib_self_rc = ax_sched_wake_intr(me); ib_self_wp = me->wake_pending; ib_self_hit = me->intr_hit; }
 static int ib_rc[4]; static int ib_flag[4];
 static void ib_thr(void *a)  { int i = (int)(long)a; mark('i'); ib_rc[i] = ax_sched_block_intr(); mark('I'); }
 static void ib_sig(void *a)  { int i = (int)(long)a; ax_sched_current()->sig_pending = 1; mark('s');
@@ -166,10 +173,13 @@ int main(void)
 
 		struct ax_thread *r = ax_thread_create("ir", ib_plain, 0);
 		struct ax_thread *rdy = ax_thread_create("ready", marker_x, 0);   /* READY, never ran */
-		CHECK("wake-intr-ready-noop", ax_sched_wake_intr(rdy) == 0 && rdy->wake_pending == 0 && rdy->state == AX_THREAD_READY);
+		CHECK("wake-intr-ready-noop", ax_sched_wake_intr(rdy) == 0 && rdy->wake_pending == 0 && rdy->intr_hit == 0 && rdy->state == AX_THREAD_READY);
 		drain();
 		CHECK("wake-intr-ignores-plain-block", r->state == AX_THREAD_BLOCKED && ax_sched_wake_intr(r) == 0 && r->state == AX_THREAD_BLOCKED);
+		CHECK("wake-intr-plain-block-unchanged", r->wake_pending == 0 && r->intr_hit == 0 && r->intr_ok == 0);
 		ax_sched_wake(r); drain();
+		ax_thread_create("iself", ib_self, 0); drain();
+		CHECK("wake-intr-running-noop", ib_self_rc == 0 && ib_self_wp == 0 && ib_self_hit == 0);
 		CHECK("wake-intr-null-idle-noop", ax_sched_wake_intr(0) == 0 && ax_sched_wake_intr(ax_sched_current()) == 0);
 
 		tn = 0; trace[0] = 0;
@@ -184,6 +194,29 @@ int main(void)
 		CHECK("no-stale-intr-ok", ib_flag[3] == 0 && st->state == AX_THREAD_BLOCKED &&
 		      ax_sched_wake_intr(st) == 0 && st->state == AX_THREAD_BLOCKED);
 		ax_sched_wake(st); drain();
+	}
+
+	/* ax_thread_exit with a still-linked waiter must panic (host hook records instead of aborting) */
+	panic_calls = 0; ax_sched_test_panic_hook = panic_rec;
+	struct ax_thread *pd = ax_thread_create("pdie", ib_dies_on_queue, 0); drain();
+	ax_sched_test_panic_hook = 0;
+	CHECK("exit-with-waiter-panics", panic_calls == 1 && panic_t == pd);
+	panic_calls = 0; ax_sched_test_panic_hook = panic_rec;
+	ax_thread_create("ok", marker_x, 0); drain(); ax_sched_test_panic_hook = 0;
+	CHECK("exit-without-waiter-no-panic", panic_calls == 0);
+
+	/* fresh thread FPU defaults: FCW, MXCSR and the CPU-reported MXCSR_MASK (read from a real FXSAVE) */
+	{
+		static uint8_t fx[512] __attribute__((aligned(64)));
+		__asm__ volatile("fxsave (%0)" : : "r"(fx) : "memory");
+		uint32_t cpu_mask = (uint32_t)fx[28] | (uint32_t)fx[29] << 8 | (uint32_t)fx[30] << 16 | (uint32_t)fx[31] << 24;
+		ax_sched_fpu_set_mxcsr_mask(cpu_mask);
+		struct ax_thread *ft = ax_thread_create_suspended("fresh", marker_x, 0);
+		uint32_t m = (uint32_t)ft->fpu[28] | (uint32_t)ft->fpu[29] << 8 | (uint32_t)ft->fpu[30] << 16 | (uint32_t)ft->fpu[31] << 24;
+		CHECK("fpu-fresh-fcw-0x037f", ft->fpu[0] == 0x7f && ft->fpu[1] == 0x03);
+		CHECK("fpu-fresh-mxcsr-0x1f80", ft->fpu[24] == 0x80 && ft->fpu[25] == 0x1f && !ft->fpu[26] && !ft->fpu[27]);
+		CHECK("fpu-fresh-mxcsr-mask-as-cpu", m == (cpu_mask ? cpu_mask : 0xFFBFu) && ft->fpu[512 - 1] == 0 && ft->fpu[32] == 0);
+		ax_thread_start(ft); drain();
 	}
 
 	/* wake-before-block is remembered (no lost wakeup) */
