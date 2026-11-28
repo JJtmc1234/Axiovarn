@@ -365,12 +365,39 @@ int xhci_port_events_take(struct ax_xhci *x, u8 *out, int max)
 	return n;
 }
 
+/* ---- controller health ------------------------------------------------------------------------ */
+static bool sts_dead(u32 s)
+{
+	return (s & (XHCI_STS_HCH | XHCI_STS_HSE)) != 0;   /* all ones has HCH set too: a gone device reads as dead */
+}
+
+int xhci_ctrl_check(struct ax_xhci *x, const char *before)
+{
+	struct xhci_rings *r = x ? XHCI_RINGS(x) : NULL;
+	if (!x)
+		return XHCI_E_BADARG;
+	u32 s = xhci_rd32(x, x->op_off + XHCI_OP_USBSTS);
+	if (!sts_dead(s)) {
+		if (r)
+			r->dead_logged = false;              /* alive again: a later death is news */
+		return 0;
+	}
+	if (r && !r->dead_logged) {
+		r->dead_logged = true;
+		printk("xhci: controller %s (USBSTS=0x%x) before %s, no doorbell rung\n",
+		       (s == 0xFFFFFFFFu) ? "is gone" : (s & XHCI_STS_HSE) ? "reported a host system error" : "is halted",
+		       s, before ? before : "a doorbell");
+	}
+	return XHCI_E_DEAD;
+}
+
 /* ---- polling core ------------------------------------------------------------------------------ */
 typedef bool (*match_fn)(struct ax_xhci *x, const struct xhci_trb *ev, void *arg);
 
 /* Read events until match() accepts one (returned in *out) or the timeout runs out. Non-matching events are
- * routed (stashed, counted, port bitmap). Time advances only through xhci_delay_us. Returns true on a match. */
-static bool poll_for(struct ax_xhci *x, u32 timeout_us, match_fn match, void *arg, struct xhci_trb *out)
+ * routed (stashed, counted, port bitmap). Time advances only through xhci_delay_us. Returns 1 on a match, 0 on
+ * timeout, XHCI_E_DEAD if USBSTS shows the controller died (checked once per empty pass, quietly). */
+static int poll_for(struct ax_xhci *x, u32 timeout_us, match_fn match, void *arg, struct xhci_trb *out)
 {
 	struct xhci_rings *r = XHCI_RINGS(x);
 	u32 iters = timeout_us / POLL_STEP_US + 1;
@@ -382,13 +409,15 @@ static bool poll_for(struct ax_xhci *x, u32 timeout_us, match_fn match, void *ar
 		while (budget-- && xhci_event_next(x, &ev)) {
 			if (match(x, &ev, arg)) {
 				*out = ev;
-				return true;
+				return 1;
 			}
 			xhci_event_route(x, &ev);
 		}
+		if (sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS)))
+			return XHCI_E_DEAD;
 		xhci_delay_us(x, POLL_STEP_US);
 	}
-	return false;
+	return 0;
 }
 
 /* ---- commands ----------------------------------------------------------------------------------- */
@@ -410,8 +439,13 @@ int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *comp
 		return XHCI_E_BADARG;
 
 	struct xhci_trb ev;
+	if (xhci_ctrl_check(x, "ringing the command doorbell"))
+		return XHCI_E_DEAD;                    /* nothing enqueued, doorbell untouched */
 	if (r->cmd_pending_phys) {                     /* an earlier command timed out: wait for its late completion */
-		if (!poll_for(x, r->cmd_timeout_us, match_cmd, &r->cmd_pending_phys, &ev)) {
+		int pr = poll_for(x, r->cmd_timeout_us, match_cmd, &r->cmd_pending_phys, &ev);
+		if (pr == XHCI_E_DEAD)
+			return XHCI_E_DEAD;
+		if (pr == 0) {
 			printk("xhci: command ring still busy with an earlier command\n");
 			return XHCI_E_BUSY;
 		}
@@ -428,7 +462,12 @@ int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *comp
 	ax_wmb();
 	xhci_ring_doorbell(x, 0, 0);
 
-	if (!poll_for(x, r->cmd_timeout_us, match_cmd, &trb_phys, &ev)) {
+	int pr = poll_for(x, r->cmd_timeout_us, match_cmd, &trb_phys, &ev);
+	if (pr == XHCI_E_DEAD) {
+		xhci_ctrl_check(x, "waiting for a command completion");   /* logs once */
+		return XHCI_E_DEAD;
+	}
+	if (pr == 0) {
 		r->n_timeouts++;
 		printk("xhci: command type %u timed out\n", type);
 		return XHCI_E_TIMEOUT;
@@ -517,7 +556,12 @@ int xhci_xfer_wait(struct ax_xhci *x, u8 slot, u8 dci, struct xhci_xfer_result *
 	}
 	struct xhci_trb ev;
 	u32 us = timeout_ms > 60000u ? 60000u * 1000u : timeout_ms * 1000u;
-	if (!poll_for(x, us, match_xfer, &k, &ev)) {
+	int pr = poll_for(x, us, match_xfer, &k, &ev);       /* a dead controller ends the wait on the first empty pass */
+	if (pr == XHCI_E_DEAD) {
+		xhci_ctrl_check(x, "waiting for a transfer event");        /* logs once */
+		return XHCI_E_DEAD;
+	}
+	if (pr == 0) {
 		r->n_timeouts++;
 		return XHCI_E_TIMEOUT;
 	}

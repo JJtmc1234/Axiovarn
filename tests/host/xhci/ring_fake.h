@@ -28,6 +28,10 @@ struct rf {
 	int swallow_n;                    /* next n completions are never posted (timeout) */
 	int hold_n;                       /* next n completions are held until rf_release */
 	struct xhci_trb held[8]; int nheld;
+	uint32_t usbsts;                  /* value read from USBSTS (bit0 HCH, bit2 HSE); 0 = running */
+	unsigned hse_on_db0;              /* >0: the Nth doorbell-0 write finds the controller dying: HSE+HCH, nothing processed */
+	unsigned db0_seen;
+	unsigned n_usbsts_reads;
 	int slot_override;                /* >=0: Enable Slot returns this slot id */
 	uint8_t next_slot;
 	/* observations */

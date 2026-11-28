@@ -84,6 +84,7 @@ struct xhci_trb {
 #define XHCI_E_NOMEM     (-7)  /* ax_dma_alloc failed or placement rule violated */
 #define XHCI_E_PROTO     (-8)  /* controller returned something impossible (slot id out of range, ...) */
 #define XHCI_E_FULL      (-9)  /* ring has no free TRB (see xhci_ring_reclaim) */
+#define XHCI_E_DEAD      (-10) /* controller halted (USBSTS.HCH), host system error (HSE) or gone (reads all ones): no doorbell was rung */
 
 const char *xhci_cc_name(u32 cc);          /* never NULL, "unknown" for codes this file does not name */
 int xhci_cc_to_err(u32 cc);                /* 0 for success, XHCI_E_NOSLOTS for 9, XHCI_E_CC otherwise */
@@ -131,6 +132,7 @@ struct xhci_rings {
 	struct xhci_trb xfer_stash[XHCI_STASH_XFER];
 	u32 xfer_head, xfer_count;
 	/* counters, for tests and logs */
+	bool dead_logged;                      /* the "controller dead" line was printed for this episode */
 	u32 n_events, n_cmd_ok, n_cmd_fail, n_timeouts;
 	u32 n_bad_cycle_stop, n_unknown_type, n_stale_cmd, n_bad_ptr, n_bad_slot, n_stash_drop, n_unexpected;
 };
@@ -155,13 +157,22 @@ int xhci_rings_init(struct ax_xhci *x, u32 cmd_trbs, u32 ev_trbs);
 /* Free everything with the original sizes. The controller must be halted. Safe to call twice. */
 void xhci_rings_free(struct ax_xhci *x);
 
+/* ---- controller health ------------------------------------------------------------------------ */
+/* Read USBSTS. Returns 0 when the controller can take doorbells, XHCI_E_DEAD when HCH or HSE is set or the read is
+ * all ones (device gone). The first dead result of an episode logs ONE line naming `before` (what the caller was
+ * about to do); a later alive reading re-arms the log. Callers that want a single log line for the whole driver
+ * (W07's port scan) can call this instead of keeping their own flag. Reads one register, never loops. */
+int xhci_ctrl_check(struct ax_xhci *x, const char *before);
+
 /* ---- commands ---------------------------------------------------------------------------- */
 /* Submit one command TRB (type 9..23 only, cycle bit ignored), ring doorbell 0, poll the event ring for
  * the matching Command Completion Event until x->rings.cmd_timeout_us elapses (bounded iterations too).
  * *completion (may be NULL) receives the completion event TRB (cc in status bits 31:24, slot id in control
  * bits 31:24, param = command TRB phys). Returns 0 on success, XHCI_E_NOSLOTS / XHCI_E_CC for a bad completion
  * code (logged with xhci_cc_name), XHCI_E_TIMEOUT, XHCI_E_BUSY, XHCI_E_PROTO (Enable Slot returned a slot id
- * outside 1..max_slots), XHCI_E_BADARG. On timeout the command stays pending: the next call first looks for
+ * outside 1..max_slots), XHCI_E_BADARG, XHCI_E_DEAD (controller halted / HSE / gone, checked BEFORE the TRB is
+ * enqueued and the doorbell rung, and again on every empty poll pass, so a death after the doorbell returns at once
+ * instead of waiting out the timeout). On timeout the command stays pending: the next call first looks for
  * the late completion for up to the timeout; a command that never completes keeps returning XHCI_E_BUSY. */
 int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *completion);
 
@@ -175,7 +186,9 @@ struct xhci_xfer_result { u8 cc; u8 slot, dci; u32 residual; u64 trb_phys; };
 /* Wait for a Transfer Event of (slot, dci). Events for other endpoints are stashed (up to XHCI_STASH_XFER, then
  * dropped and counted), so one wait does not lose another's completion. Returns 0 when the event arrived with
  * any completion code (the caller decides: res->cc; success and short packet are 1 and 13), XHCI_E_TIMEOUT,
- * XHCI_E_BADARG (slot 0 / out of range, dci 0 or > 31). The caller rings the endpoint doorbell itself. */
+ * XHCI_E_BADARG (slot 0 / out of range, dci 0 or > 31), XHCI_E_DEAD (controller dead and nothing stashed for this endpoint:
+ * an event already stashed is still delivered). The caller rings the endpoint doorbell itself (and should call
+ * xhci_ctrl_check first). */
 int xhci_xfer_wait(struct ax_xhci *x, u8 slot, u8 dci, struct xhci_xfer_result *res, u32 timeout_ms);
 
 /* ---- other events ------------------------------------------------------------------------ */

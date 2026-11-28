@@ -96,6 +96,7 @@ static uint64_t hw_read(void *ctx, uint32_t off, uint8_t width)
 {
 	struct rf *f = ctx;
 	if (width != 4) f->n_bad_width++;
+	if (off == OPOFF + 0x04) { f->n_usbsts_reads++; return f->usbsts; }
 	if (off == OPOFF + 0x18) return (uint32_t)(f->crcr & ~0x7ULL) | (f->crr ? 8u : 0u);
 	if (off == OPOFF + 0x1C) return (uint32_t)(f->crcr >> 32);
 	return 0;
@@ -130,7 +131,12 @@ static void hw_write(void *ctx, uint32_t off, uint8_t width, uint64_t val)
 		return;
 	}
 	if (off >= DBOFF && off < DBOFF + 4 * 256) {
-		if (off == DBOFF) { f->n_db0++; run_cmd_ring(f); } else f->n_db_other++;
+		if (off == DBOFF) {
+			f->n_db0++; f->db0_seen++;
+			if (f->hse_on_db0 && f->db0_seen == f->hse_on_db0) { f->usbsts |= 5u; return; }   /* dies: nothing processed */
+			if (f->usbsts & 1u) f->n_cmd_stalls += 1000;      /* a doorbell while halted: counted as a rule violation */
+			else run_cmd_ring(f);
+		} else f->n_db_other++;
 		return;
 	}
 }

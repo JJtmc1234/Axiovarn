@@ -435,6 +435,66 @@ static void test_ring_api(void)
 	CHECK_EQ(xhci_port_events_take(&t.x, NULL, 4), 0);
 }
 
+static void test_dead_controller(void)
+{
+	printf(" dead controller: no doorbell, one log line, bounded\n");
+	struct T t; setup(&t, 16, 16);
+	struct xhci_trb comp;
+	CHECK_EQ(noop(&t, &comp), 0);
+	CHECK_EQ(xhci_ctrl_check(&t.x, "test"), 0);
+	CHECK_EQ(xhci_ctrl_check(NULL, "test"), XHCI_E_BADARG);
+
+	/* halted (HCH) before the call: refused, nothing enqueued, doorbell never rung, one log line for the episode */
+	unsigned db0 = t.f->n_db0, lines = rf_printk_lines_get();
+	u64 enq = xhci_ring_enq_phys(t.r->cmd);
+	t.f->usbsts = 1;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_DEAD);
+	CHECK_EQ(noop(&t, &comp), XHCI_E_DEAD);
+	CHECK_EQ(xhci_ctrl_check(&t.x, "test"), XHCI_E_DEAD);
+	CHECK_EQ(t.f->n_db0, db0);
+	CHECK_EQ(xhci_ring_enq_phys(t.r->cmd), enq);
+	CHECK_EQ(rf_printk_lines_get() - lines, 1);
+	CHECK_EQ(t.f->n_cmd_stalls >= 1000, 0);
+	struct xhci_xfer_result xr;
+	CHECK_EQ(xhci_xfer_wait(&t.x, 1, 1, &xr, 5000), XHCI_E_DEAD);   /* returns at once, no 5 s wait */
+	CHECK_EQ(t.f->delay_calls, 0);
+	/* an event stashed before the death is still delivered */
+	t.f->usbsts = 0;
+	rf_post(t.f, ev_of(XHCI_EV_TRANSFER, 2, 4, 1, 0x4000));
+	xhci_events_drain(&t.x);
+	t.f->usbsts = 1;
+	CHECK_EQ(xhci_xfer_wait(&t.x, 2, 4, &xr, 5000), 0);
+	CHECK_EQ(xr.trb_phys, 0x4000);
+	CHECK_EQ(xhci_xfer_wait(&t.x, 2, 4, &xr, 5000), XHCI_E_DEAD);
+
+	/* HSE, and a device that is gone (all ones) */
+	t.f->usbsts = 4;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_DEAD);
+	t.f->usbsts = 0xFFFFFFFFu;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_DEAD);
+	CHECK_EQ(t.f->n_db0, db0);
+
+	/* alive again: works, and a new death logs again */
+	t.f->usbsts = 0;
+	CHECK_EQ(noop(&t, &comp), 0);
+	lines = rf_printk_lines_get();
+	t.f->usbsts = 4;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_DEAD);
+	CHECK_EQ(rf_printk_lines_get() - lines, 1);
+	t.f->usbsts = 0;
+
+	/* dies right after the doorbell: returns on the first empty poll pass, not after the 5 s timeout */
+	t.f->hse_on_db0 = t.f->db0_seen + 1;
+	unsigned long d0 = t.f->delay_calls; lines = rf_printk_lines_get();
+	CHECK_EQ(noop(&t, &comp), XHCI_E_DEAD);
+	CHECK(t.f->delay_calls - d0 <= 1);
+	CHECK_EQ(rf_printk_lines_get() - lines, 1);
+	CHECK_EQ(t.r->n_timeouts, 0);
+	CHECK_EQ(noop(&t, &comp), XHCI_E_DEAD);                         /* still dead, nothing rung */
+	CHECK_EQ(t.f->db0_seen, t.f->hse_on_db0);
+	teardown(&t);
+}
+
 int main(void)
 {
 	printf("MOCK TEST xhci_ring (fake xHCI controller model, not hardware)\n");
@@ -447,6 +507,7 @@ int main(void)
 	test_bad_cycle();
 	test_unexpected_events();
 	test_ring_api();
+	test_dead_controller();
 	printf("MOCK TEST result: %d checks passed, %d failed\n", pass_n, fail_n);
 	return fail_n ? 1 : 0;
 }

@@ -9,6 +9,15 @@
 #include "../../../kernel/drivers/usb/xhci_core.h"
 #include "../../../kernel/drivers/usb/xhci_ring.h"
 
+static struct fakexhci *g_fx; static unsigned g_db0, g_trigger;
+static struct ax_xhci_hw g_orig;
+/* register-interface wrapper: the Nth write to doorbell 0 makes the model fail with a host system error right after it */
+static void hw_write_trig(void *ctx, uint32_t off, uint8_t width, uint64_t val)
+{
+	g_orig.write(g_orig.ctx, off, width, val);
+	if (off == 0x1000 && ++g_db0 == g_trigger && g_trigger) fx_fault(g_fx, FX_F_HSE, 0, 0);
+}
+
 struct E { struct fakexhci *fx; struct ax_xhci_hw hw; struct ax_xhci x; struct xhci_rings *r; u64 *dcbaa; };
 
 #define RD(e, o) ((uint32_t)(e)->hw.read((e)->hw.ctx, (o), 4))
@@ -155,6 +164,25 @@ int main(void)
 	CHECK_EQ(xhci_xfer_wait(&e.x, 2, 3, &xr, 1), 0);
 	CHECK_EQ(xr.trb_phys, 0x1000);
 	clean(&e, "other events");
+	env_down(&e);
+
+	/* HSE at the 4th doorbell: that command returns DEAD fast, later calls ring nothing, and the model sees no violation */
+	CHECK_EQ(env_up(&e, &cfg, 16, 16), 0);
+	g_fx = e.fx; g_orig = e.hw; g_db0 = 0; g_trigger = 4;
+	e.hw.write = hw_write_trig; e.hw.ctx = e.fx; g_orig.ctx = e.fx;
+	for (int i = 0; i < 3; i++) CHECK_EQ(noop(&e, &c), 0);
+	fx_fault(e.fx, FX_F_NO_CMD_EVENT, 0, 1);                       /* the dying controller never answers the 4th */
+	t0 = fx_now_us(e.fx);
+	CHECK_EQ(noop(&e, &c), XHCI_E_DEAD);
+	CHECK(fx_now_us(e.fx) - t0 < 1000);                            /* not the 5 s command timeout */
+	uint64_t rung = fx_get_stats(e.fx)->doorbell_cmd;
+	CHECK_EQ(rung, 4);
+	CHECK_EQ(noop(&e, &c), XHCI_E_DEAD);
+	CHECK_EQ(xhci_xfer_wait(&e.x, 1, 1, &xr, 5000), XHCI_E_DEAD);
+	CHECK_EQ(fx_get_stats(e.fx)->doorbell_cmd, rung);              /* no doorbell after the death */
+	CHECK(RD(&e, e.x.op_off + FX_USBSTS) & FX_STS_HSE);
+	clean(&e, "HSE");
+	g_trigger = 0;
 	env_down(&e);
 
 	return FBT_END();

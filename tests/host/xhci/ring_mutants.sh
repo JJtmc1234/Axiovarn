@@ -57,6 +57,11 @@ pending-not-cleared-on-success@r->cmd_pending_phys = 0;\n\tif (completion)@if (c
 busy-check-removed@if (r->cmd_pending_phys) {                     /* an earlier@if (0) {                     /* an earlier
 bad-slot-transfer-stashed@if (slot == 0 || slot > x->max_slots_en) {\n\t\t\tif (++r->n_bad_slot@if (0) {\n\t\t\tif (++r->n_bad_slot
 stash-overflow-unchecked@if (r->xfer_count >= XHCI_STASH_XFER) {@if (0) {
+dead-check-before-doorbell-removed@if (xhci_ctrl_check(x, "ringing the command doorbell"))@if (0)
+dead-check-in-poll-removed@		if (sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS)))\n			return XHCI_E_DEAD;\n@
+dead-log-every-time@if (r && !r->dead_logged) {@if (r) {
+dead-never-rearmed@r->dead_logged = false;              /* alive again: a later death is news */@(void)0;
+dead-ignores-hse@(s & (XHCI_STS_HCH | XHCI_STS_HSE)) != 0@(s & XHCI_STS_HCH) != 0
 doorbell-not-rung@xhci_ring_doorbell(x, 0, 0);@
 inject-crash-NULL-store@r->n_events++;@*(volatile int *)0 = 0;   /* deliberate, only to prove exit 99 and no core */
 LIST
