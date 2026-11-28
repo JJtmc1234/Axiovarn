@@ -16,12 +16,21 @@ check() { # $1 include dir; prints failures
 }
 if [ "$1" = "--negative" ]; then
   D=${AXV_TMPDIR:-$HOME/.cache/axiovarn/abi-check}; mkdir -p "$D"; T=$(mktemp -d "$D/neg.XXXXXX"); mkdir -p "$T/ax"; cp $INC/ax/*.h "$T/ax/"
-  sed -i 's/int32_t si_code;/int16_t si_code;/; s/uint64_t st_ino;/uint32_t st_ino;/; s/#define AX_TCGETS     0x5401/#define AX_TCGETS     0x5499/; s/AX_O_NOFOLLOW  0400000/AX_O_NOFOLLOW  0400001/; s/AX_O_SYNC      04010000/AX_O_SYNC      04000000/; s/AX_TIOCSPGRP 0x5410/AX_TIOCSPGRP 0x5411/; s/AX_ICANON 02/AX_ICANON 03/; s/AX_SIGTSTP 20/AX_SIGTSTP 21/; s/AX_SA_RESTORER 0x4000000/AX_SA_RESTORER 0x4000001/; s/AX_VMIN 6/AX_VMIN 7/' "$T/ax/abi_types.h"
+  sed -i 's/int32_t si_code;/int16_t si_code;/; s/uint64_t st_ino;/uint32_t st_ino;/; s/#define AX_TCGETS     0x5401/#define AX_TCGETS     0x5499/; s/AX_O_NOFOLLOW  0400000/AX_O_NOFOLLOW  0400001/; s/AX_O_SYNC      04010000/AX_O_SYNC      04000000/; s/AX_TIOCSPGRP 0x5410/AX_TIOCSPGRP 0x5411/; s/AX_ICANON 02/AX_ICANON 03/; s/AX_SIGTSTP 20/AX_SIGTSTP 21/; s/AX_SA_RESTORER 0x4000000/AX_SA_RESTORER 0x4000001/; s/AX_VMIN 6/AX_VMIN 7/; s/AX_MS_RELATIME 2097152/AX_MS_RELATIME 2097153/; s/int64_t f_namelen;/int32_t f_namelen;/' "$T/ax/abi_types.h"
+  sed -i '/int64_t f_bfree;/{N;s/\(.*\)\n\(.*\)/\2\n\1/}' "$T/ax/abi_types.h"
   echo "AXV-TEST BEGIN abi_layout_negative"
-  check "$T"; n=$?; rm -rf "$T"
-  [ "$n" -ge 1 ] && echo "AXV-TEST PASS abi_layout_negative.detects_mutation" || echo "AXV-TEST FAIL abi_layout_negative.detects_mutation"
-  echo "AXV-TEST END abi_layout_negative pass=$([ $n -ge 1 ] && echo 1 || echo 0) fail=$([ $n -ge 1 ] && echo 0 || echo 1) skip=0"
-  [ "$n" -ge 1 ]; exit $?
+  # Every mutation must be caught by its own assertion (not just "something failed").
+  out=$($CC -std=gnu11 -I"$T" -fsyntax-only userspace/tests/abi-check/layout-check.c 2>&1)
+  pass=0; fail=0
+  for want in 'sizeof member struct ax_stat.st_ino' 'sizeof member struct ax_siginfo.si_code' 'AX_TCGETS' 'AX_O_NOFOLLOW' 'AX_O_SYNC' \
+              'AX_TIOCSPGRP' 'AX_ICANON' 'AX_SIGTSTP' 'AX_SA_RESTORER' 'AX_VMIN' 'AX_MS_RELATIME' \
+              'sizeof member struct ax_statfs.f_namelen' 'offsetof struct ax_statfs.f_bfree' 'offsetof struct ax_statfs.f_bavail'; do
+    if echo "$out" | grep -q "static assertion failed: \"$want\""; then echo "AXV-TEST PASS abi_layout_negative.caught_$(echo "$want" | tr -c 'A-Za-z0-9\n' '_')"; pass=$((pass+1))
+    else echo "AXV-TEST FAIL abi_layout_negative.caught_$(echo "$want" | tr -c 'A-Za-z0-9\n' '_')"; fail=$((fail+1)); fi
+  done
+  rm -rf "$T"
+  echo "AXV-TEST END abi_layout_negative pass=$pass fail=$fail skip=0"
+  [ "$fail" -eq 0 ]; exit $?
 fi
 echo "AXV-TEST BEGIN abi_layout"
 check $INC; n=$?

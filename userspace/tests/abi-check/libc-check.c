@@ -6,6 +6,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <stddef.h>
+#include <sys/mount.h>
+#include <sys/statfs.h>
+#include <sys/statvfs.h>
 #include <termios.h>
 #include <sys/ioctl.h>
 #include <signal.h>
@@ -151,6 +155,55 @@ _Static_assert((unsigned long)AX_SA_RESETHAND == (unsigned long)(SA_RESETHAND), 
 _Static_assert((unsigned long)AX_SIG_BLOCK == (unsigned long)(SIG_BLOCK), "AX_SIG_BLOCK vs glibc");
 _Static_assert((unsigned long)AX_SIG_UNBLOCK == (unsigned long)(SIG_UNBLOCK), "AX_SIG_UNBLOCK vs glibc");
 _Static_assert((unsigned long)AX_SIG_SETMASK == (unsigned long)(SIG_SETMASK), "AX_SIG_SETMASK vs glibc");
+
+/* mount / statfs vs glibc */
+_Static_assert(AX_MS_RDONLY == MS_RDONLY, "AX_MS_RDONLY vs glibc");
+_Static_assert(AX_MS_NOSUID == MS_NOSUID, "AX_MS_NOSUID vs glibc");
+_Static_assert(AX_MS_NODEV == MS_NODEV, "AX_MS_NODEV vs glibc");
+_Static_assert(AX_MS_NOEXEC == MS_NOEXEC, "AX_MS_NOEXEC vs glibc");
+_Static_assert(AX_MS_SYNCHRONOUS == MS_SYNCHRONOUS, "AX_MS_SYNCHRONOUS vs glibc");
+_Static_assert(AX_MS_REMOUNT == MS_REMOUNT, "AX_MS_REMOUNT vs glibc");
+_Static_assert(AX_MS_MANDLOCK == MS_MANDLOCK, "AX_MS_MANDLOCK vs glibc");
+_Static_assert(AX_MS_DIRSYNC == MS_DIRSYNC, "AX_MS_DIRSYNC vs glibc");
+_Static_assert(AX_MS_NOSYMFOLLOW == MS_NOSYMFOLLOW, "AX_MS_NOSYMFOLLOW vs glibc");
+_Static_assert(AX_MS_NOATIME == MS_NOATIME, "AX_MS_NOATIME vs glibc");
+_Static_assert(AX_MS_NODIRATIME == MS_NODIRATIME, "AX_MS_NODIRATIME vs glibc");
+_Static_assert(AX_MS_BIND == MS_BIND, "AX_MS_BIND vs glibc");
+_Static_assert(AX_MS_MOVE == MS_MOVE, "AX_MS_MOVE vs glibc");
+_Static_assert(AX_MS_REC == MS_REC, "AX_MS_REC vs glibc");
+_Static_assert(AX_MS_SILENT == MS_SILENT, "AX_MS_SILENT vs glibc");
+_Static_assert(AX_MS_RELATIME == MS_RELATIME, "AX_MS_RELATIME vs glibc");
+_Static_assert(AX_MS_STRICTATIME == MS_STRICTATIME, "AX_MS_STRICTATIME vs glibc");
+_Static_assert(AX_MNT_FORCE == MNT_FORCE, "AX_MNT_FORCE vs glibc");
+_Static_assert(AX_MNT_DETACH == MNT_DETACH, "AX_MNT_DETACH vs glibc");
+_Static_assert(AX_MNT_EXPIRE == MNT_EXPIRE, "AX_MNT_EXPIRE vs glibc");
+_Static_assert(AX_UMOUNT_NOFOLLOW == UMOUNT_NOFOLLOW, "AX_UMOUNT_NOFOLLOW vs glibc");
+_Static_assert(AX_ST_RDONLY == ST_RDONLY, "AX_ST_RDONLY vs glibc");
+_Static_assert(AX_ST_NOSUID == ST_NOSUID, "AX_ST_NOSUID vs glibc");
+_Static_assert(AX_ST_NODEV == ST_NODEV, "AX_ST_NODEV vs glibc");
+_Static_assert(AX_ST_NOEXEC == ST_NOEXEC, "AX_ST_NOEXEC vs glibc");
+_Static_assert(AX_ST_SYNCHRONOUS == ST_SYNCHRONOUS, "AX_ST_SYNCHRONOUS vs glibc");
+_Static_assert(AX_ST_MANDLOCK == ST_MANDLOCK, "AX_ST_MANDLOCK vs glibc");
+_Static_assert(AX_ST_WRITE == ST_WRITE, "AX_ST_WRITE vs glibc");
+_Static_assert(AX_ST_APPEND == ST_APPEND, "AX_ST_APPEND vs glibc");
+_Static_assert(AX_ST_IMMUTABLE == ST_IMMUTABLE, "AX_ST_IMMUTABLE vs glibc");
+_Static_assert(AX_ST_NOATIME == ST_NOATIME, "AX_ST_NOATIME vs glibc");
+_Static_assert(AX_ST_NODIRATIME == ST_NODIRATIME, "AX_ST_NODIRATIME vs glibc");
+_Static_assert(AX_ST_RELATIME == ST_RELATIME, "AX_ST_RELATIME vs glibc");
+_Static_assert(AX_ST_NOSYMFOLLOW == ST_NOSYMFOLLOW, "AX_ST_NOSYMFOLLOW vs glibc");
+_Static_assert(sizeof(struct ax_statfs) == sizeof(struct statfs) && sizeof(struct ax_statfs) == 120, "statfs size vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_type) == offsetof(struct statfs, f_type) && sizeof(((struct ax_statfs *)0)->f_type) == sizeof(((struct statfs *)0)->f_type), "ax_statfs.f_type vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_bsize) == offsetof(struct statfs, f_bsize) && sizeof(((struct ax_statfs *)0)->f_bsize) == sizeof(((struct statfs *)0)->f_bsize), "ax_statfs.f_bsize vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_blocks) == offsetof(struct statfs, f_blocks) && sizeof(((struct ax_statfs *)0)->f_blocks) == sizeof(((struct statfs *)0)->f_blocks), "ax_statfs.f_blocks vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_bfree) == offsetof(struct statfs, f_bfree) && sizeof(((struct ax_statfs *)0)->f_bfree) == sizeof(((struct statfs *)0)->f_bfree), "ax_statfs.f_bfree vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_bavail) == offsetof(struct statfs, f_bavail) && sizeof(((struct ax_statfs *)0)->f_bavail) == sizeof(((struct statfs *)0)->f_bavail), "ax_statfs.f_bavail vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_files) == offsetof(struct statfs, f_files) && sizeof(((struct ax_statfs *)0)->f_files) == sizeof(((struct statfs *)0)->f_files), "ax_statfs.f_files vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_ffree) == offsetof(struct statfs, f_ffree) && sizeof(((struct ax_statfs *)0)->f_ffree) == sizeof(((struct statfs *)0)->f_ffree), "ax_statfs.f_ffree vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_fsid) == offsetof(struct statfs, f_fsid) && sizeof(((struct ax_statfs *)0)->f_fsid) == sizeof(((struct statfs *)0)->f_fsid), "ax_statfs.f_fsid vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_namelen) == offsetof(struct statfs, f_namelen) && sizeof(((struct ax_statfs *)0)->f_namelen) == sizeof(((struct statfs *)0)->f_namelen), "ax_statfs.f_namelen vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_frsize) == offsetof(struct statfs, f_frsize) && sizeof(((struct ax_statfs *)0)->f_frsize) == sizeof(((struct statfs *)0)->f_frsize), "ax_statfs.f_frsize vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_flags) == offsetof(struct statfs, f_flags) && sizeof(((struct ax_statfs *)0)->f_flags) == sizeof(((struct statfs *)0)->f_flags), "ax_statfs.f_flags vs glibc");
+_Static_assert(offsetof(struct ax_statfs, f_spare) == offsetof(struct statfs, f_spare) && sizeof(((struct ax_statfs *)0)->f_spare) == sizeof(((struct statfs *)0)->f_spare), "ax_statfs.f_spare vs glibc");
 
 static int pass, fail;
 static void t(const char *n, int ok) { printf("AXV-TEST %s abi_libc.%s\n", ok ? "PASS" : "FAIL", n); ok ? pass++ : fail++; }

@@ -361,4 +361,61 @@ struct ax_procinfo {
 #define AX_SIG_IGN 1UL
 #define AX_SIG_ERR (~0UL)
 
+/* mount(2) flags (MS_*): Linux values. */
+#define AX_MS_RDONLY 1
+#define AX_MS_NOSUID 2
+#define AX_MS_NODEV 4
+#define AX_MS_NOEXEC 8
+#define AX_MS_SYNCHRONOUS 16
+#define AX_MS_REMOUNT 32
+#define AX_MS_MANDLOCK 64
+#define AX_MS_DIRSYNC 128
+#define AX_MS_NOSYMFOLLOW 256
+#define AX_MS_NOATIME 1024
+#define AX_MS_NODIRATIME 2048
+#define AX_MS_BIND 4096
+#define AX_MS_MOVE 8192
+#define AX_MS_REC 16384
+#define AX_MS_SILENT 32768
+#define AX_MS_RELATIME 2097152
+#define AX_MS_STRICTATIME 16777216
+
+/* umount2(2) flags. */
+#define AX_MNT_FORCE 1
+#define AX_MNT_DETACH 2
+#define AX_MNT_EXPIRE 4
+#define AX_UMOUNT_NOFOLLOW 8
+
+/* statvfs f_flag / ST_* mount-state bits (glibc values; the kernel uapi has no ST_* names). Note they differ
+ * from MS_* above 512 (ST_RELATIME 4096 vs MS_BIND 4096): do not mix the two sets. */
+#define AX_ST_RDONLY 1
+#define AX_ST_NOSUID 2
+#define AX_ST_NODEV 4
+#define AX_ST_NOEXEC 8
+#define AX_ST_SYNCHRONOUS 16
+#define AX_ST_MANDLOCK 64
+#define AX_ST_WRITE 128
+#define AX_ST_APPEND 256
+#define AX_ST_IMMUTABLE 512
+#define AX_ST_NOATIME 1024
+#define AX_ST_NODIRATIME 2048
+#define AX_ST_RELATIME 4096
+#define AX_ST_NOSYMFOLLOW 8192
+
+/* statfs(2)/fstatfs(2) result: x86-64 `struct statfs`, 120 bytes (every word is a signed 64-bit `long`). */
+struct ax_statfs {
+    int64_t f_type;
+    int64_t f_bsize;
+    int64_t f_blocks;
+    int64_t f_bfree;
+    int64_t f_bavail;
+    int64_t f_files;
+    int64_t f_ffree;
+    struct { int32_t val[2]; } f_fsid;
+    int64_t f_namelen;
+    int64_t f_frsize;
+    int64_t f_flags;      /* ST_* bits */
+    int64_t f_spare[4];
+};
+
 #endif /* AX_ABI_TYPES_H */

@@ -11,6 +11,8 @@
 #include <linux/wait.h>
 #include <linux/reboot.h>
 #include <linux/stat.h>
+#include <linux/mount.h>
+#include <asm/statfs.h>
 #include <asm/stat.h>
 #include <asm/termbits.h>
 #include <asm/termios.h>
@@ -265,6 +267,38 @@ VAL(AX_S_IRWXO, S_IRWXO);
 VAL(AX_S_IROTH, S_IROTH);
 VAL(AX_S_IWOTH, S_IWOTH);
 VAL(AX_S_IXOTH, S_IXOTH);
+
+VAL(AX_MS_RDONLY, MS_RDONLY);
+VAL(AX_MS_NOSUID, MS_NOSUID);
+VAL(AX_MS_NODEV, MS_NODEV);
+VAL(AX_MS_NOEXEC, MS_NOEXEC);
+VAL(AX_MS_SYNCHRONOUS, MS_SYNCHRONOUS);
+VAL(AX_MS_REMOUNT, MS_REMOUNT);
+VAL(AX_MS_MANDLOCK, MS_MANDLOCK);
+VAL(AX_MS_DIRSYNC, MS_DIRSYNC);
+VAL(AX_MS_NOSYMFOLLOW, MS_NOSYMFOLLOW);
+VAL(AX_MS_NOATIME, MS_NOATIME);
+VAL(AX_MS_NODIRATIME, MS_NODIRATIME);
+VAL(AX_MS_BIND, MS_BIND);
+VAL(AX_MS_MOVE, MS_MOVE);
+VAL(AX_MS_REC, MS_REC);
+VAL(AX_MS_SILENT, MS_SILENT);
+VAL(AX_MS_RELATIME, MS_RELATIME);
+VAL(AX_MS_STRICTATIME, MS_STRICTATIME);
+SZ(struct ax_statfs, struct statfs);
+OFF(struct ax_statfs, struct statfs, f_type, f_type);
+OFF(struct ax_statfs, struct statfs, f_bsize, f_bsize);
+OFF(struct ax_statfs, struct statfs, f_blocks, f_blocks);
+OFF(struct ax_statfs, struct statfs, f_bfree, f_bfree);
+OFF(struct ax_statfs, struct statfs, f_bavail, f_bavail);
+OFF(struct ax_statfs, struct statfs, f_files, f_files);
+OFF(struct ax_statfs, struct statfs, f_ffree, f_ffree);
+OFF(struct ax_statfs, struct statfs, f_fsid, f_fsid);
+OFF(struct ax_statfs, struct statfs, f_namelen, f_namelen);
+OFF(struct ax_statfs, struct statfs, f_frsize, f_frsize);
+OFF(struct ax_statfs, struct statfs, f_flags, f_flags);
+OFF(struct ax_statfs, struct statfs, f_spare, f_spare);
+_Static_assert(sizeof(struct ax_statfs) == 120, "ax_statfs is 120 bytes");
 
 /* DRAFT ax_procinfo: no Linux counterpart, so fixed expected values. */
 _Static_assert(sizeof(struct ax_procinfo) == 80, "ax_procinfo size");

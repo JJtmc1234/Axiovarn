@@ -77,6 +77,31 @@ if os.path.exists(ei):
 else:
     case("restart_codes_parsed", False, f"missing {ei}")
 
+# mount / umount / statvfs flag values, compared by name against the host header text.
+def defs(path, pat):
+    out = {}
+    if os.path.exists(path):
+        for n, v in re.findall(pat, read(path), re.M):
+            try: out[n] = int(eval(v.replace("<<", "<<")))
+            except Exception: pass
+    return out
+htext = read(os.path.join(os.path.dirname(hdr), "abi_types.h"))
+ax_ms = {n: int(v) for n, v in re.findall(r"^#define AX_MS_(\w+)\s+(\d+)\s*$", htext, re.M)}
+ax_st = {n: int(v) for n, v in re.findall(r"^#define AX_ST_(\w+)\s+(\d+)\s*$", htext, re.M)}
+ax_mnt = {n: int(v) for n, v in re.findall(r"^#define AX_((?:MNT|UMOUNT)_\w+)\s+(\d+)\s*$", htext, re.M)}
+lin_ms = defs("/usr/include/linux/mount.h", r"^#define\s+MS_(\w+)\s+\(?([0-9<() ]+?)\)?\s*(?:/\*.*)?$")
+case("ms_flags_present", len(ax_ms) == 17 and len(ax_mnt) == 4 and len(ax_st) == 13, f"MS {len(ax_ms)} MNT {len(ax_mnt)} ST {len(ax_st)}")
+case("ms_flags_match_linux_mount_h", all(lin_ms.get(n) == v for n, v in ax_ms.items()),
+     f"mismatches (name, ours, linux): {[(n, v, lin_ms.get(n)) for n, v in ax_ms.items() if lin_ms.get(n) != v]}")
+st_host = {n: int(v) for n, v in re.findall(r"^\s*ST_(\w+)\s*=\s*(\d+)", read("/usr/include/bits/statvfs.h"), re.M)} if os.path.exists("/usr/include/bits/statvfs.h") else {}
+case("st_flags_match_glibc_statvfs_h", all(st_host.get(n) == v for n, v in ax_st.items()),
+     f"mismatches: {[(n, v, st_host.get(n)) for n, v in ax_st.items() if st_host.get(n) != v]}")
+mnt_host = {("UMOUNT_NOFOLLOW" if n == "UMOUNT_NOFOLLOW" else n): int(v) for n, v in re.findall(r"^\s*((?:MNT|UMOUNT)_\w+)\s*=\s*(\d+)", read("/usr/include/sys/mount.h"), re.M)}
+case("umount_flags_match_glibc_mount_h", all(mnt_host.get(n) == v for n, v in ax_mnt.items()),
+     f"mismatches: {[(n, v, mnt_host.get(n)) for n, v in ax_mnt.items() if mnt_host.get(n) != v]}")
+case("ms_mnt_flags_single_bits_unique", all(v & (v - 1) == 0 and v > 0 for v in list(ax_ms.values()) + list(ax_mnt.values())) and
+     len(set(ax_ms.values())) == len(ax_ms) and len(set(ax_mnt.values())) == len(ax_mnt), "not single-bit or duplicate")
+
 # W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
 TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
          "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "

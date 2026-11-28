@@ -5,4 +5,5 @@
 - merge3: remaining AX_O_* flags and AX_SEEK_* added (based on merge2).
 - merge4: tty ioctls, termios flags, signals, ax_sigaction (stacked on merge3 e186f50).
 - merge5: kernel-internal ERESTART* codes in errno_internal.h (stacked on merge4 dd8b604).
+- merge6: mount/umount flags, ST_*, ax_statfs (stacked on merge5 afe266b).
 - Scratch: ~/.cache/axiovarn/ only.
