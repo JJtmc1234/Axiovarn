@@ -207,7 +207,9 @@ typedef struct ax_syscall_ops {
     int64_t (*readlinkat)(int64_t dirfd, const char *kpath, char *kbuf, size_t bufsiz);
 } ax_syscall_ops_t;
 
-#define AX_O_DIRECT   0x4000
+#ifndef AX_O_DIRECT   /* W01 merge3 abi_types.h defines it (040000); merge2 does not */
+#define AX_O_DIRECT   040000
+#endif
 #define AX_STAT_SIZE 144
 /* reboot(2) constants and AX_SYS_reboot come from W01: <ax/abi_types.h>, <ax/syscall.h>. */
 enum { AX_SHUTDOWN_POWEROFF = 1, AX_SHUTDOWN_HALT = 2, AX_SHUTDOWN_RESTART = 3 };
