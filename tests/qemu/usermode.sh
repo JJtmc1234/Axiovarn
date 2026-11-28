@@ -27,7 +27,7 @@ trap 'rm -rf "$T"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 export TMPDIR="$T"
 mkdir -p "$B"; rm -f "$B"/kobj/arch/x86_64/usermode_selftest.o
 make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf"
-KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >/dev/null 2>&1
+KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >"$B/mkiso.log" 2>&1 || { tail -20 "$B/mkiso.log" >&2; echo "usermode.sh: mkiso failed (log: $B/mkiso.log)" >&2; exit 1; }
 rc=0
 OVMF_CODE=${OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.4m.fd} ISO="$B/axiovarn.iso" \
   timeout 60 scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?
