@@ -3,7 +3,10 @@
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 mk_env STUB_SLEEP=0.3 -- -j8 iso run test
 assert_rc_zero "make -j8 iso run test exits 0" $RC
-assert_eq "mkiso ran once (iso is a dependency of run/test)" 1 "$(calls mkiso)"
+# iso is a dependency of run; `make test` builds its own ISO in build/test (W06), so two mkiso runs, one each.
+assert_eq "mkiso ran twice (normal ISO and test ISO)" 2 "$(calls mkiso)"
+assert_eq "normal ISO built exactly once" 1 "$(grep -c "^mkiso .*BUILD=$(realpath "$SB")/build LIMINE" "$LOG")"
+assert_eq "test ISO built exactly once" 1 "$(grep -c "^mkiso .*BUILD=$(realpath "$SB")/build/test LIMINE" "$LOG")"
 assert_eq "run-qemu ran once" 1 "$(calls run-qemu)"
 assert_eq "axv-test ran once" 1 "$(calls axv-test)"
 : > "$LOG"; mk_env STUB_SLEEP=0.2 -- -j"$(nproc)" iso iso iso
