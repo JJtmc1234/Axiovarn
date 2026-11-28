@@ -134,6 +134,95 @@ class Judge(unittest.TestCase):
         v = P.judge("AXV-TEST BEGIN s\n", ["zzz"])
         self.assertFalse(v["ok"]); self.assertTrue(v["reasons"]); json.dumps(v)
 
+FIX = os.path.join(HERE, "parse_fixtures")
+
+
+def fixture(name):
+    with open(os.path.join(FIX, name), "rb") as f:
+        return f.read()
+
+
+class Ansi(unittest.TestCase):
+    def test_fixture_a_crlf_and_clear_screen(self):
+        r = P.parse(fixture("ansi_crlf_banner.log"))
+        self.assertTrue(r.ok, r.all_problems())
+        self.assertEqual(r.suites["t"].pass_n, 1)
+
+    def test_fixture_b_every_marker_prefixed(self):
+        r = P.parse(fixture("ansi_every_marker.log"))
+        self.assertTrue(r.ok, r.all_problems())
+
+    def test_banner_after_escape(self):
+        v = P.judge(fixture("ansi_crlf_banner.log"), ["t"], "Axiovarn kernel booted")
+        self.assertTrue(v["ok"] and v["banner_seen"])
+        self.assertFalse(P.judge(fixture("ansi_crlf_banner.log"), expect_banner="Linux")["ok"])
+
+    def test_banner_split_by_escape_inside(self):
+        v = P.judge("Axiovarn \x1b[1mkernel\x1b[0m booted\n" + GOOD, expect_banner="Axiovarn kernel booted")
+        self.assertTrue(v["banner_seen"])
+
+    def test_osc_and_two_byte_escapes(self):
+        for pre in ("\x1b]0;title\x07", "\x1b]0;title\x1b\\", "\x1bc", "\x1b[?25l", "\x1b[0m\x1b[1m", "\x1b[38;5;12m"):
+            self.assertTrue(P.parse(GOOD.replace("AXV-TEST BEGIN", pre + "AXV-TEST BEGIN")).ok, repr(pre))
+
+    def test_trailing_escape_ok(self):
+        self.assertTrue(P.parse(GOOD.replace("END fs pass=1 fail=0 skip=1", "END fs pass=1 fail=0 skip=1\x1b[0m")).ok)
+
+    def test_mid_line_marker_still_noise(self):
+        for t in ("foo AXV-TEST BEGIN fs\n", "\x1b[0mfoo AXV-TEST BEGIN fs\n", "\x1b[0m AXV-TEST BEGIN fs\n"):
+            self.assertFalse(P.parse(t).ok, repr(t))
+            self.assertEqual(P.parse(t).marker_lines, 0, repr(t))
+        # noise mid-line marker does not disturb an otherwise good log
+        self.assertTrue(P.parse("foo AXV-TEST PASS fs.zzz\n" + GOOD).ok)
+
+    def test_corrupted_marker_after_escape_still_rejected(self):
+        for bad in ("\x1b[0mAXV-TEST-X BEGIN s", "\x1b[0mAXV-TEST BOGUS s", "\x1b[0mAXV-TEST END s pass=1 fail=0"):
+            self.assertFalse(P.parse(GOOD + bad + "\n").ok, repr(bad))
+
+    def test_escape_inside_marker_rejected(self):
+        self.assertFalse(P.parse(GOOD.replace("fs.a", "fs.\x1b[0ma")).ok)
+        self.assertFalse(P.parse(GOOD.replace("BEGIN fs", "BEGIN\x1b[0m fs")).ok)
+
+    def test_truncated_escape_is_not_swallowed(self):
+        self.assertFalse(P.parse("\x1b[").ok)
+        self.assertFalse(P.parse("\x1b[0AXV-TEST BEGIN fs\n").ok)  # ESC[0A is a complete CSI? ensure no false marker
+        self.assertFalse(P.parse("\x1b[").ok)
+
+class RealUefiLog(unittest.TestCase):
+    """parse_fixtures/uefi_limine_stub.log: real QEMU/OVMF/Limine serial capture (9 KB) of L06's stub
+    kernel (copied unmodified from an L06-W03 run; contains no AXV-TEST markers). Limine redraws the
+    terminal one character at a time with cursor-position sequences between characters."""
+
+    def setUp(self):
+        self.raw = fixture("uefi_limine_stub.log")
+
+    def test_banner_found_raw_and_stripped(self):
+        self.assertIn(b"Axiovarn kernel booted", self.raw)                        # intact on its line, no stripping needed
+        self.assertIn("Axiovarn kernel booted", P.clean_text(self.raw))          # and after stripping
+        self.assertTrue(P.judge(self.raw + GOOD.encode(), ["fs"], "Axiovarn kernel booted")["banner_seen"])
+
+    def test_banner_only_visible_after_stripping(self):
+        # Limine's own banner is drawn char by char with ESC[row;colH between characters.
+        self.assertNotIn(b"Limine 12.9.4", self.raw)
+        self.assertIn("Limine 12.9.4", P.clean_text(self.raw))
+        self.assertTrue(P.judge(self.raw + GOOD.encode(), expect_banner="Limine 12.9.4")["banner_seen"])
+
+    def test_missing_banner_in_real_log(self):
+        self.assertFalse(P.judge(self.raw + GOOD.encode(), expect_banner="Linux version")["ok"])
+
+    def test_log_without_markers_is_not_ok(self):
+        r = P.parse(self.raw)
+        self.assertEqual(r.marker_lines, 0)
+        self.assertFalse(r.ok)
+
+    def test_markers_after_real_console_noise(self):
+        tail = "\x1b[010;001HAXV-TEST BEGIN t\r\n\x1b[011;001H\x1b[0mAXV-TEST PASS t.a\r\nAXV-TEST END t pass=1 fail=0 skip=0\r\n"
+        v = P.judge(self.raw + tail.encode(), ["t"], "Axiovarn kernel booted")
+        self.assertTrue(v["ok"], v["reasons"])
+
+    def test_real_log_does_not_create_phantom_suites(self):
+        self.assertEqual(P.parse(self.raw + GOOD.encode()).to_dict()["totals"], {"pass": 1, "fail": 0, "skip": 1})
+
 
 class CLI(unittest.TestCase):
     def run_cli(self, text, *args):

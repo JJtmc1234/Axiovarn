@@ -93,6 +93,36 @@ class Result:
         return out
 
 
+# Terminal escape sequences a console may emit around a marker line.
+_ESC = (r"\x1b(?:"
+        r"\[[0-?]*[ -/]*[@-~]"          # CSI: ESC [ params intermediates final
+        r"|\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC: ESC ] ... BEL | ESC \
+        r"|[@-Z\\-_a-z0-9=>]"           # two-byte: ESC c, ESC 7, ESC M, ...
+        r")")
+_LEAD_ESC = re.compile(r"^(?:" + _ESC + r")+")
+_TRAIL_ESC = re.compile(r"(?:" + _ESC + r")+$")
+_ALL_ESC = re.compile(_ESC)
+_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def clean_line(line):
+    """Strip escape sequences from the start and end of one line (CR/LF already split off).
+
+    Only LEADING and TRAILING sequences are removed, so a marker is still
+    matched at the start of the cleaned line, and an escape in the middle of a
+    marker line is left in place (it then fails marker validation).
+    """
+    line = _LEAD_ESC.sub("", line)
+    return _TRAIL_ESC.sub("", line)
+
+
+def clean_text(text):
+    """Whole-text cleanup for substring checks such as the boot banner: all escapes removed, CR dropped."""
+    if isinstance(text, (bytes, bytearray)):
+        text = bytes(text).decode("utf-8", errors="replace")
+    return _ALL_ESC.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _lines(text):
     if isinstance(text, (bytes, bytearray)):
         text = bytes(text).decode("utf-8", errors="replace")
@@ -103,10 +133,14 @@ def _lines(text):
 def parse(text, expect_suites=None):
     res = Result()
     cur = None  # currently open suite
-    for lineno, line in enumerate(_lines(text), 1):
+    for lineno, raw in enumerate(_lines(text), 1):
+        line = clean_line(raw)
         if not line.startswith(PREFIX):
             continue  # noise, including markers not at column 0
         res.marker_lines += 1
+        if _CTRL.search(line):
+            res.problems.append(f"line {lineno}: control character inside marker: {line[:120]!r}")
+            continue
         parts = line.split(" ")
         # Exact single-space separation: empty tokens mean stray/double spaces.
         verb = parts[1] if len(parts) > 1 else ""
@@ -210,7 +244,7 @@ def judge(text, expect_suites=None, expect_banner=None):
     reasons = res.all_problems()
     banner_seen = None
     if expect_banner:
-        banner_seen = expect_banner in text
+        banner_seen = expect_banner in clean_text(text)
         if not banner_seen:
             reasons.append(f"expected banner {expect_banner!r} not found")
     ok = res.ok and banner_seen is not False
