@@ -39,7 +39,7 @@ new_sandbox() {
   # The real Makefile makes iso/run/debug/test depend on $(KERNEL) and `version`: stub those (L06/L10 own the real ones).
   mkdir -p "$SB/kernel"
   printf '%s\n' '$(KERNEL):' '	@mkdir -p $(dir $@) && echo stub-kernel > $@' > "$SB/kernel/Makefile.inc"
-  printf '#!/bin/sh\nexit 0\n' > "$SB/scripts/version.sh"; chmod +x "$SB/scripts/version.sh"
+  printf '#!/bin/sh\nmkdir -p "$BUILD/generated/ax" && echo "#define AX_VERSION \\"stub\\"" > "$BUILD/generated/ax/version.h"\n' > "$SB/scripts/version.sh"; chmod +x "$SB/scripts/version.sh"
   cat > "$SB/scripts/genconfig.py" <<'GEN'
 import sys
 a = sys.argv
