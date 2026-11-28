@@ -19,7 +19,7 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T013 | P2 | AVAILABLE | | Architecture isolation layer for x86-64, AArch64 and i686 |
 | T014 | P2 | AVAILABLE | | Linux syscall compatibility plan with executable tests |
 | T015 | P2 | AVAILABLE | | Installer design: partitioning, multiboot safety, never erase without authorization |
-| T016 | P2 | AVAILABLE | | Pre-publication audit of the repo for credentials, personal data and license problems |
+| T016 | P2 | CLAIMED | L01 | Pre-publication audit of the repo for credentials, personal data and license problems |
 | T017 | P3 | AVAILABLE | | Review the new docs (ARCHITECTURE, TARGET, PHILOSOPHY) and propose corrections to Archie |
 | T018 | P3 | AVAILABLE | | Wayland, desktop and PipeWire research notes |
 | T019 | P4 | AVAILABLE | | Cross architecture executable translation research |
