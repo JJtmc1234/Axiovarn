@@ -14,7 +14,7 @@ Same as Linux x86-64, so unmodified musl `syscall_arch.h` applies.
 ## Number space
 | Range | Use |
 |---|---|
-| 0..511 | Linux-compatible. Same numbers and semantics as Linux x86-64. Only the subset in `AX_LINUX_SYSCALLS` may be implemented (107 now). |
+| 0..511 | Linux-compatible. Same numbers and semantics as Linux x86-64. Only the subset in `AX_LINUX_SYSCALLS` may be implemented (109 now; 107 before tkill and tgkill were added). |
 | 512..4095 | Reserved for future Linux numbers. Always ENOSYS. |
 | 4096..8191 | Axiovarn native. Empty. New native numbers are appended, never reused. |
 | above 8191 | Reserved. ENOSYS. |
@@ -64,7 +64,7 @@ Verified by `userspace/tests/abi-check/layout-check.sh`: static asserts on sizeo
 ## Rulings recorded from L05 (Archie's rulings via W14 test findings)
 - `ax_procinfo` lists all processes not yet reaped, zombies included.
 - `ax_procinfo` EFAULT: the range is checked against the user limit first; a fault while copying may leave a partial write, with -EFAULT returned. Same rule for other copy-out handlers.
-- `writev` with a total length over INT64_MAX returns -AX_EFAULT in Axiovarn (Linux returns -EINVAL). This is a deliberate deviation, ruled by L05; callers must not depend on either.
+- `writev`/`readv` iovec lengths: a single `iov_len` of 2^63 or more (negative when read as `ssize_t`) returns -AX_EINVAL (the first-iovec case, as Linux's `import_iovec` does); this is what W10's handlers do, probed by the host tests `writev_single_len_2p63_einval`, `writev_single_len_u64max_einval`, `writev_sum_overflow_first_iov_efault_not_einval` and `writev_huge_lengths_efault_no_overflow` (W10, branch agent/L05-W10-ioctl, not yet merged when this was written). A true overflow of the summed length cannot be reached: a huge first iovec fails the user-range check first with -AX_EFAULT. CORRECTION: an earlier version of this document recorded a deviation "total over INT64_MAX returns -EFAULT (Linux returns -EINVAL)"; that was wrong and is withdrawn (W10's code never did it). Whether Linux clamps the total transfer to its `MAX_RW_COUNT` is believed, unverified here; nothing in this ABI depends on it.
 - Registering a syscall number twice returns -AX_EEXIST (W10's dispatcher).
 
 ## dev_t, mode bits, errno aliases
@@ -110,3 +110,9 @@ Verified against the kernel uapi (`asm-generic/mman-common.h`, `linux/mman.h`), 
 `AX_FIONBIO` 0x5421, `AX_FIONCLEX` 0x5450, `AX_FIOCLEX` 0x5451 (`AX_FIONREAD` 0x541B already existed). `struct ax_termios2` (44 bytes: `struct ax_termios` plus `c_ispeed`, `c_ospeed`) with `AX_TCGETS2` 0x802C542A (`_IOR('T',0x2A,termios2)`), `AX_TCSETS2` 0x402C542B, `AX_TCSETSW2` 0x402C542C, `AX_TCSETSF2` 0x402C542D; the size 0x2c is part of each request number.
 Verified: FIONBIO/FIOCLEX/FIONCLEX against the kernel uapi `asm-generic/ioctls.h`, glibc `<sys/ioctl.h>` and by name. The TCGETS2 family and `ax_termios2` against the kernel uapi (`struct termios2`: size and every field offset and size; the request values, which the host header computes from `_IOR`/`_IOW`) and an independent recomputation in `abi-check.py`; NOT against glibc (glibc exposes the macros but leaves `struct termios2` incomplete), so those have two sources, not three.
 Which of these a user program passes: dash on the host issued only `TIOCGPGRP` (0x540f) and `TIOCSPGRP` (0x5410), as raw values via strace of W05's static dash (HOST-TESTED, one interactive run: job control `sleep 1 &; kill %1; wait`); W05's earlier trace saw TCGETS2 from busybox, not dash. `TIOCSCTTY`, `TIOCGSID`, `TIOCNOTTY` were not issued by dash in that run, so they are verified against the headers only.
+
+## tkill, tgkill (contract for the single-threaded first version)
+`tkill` (200) and `tgkill` (234) are in the subset (Linux numbers, checked against the host `asm/unistd_64.h`; `gettid` 186 was already numbered). musl 1.2.6 uses them for `raise`, `abort` and `pthread_kill` (per L10's scan, not observed in W07's traces). No handlers exist yet: until W10/W11 add them they return -AX_ENOSYS.
+Contract (from W11) for the first, single-threaded version:
+- `tkill(tid, sig)`: `tid <= 0` or `sig` outside 0..64 -> -AX_EINVAL; no live process with `pid == tid` -> -AX_ESRCH; permission as for `kill` (caller uid equals target uid, or caller uid 0) else -AX_EPERM; `sig == 0` is an existence/permission probe and delivers nothing.
+- `tgkill(tgid, tid, sig)`: `tgid <= 0` or `tid <= 0` -> -AX_EINVAL; -AX_ESRCH unless a live process has `pid == tid` and `tgid == tid`; then as `tkill`. Real thread ids (CLONE_THREAD) are a later phase.

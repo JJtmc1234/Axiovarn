@@ -159,6 +159,13 @@ want2 = {"TCGETS2": ioc(IOC_R, "T", 0x2A, T2), "TCSETS2": ioc(IOC_W, "T", 0x2B, 
 got2 = {n: int(v, 0) for n, v in re.findall(r"^#define AX_(TCGETS2|TCSETS2|TCSETSW2|TCSETSF2)\s+(0x[0-9A-Fa-f]+)", htext, re.M)}
 case("termios2_ioctls_match_encoding", T2 == 44 and got2 == want2, f"ours {got2} want {want2}")
 
+# tkill/tgkill (musl raise/abort/pthread_kill) and the entry count stated in docs/SYSCALL-ABI.md.
+case("tkill_tgkill_gettid_numbered", all(dict(sysc).get(n) == v for n, v in (("tkill", 200), ("tgkill", 234), ("gettid", 186))),
+     "tkill 200 / tgkill 234 / gettid 186 must be in the subset")
+doc = os.path.join(root, "docs/SYSCALL-ABI.md")
+m = re.search(r"\((\d+) now", read(doc)) if os.path.exists(doc) else None
+case("doc_entry_count_matches_header", bool(m) and int(m.group(1)) == len(sysc), f"docs/SYSCALL-ABI.md says {m.group(1) if m else None}, header has {len(sysc)}")
+
 # W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
 TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
          "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "

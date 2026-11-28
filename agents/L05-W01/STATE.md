@@ -10,4 +10,5 @@
 - merge8: poll/select/rusage/timezone/clock/grnd/MAP_FIXED_NOREPLACE types (stacked on merge7 41a9cd01).
 - merge9: madvise/mremap/msync (AX_MSYNC_*) constants (stacked on merge8 19d7fb08).
 - merge10: FIONBIO/FIOCLEX/FIONCLEX, termios2 + TCGETS2 family (stacked on merge9 3ad3851f).
+- merge11: tkill 200, tgkill 234 (109 entries); D1 writev correction (stacked on merge10 e8ef78fb).
 - Scratch: ~/.cache/axiovarn/ only.
