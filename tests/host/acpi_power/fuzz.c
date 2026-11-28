@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -45,7 +46,24 @@
 
 /* Core-dump safety (Archie, 2026-11-28): execve resets dumpable to 1, so the binary itself must clear it, as its very first
  * action (before main and before any sanitizer report). Failures are reported by exit code, never by a crash. */
-__attribute__((constructor(101))) static void axfz_no_coredump(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
+static void axfz_crash_handler(int sig)
+{
+	static const char m[] = "MOCK CRASH: fatal signal in fuzz binary, exit 99 (no core dump)\n";
+	(void)sig; (void)!write(2, m, sizeof m - 1); _exit(99);
+}
+/* Same behaviour as W08's tests/host/xhci/nodump.h: non-dumpable, RLIMIT_CORE 0, SEGV/ABRT/BUS/FPE/ILL exit 99. Run ASan with handle_segv=0 etc. */
+__attribute__((constructor(101))) static void axfz_no_coredump(void)
+{
+	struct rlimit z = { 0, 0 };
+	struct sigaction sa;
+	prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+	setrlimit(RLIMIT_CORE, &z);
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = axfz_crash_handler;
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGSEGV, &sa, NULL); sigaction(SIGABRT, &sa, NULL); sigaction(SIGBUS, &sa, NULL);
+	sigaction(SIGFPE, &sa, NULL); sigaction(SIGILL, &sa, NULL);
+}
 
 #define OUT_CAP       (1u << 20)
 #define WALL_SECONDS  60

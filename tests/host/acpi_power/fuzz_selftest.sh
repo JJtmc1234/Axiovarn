@@ -19,7 +19,7 @@ build() {  # out, source
     -Ikernel/include -Ikernel/acpi -o "$1" tests/host/acpi_power/fuzz.c "$2" kernel/acpi/acpi_tables.c 2>"$T/cc.err" || { echo "FAIL build"; head -5 "$T/cc.err"; return 1; }
 }
 run() {  # binary, args -> exit code, output in $T/o
-  ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:disable_coredump=1 UBSAN_OPTIONS=halt_on_error=1 timeout 30 "$@" > "$T/o" 2>&1
+  ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:handle_abort=0:handle_segv=0:handle_sigbus=0:handle_sigill=0:handle_sigfpe=0:exitcode=1 UBSAN_OPTIONS=halt_on_error=1:exitcode=1 timeout 30 "$@" > "$T/o" 2>&1
 }
 expect() {  # name, want-pattern, binary, args...
   name=$1; want=$2; bin=$3; shift 3
