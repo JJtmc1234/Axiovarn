@@ -84,6 +84,15 @@ static bool ctrl_alive(struct ax_xhci *x, int port, const char *before)
 	return false;
 }
 
+/* A wait ended with XHCI_E_DEAD: the controller died after the doorbell. Report it once, as the dead state. */
+static bool died(struct ax_xhci *x, int port, int rc, const char *during)
+{
+	if (rc != XHCI_E_DEAD)
+		return false;
+	(void)ctrl_alive(x, port, during);
+	return true;
+}
+
 static u32 lo32(u64 v) { return (u32)v; }
 static u32 hi32(u64 v) { return (u32)(v >> 32); }
 
@@ -214,8 +223,11 @@ static int get_device_desc(struct ax_xhci *x, int port, u8 slot, struct xhci_rin
 		goto out;
 	xhci_ring_doorbell(x, slot, 1);   /* DCI 1 = EP0 */
 
-	if (xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS)) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor data stage timed out", port);
+	rc = xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS);
+	if (rc) {
+		if (!died(x, port, rc, "the descriptor data stage completed"))
+			ax_log(AX_LOG_WARN, "xhci: port %d: descriptor data stage timed out", port);
+		rc = -1;
 		goto out;
 	}
 	if (!xfer_event_ok(port, "data", &r, t_data, true))
@@ -225,8 +237,11 @@ static int get_device_desc(struct ax_xhci *x, int port, u8 slot, struct xhci_rin
 		goto out;
 	}
 	*got = len - r.residual;
-	if (xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS)) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor status stage timed out", port);
+	rc = xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS);
+	if (rc) {
+		if (!died(x, port, rc, "the descriptor status stage completed"))
+			ax_log(AX_LOG_WARN, "xhci: port %d: descriptor status stage timed out", port);
+		rc = -1;
 		goto out;
 	}
 	if (!xfer_event_ok(port, "status", &r, t_status, false))
@@ -248,6 +263,8 @@ static int run_cmd(struct ax_xhci *x, int port, const char *what, u32 control, u
 	rc = xhci_cmd_submit(x, param, 0, control, res, CMD_TIMEOUT_MS);
 	if (rc == 0)
 		return 0;
+	if (died(x, port, rc, what))
+		return -1;
 	if (rc == XHCI_E_TIMEOUT)
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s timed out", port, what);
 	else if (rc == XHCI_E_CC || rc == XHCI_E_NOSLOTS)
