@@ -5,3 +5,8 @@ releases/*.iso
 agents/_prompts/
 agents/*.log
 agents/SESSIONS.tsv
+/build/
+/.config
+/.config.old
+__pycache__/
+*.pyc

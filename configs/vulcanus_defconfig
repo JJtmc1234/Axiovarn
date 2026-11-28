@@ -1,0 +1,13 @@
+# Axiovarn vulcanus profile (reference deployment, Ryzen 9 9950X3D2).
+# Placeholder for the Vulcanus reference machine (docs/TARGET.md). Bare metal is NOT verified or claimed; it has never been booted on that hardware.
+# Only options that exist in Kconfig today are set. No hardware-specific options exist yet,
+# so this profile differs from the others only in the debug/log settings below.
+CONFIG_ARCH_X86_64=y
+# CONFIG_DEBUG is not set
+CONFIG_SERIAL_CONSOLE=y
+CONFIG_SERIAL_BAUD=115200
+CONFIG_LOG_LEVEL=6
+CONFIG_TELEMETRY_LEVEL=0
+# CONFIG_KASLR is not set
+CONFIG_MODULES=y
+CONFIG_MODULE_UNLOAD=y
