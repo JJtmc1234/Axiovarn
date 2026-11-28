@@ -32,6 +32,12 @@ volatile struct limine_memmap_request limine_memmap_request = {
     .revision = 0,
 };
 
+__attribute__((used, section(".limine_requests")))
+volatile struct limine_framebuffer_request limine_framebuffer_request = {
+    .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
+    .revision = 0,
+};
+
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t limine_requests_end[2] = LIMINE_REQUESTS_END_MARKER;
 
