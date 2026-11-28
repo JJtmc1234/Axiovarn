@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Framework self-test. Evidence: HOST-TOOL (tests the framework itself on the host; not an oracle for
+# Linux behaviour, not QEMU).
+# 1) selftest/pass.c: all ok, exit 0.  2) selftest/neg.c: failures MUST be detected
+# (fail=7 pass=2 skip=1, exit 1), and neither run may be killed by a signal / dump core.
+set -u
+. "$(dirname "$0")/common.sh"
+W=$(mktemp -d -p "$AXT_CACHE" selftest.XXXXXX 2>/dev/null || { mkdir -p "$AXT_CACHE" && mktemp -d -p "$AXT_CACHE" selftest.XXXXXX; }) || exit 70
+trap 'rm -rf "$W"' EXIT
+ulimit -c 0
+bad=0
+chk() { if eval "$2"; then echo "PASS selftest: $1"; else echo "FAIL selftest: $1"; bad=1; fi; }
+for g in pass neg; do
+  $AXT_CC $AXT_CFLAGS -Werror "$FW_DIR/selftest/$g.c" -o "$W/$g" || { echo "FAIL selftest: build $g"; exit 1; }
+  mkdir "$W/s-$g"; "$W/$g" "$W/s-$g/root" >"$W/$g.out" 2>&1; echo $? >"$W/$g.rc"
+done
+chk "pass: exit 0" '[ "$(cat $W/pass.rc)" = 0 ]'
+chk "pass: SUMMARY pass=8 fail=0 skip=1" 'grep -qx "SUMMARY pass=8 fail=0 skip=1" $W/pass.out'
+chk "pass: scratch removed" '[ -z "$(ls -A $W/s-pass)" ]'
+chk "neg: exit 1 (not a signal)" '[ "$(cat $W/neg.rc)" = 1 ]'
+chk "neg: SUMMARY pass=2 fail=7 skip=1" 'grep -qx "SUMMARY pass=2 fail=7 skip=1" $W/neg.out'
+chk "neg: not ok lines present" '[ "$(grep -c "^not ok" $W/neg.out)" = 8 ]'
+chk "neg: leak detected" 'grep -q "^not ok 5 leaves_file_in_scratch # .*left files" $W/neg.out'
+chk "neg: assert returns early" '! grep -q "not reached" $W/neg.out'
+chk "neg: multiple failures counted" 'grep -q "multiple_failures # .*\[+1 more\]" $W/neg.out'
+chk "neg: empty test reported" 'grep -q "^not ok 6 empty_test_no_assertions # no assertions" $W/neg.out'
+chk "neg: failing fork child detected" 'grep -q "^not ok 7 spawn_child_failure_detected" $W/neg.out && grep -q "# child failure: .*1 == 2" $W/neg.out'
+chk "neg: stray child reported and killed" 'grep -q "^not ok 10 stray_child_returns_into_runner # forked child returned" $W/neg.out'
+chk "neg: no path leak (-ffile-prefix-map)" '! grep -q "$ROOT" $W/neg.out'
+# The exit-code checks above are the real "no crash" proof (a signal death would give exit >128 and no
+# SUMMARY line). A core-file check is meaningless under ulimit -c 0, so it is not done.
+echo "evidence: HOST-TOOL"
+exit $bad
