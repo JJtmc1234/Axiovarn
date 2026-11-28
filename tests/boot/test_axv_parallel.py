@@ -49,6 +49,19 @@ class T(unittest.TestCase):
             ds = list(ex.map(lambda _: P.make_run_dir(self.base, "same"), range(200)))
         self.assertEqual(len(set(ds)), 200)
 
+    def test_run_dirs_under_base_not_cwd(self):
+        base = Path(self.base, "runs").resolve()
+        cwd = Path(self.base, "cwd"); cwd.mkdir()
+        old = os.getcwd(); os.chdir(cwd)
+        try:
+            r = P.run_jobs(self.jobs(3), 3, base)
+        finally:
+            os.chdir(old)
+        for x in r:
+            self.assertEqual(Path(x.run_dir).parent, base)
+            self.assertIn(Path(x.run_dir).name.split("-")[1], ("j0", "j1", "j2"))
+        self.assertEqual(list(cwd.iterdir()), [])
+
     def test_relative_argv0(self):
         sh = Path(self.base, "t.sh"); sh.write_text("#!/bin/sh\nexit 0\n"); sh.chmod(0o755)
         old = os.getcwd(); os.chdir(self.base)

@@ -46,7 +46,7 @@ from axv_artifacts import new_run_dir
 
 
 def make_run_dir(base_dir, name):
-    return Path(new_run_dir(base_dir, name))
+    return Path(new_run_dir(name, base=str(base_dir)))
 
 
 @dataclasses.dataclass
