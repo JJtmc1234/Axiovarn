@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/mmio.h - map device MMIO (T005 paging code implements it). Owner of header: L04-W14.
  * Limine's HHDM does NOT cover MMIO (real QEMU/KVM run by W09: hhdm+0xFED00000 triple-faults),
  * so LAPIC (xAPIC), IOAPIC and HPET registers need an explicit mapping. */

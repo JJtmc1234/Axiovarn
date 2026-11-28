@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/irq.h - interrupt dispatch, local APIC EOI, I/O APIC routing.
  * Owner: L04-W14. Implementations: irq.c (W10), lapic.c (W05), ioapic.c (W07). */
 #ifndef AX_IRQ_H

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/early_alloc.h - smallest possible boot-time page source (T005, L04-W06).
  * Bump allocator over one region of usable RAM. Never frees. Exists so
  * ax_mmio_map can allocate page-table pages before the real PMM (ax/pmm.h).

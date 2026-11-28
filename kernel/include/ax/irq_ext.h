@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/irq_ext.h - extra IRQ framework calls beyond ax/irq.h (irq.c, L04-W10).
  * All return 0 or -1. */
 #ifndef AX_IRQ_EXT_H

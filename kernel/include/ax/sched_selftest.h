@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/sched_selftest.h - QEMU scheduler self-test (kernel/sched/sched_selftest.c). */
 #ifndef AX_SCHED_SELFTEST_H
 #define AX_SCHED_SELFTEST_H

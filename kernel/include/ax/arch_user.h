@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/arch_user.h - arch primitives behind W10's ax_syscall_ops_t (T008, L05-W12). x86-64.
  * Signatures match ax_syscall_ops_t: arch_copy_from_user, arch_copy_to_user, set_fs_base, get_fs_base.
  * Copies survive a page fault on the user side (see <ax/fixup.h>) and return -14 (-EFAULT); no partial

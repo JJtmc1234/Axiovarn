@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/arch.h - architecture entry point. Owner: L04-W14. */
 #ifndef AX_ARCH_H
 #define AX_ARCH_H

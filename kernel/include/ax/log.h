@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/log.h - kernel logging and panic hooks. STUB CONTRACT: declarations only.
  * Host tests implement these in tests/; L06 binds the real ones later. */
 #ifndef AX_LOG_H

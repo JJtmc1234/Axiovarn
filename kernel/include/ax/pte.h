@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/pte.h - x86-64 page-table entry bits and encoding (T005, L04-W01). Pure, stdint only.
  * Owned by L04-W01. kernel/mm/pte.c implements the functions. */
 #ifndef AX_PTE_H

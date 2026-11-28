@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #ifndef AX_PRINTK_H
 #define AX_PRINTK_H
 

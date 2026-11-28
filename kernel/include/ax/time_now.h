@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/time_now.h - arch-neutral wall clock. Owner: L04-W14.
  * Filesystems and other portable code include THIS header, not ax/time.h
  * (which declares the x86-64 timer API). */

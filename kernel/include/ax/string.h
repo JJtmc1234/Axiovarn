@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #ifndef AX_STRING_H
 #define AX_STRING_H
 

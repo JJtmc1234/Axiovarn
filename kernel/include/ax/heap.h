@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/heap.h - extras for the kernel heap (T005, L04-W07).
  * Kernel heap API (owner: L04-W07). ax/alloc.h is only the L07 stub (ax_alloc/ax_free);
  * heap.c binds ax_alloc(n) = ax_kzalloc(n) and ax_free = ax_kfree.

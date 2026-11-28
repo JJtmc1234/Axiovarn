@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/usermode.h - ring 3 entry and SYSCALL/SYSRET on x86-64 (T008, L05-W12).
  *
  * Depends on <ax/gdt.h> (L04-W01): selector order KCODE 0x08, KDATA 0x10, UDATA 0x1B,

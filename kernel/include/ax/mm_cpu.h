@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/mm_cpu.h - x86-64 CPU-side paging support (T005, owner L04-W05).
  * PAT layout and PTE cache bits, NX/EFER.NXE, CR0.WP, CR4.PGE, TLB and CR3 primitives,
  * CPUID capability probe. Pure CPU state: no allocation, no page-table walking.

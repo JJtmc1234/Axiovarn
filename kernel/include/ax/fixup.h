@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/fixup.h - exception fixup table for fault-safe user copies (T008, L05-W12).
  *
  * A kernel instruction that may fault on a user address registers {rip, fixup} in section

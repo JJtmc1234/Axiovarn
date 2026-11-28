@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Page-fault path. Owner: L04-W03. The typedef and ax_pf_register_handler
  * match ax/paging.h (W06); the declarations are identical so including both
  * is fine. */
