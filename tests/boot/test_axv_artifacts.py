@@ -34,9 +34,12 @@ class T(unittest.TestCase):
         self.assertEqual(len(ds), 20)
 
     def test_latest_follows_newest(self):
-        a, b = A.new_run_dir(base=self.base), A.new_run_dir(base=self.base)
-        
-        self.assertEqual(os.path.realpath(os.path.join(self.base, "latest")), os.path.realpath(b))
+        latest = os.path.join(self.base, "latest")
+        a = A.new_run_dir(base=self.base)
+        self.assertEqual(os.path.realpath(latest), os.path.realpath(a))
+        b = A.new_run_dir(base=self.base)
+        self.assertNotEqual(os.path.realpath(a), os.path.realpath(b))
+        self.assertEqual(os.path.realpath(latest), os.path.realpath(b))
 
     def test_init_existing_dir_leaves_latest_alone(self):
         d = os.path.join(self.base, "case1")
