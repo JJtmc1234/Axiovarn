@@ -18,6 +18,11 @@ done
 chk "pass: exit 0" '[ "$(cat $W/pass.rc)" = 0 ]'
 chk "pass: SUMMARY pass=8 fail=0 skip=1" 'grep -qx "SUMMARY pass=8 fail=0 skip=1" $W/pass.out'
 chk "pass: scratch removed" '[ -z "$(ls -A $W/s-pass)" ]'
+# AXT_NO_SCRATCH mode: no mkdir/rmdir, scratch tests skip, axt_path() is ENOSYS.
+$AXT_CC $AXT_CFLAGS -Werror -DAXT_NO_SCRATCH "$FW_DIR/selftest/noscratch.c" -o "$W/nosc" || { echo "FAIL selftest: build nosc"; exit 1; }
+"$W/nosc" >"$W/nosc.out" 2>&1; echo $? >"$W/nosc.rc"
+chk "noscratch: exit 0, pass=2 skip=1" '[ "$(cat $W/nosc.rc)" = 0 ] && grep -qx "SUMMARY pass=2 fail=0 skip=1" $W/nosc.out'
+chk "noscratch: skip reason" 'grep -q "# SKIP needs scratch fs" $W/nosc.out'
 chk "neg: exit 1 (not a signal)" '[ "$(cat $W/neg.rc)" = 1 ]'
 chk "neg: SUMMARY pass=2 fail=7 skip=1" 'grep -qx "SUMMARY pass=2 fail=7 skip=1" $W/neg.out'
 chk "neg: not ok lines present" '[ "$(grep -c "^not ok" $W/neg.out)" = 8 ]'

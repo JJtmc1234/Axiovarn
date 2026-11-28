@@ -33,6 +33,11 @@
  * test left files behind, the test is reported FAILED ("left files in axt_dir").
  * Use axt_path(buf, size, "name") to build paths inside axt_dir.
  *
+ * Early kernels / QEMU: compile with -DAXT_NO_SCRATCH when mkdir/rmdir/open may not exist yet. Then the
+ * runner makes no scratch dirs and does no leftover check, axt_dir is NULL and axt_path() returns
+ * -AX_ENOSYS. Tests that need the scratch fs start with AXT_NEEDS_SCRATCH(); (a no-op by default, a
+ * SKIP "needs scratch fs" under AXT_NO_SCRATCH). Default (host) mode stays strict.
+ *
  * Macros (EXPECT_* record a failure and continue; ASSERT_* record and return from the test):
  *     AXT_TEST(name)                     define and register a test case
  *     AXT_EXPECT_EQ(a, b)                a == b (compared as long)
@@ -104,7 +109,7 @@ static char axt_reason[AXT_REASON_MAX];
 static char axt_skip_reason[AXT_REASON_MAX];
 static int axt_npass, axt_nfail, axt_nskip;
 static char axt_scratch_root[256];
-static char axt_dir_buf[300];
+static char axt_dir_buf[300] __attribute__((unused));
 
 /* line buffer helpers */
 struct axt_buf { char b[512]; int n; };
@@ -134,6 +139,9 @@ static inline void axt_exit(int code) {
 }
 
 /* Build "<axt_dir>/<name>" into buf. Returns 0, or -AX_ENAMETOOLONG. */
+#ifdef AXT_NO_SCRATCH
+static inline int axt_path(char *buf, axt_size_t size, const char *name) { (void)buf; (void)size; (void)name; return -AX_ENOSYS; }
+#else
 static inline int axt_path(char *buf, axt_size_t size, const char *name) {
     axt_size_t a = axt_strlen(axt_dir), b = axt_strlen(name);
     if (a + 1 + b + 1 > size) return -AX_ENAMETOOLONG;
@@ -142,6 +150,7 @@ static inline int axt_path(char *buf, axt_size_t size, const char *name) {
     for (axt_size_t i = 0; i <= b; i++) buf[a + 1 + i] = name[i];
     return 0;
 }
+#endif
 
 /* Record a failure: the first one is kept as the reason, later ones only counted. */
 static inline void axt_record_fail(const char *file, int line, const char *what, long got, long want, int has_vals) {
@@ -182,6 +191,11 @@ static inline void axt_record_fail(const char *file, int line, const char *what,
     const char *axt_r = (reason); int axt_i; \
     for (axt_i = 0; axt_r[axt_i] && axt_i < AXT_REASON_MAX - 1; axt_i++) axt_skip_reason[axt_i] = axt_r[axt_i]; \
     axt_skip_reason[axt_i] = 0; return; } while (0)
+#ifdef AXT_NO_SCRATCH
+#define AXT_NEEDS_SCRATCH() AXT_SKIP("needs scratch fs")
+#else
+#define AXT_NEEDS_SCRATCH() do { } while (0)
+#endif
 
 
 /* ---- fork helpers ---- */
@@ -267,6 +281,8 @@ __attribute__((used)) void axt_start(long *sp) {
         axt_bputs(&o, "/tmp/axt."); axt_bputl(&o, pid);
         for (int i = 0; i <= o.n && i < (int)sizeof axt_scratch_root; i++) axt_scratch_root[i] = i < o.n ? o.b[i] : 0;
     }
+    (void)made_root;
+#ifndef AXT_NO_SCRATCH
     long mr = axt_syscall2(AX_SYS_mkdir, (long)axt_scratch_root, 0700);
     if (mr == 0) made_root = 1;
     else if (mr != -AX_EEXIST) {
@@ -277,12 +293,23 @@ __attribute__((used)) void axt_start(long *sp) {
         axt_exit(1);
     }
 
+#endif
     axt_puts("# axt group start");
     int num = 0;
     for (const struct axt_case *c = __start_axt_tests; c < __stop_axt_tests; c++) {
         num++;
         axt_cur_name = c->name; axt_cur_failed = 0; axt_cur_extra = 0; axt_cur_skipped = 0; axt_cur_asserts = 0;
         axt_reason[0] = 0; axt_skip_reason[0] = 0;
+#ifdef AXT_NO_SCRATCH
+        axt_dir = 0;
+        c->fn();
+        if (axt_syscall0(AX_SYS_getpid) != axt_runner_pid) {   /* a forked child returned from the test body */
+            struct axt_buf e = { .n = 0 };
+            axt_bputs(&e, "not ok "); axt_bputl(&e, num); axt_bputs(&e, " "); axt_bputs(&e, c->name);
+            axt_bputs(&e, " # forked child returned into the runner (use axt_spawn); child exits 1");
+            axt_bflush(&e); axt_exit(1);
+        }
+#else
         /* private dir: <root>/t<num> */
         struct axt_buf d = { .n = 0 };
         axt_bputs(&d, axt_scratch_root); axt_bputs(&d, "/t"); axt_bputl(&d, num);
@@ -303,11 +330,14 @@ __attribute__((used)) void axt_start(long *sp) {
             if (rr != 0 && !axt_cur_failed) axt_record_fail(__FILE__, __LINE__, "left files in axt_dir (rmdir failed)", rr, 0, 1);
             else if (rr != 0) axt_cur_extra++;
         }
+#endif
         axt_report(num, c->name);
     }
+#ifndef AXT_NO_SCRATCH
     if (made_root && axt_syscall1(AX_SYS_rmdir, (long)axt_scratch_root) != 0) {
         axt_puts("# warning: scratch root not removable (leftover from a failed test)");
     }
+#endif
     struct axt_buf o = { .n = 0 };
     axt_bputs(&o, "SUMMARY pass="); axt_bputl(&o, axt_npass);
     axt_bputs(&o, " fail="); axt_bputl(&o, axt_nfail);
