@@ -7,11 +7,12 @@ cd "$(dirname "$0")/../../.." || exit 2
 CC=${CC:-cc}
 command -v "$CC" >/dev/null 2>&1 || { echo "$CC not installed"; exit 77; }
 command -v timeout >/dev/null 2>&1 || { echo "timeout(1) not installed"; exit 77; }
-if [ -z "${AX_TMP:-}" ]; then
-	parent=$HOME/.cache/axiovarn/L05-W09; mkdir -p "$parent" || exit 2
-	AX_TMP=$(mktemp -d "$parent/preempt.XXXXXX") || exit 2
-	trap 'rm -rf "$AX_TMP"' EXIT
-fi
+# Scratch: a PRIVATE mktemp -d, inside the caller's $AX_TMP when it is set (never removed itself: it is the caller's),
+# else under ~/.cache/axiovarn. Only the directory created here is removed.
+parent=${AX_TMP:-$HOME/.cache/axiovarn}; mkdir -p "$parent" || exit 2
+PRIV=$(mktemp -d "$parent/preempt.XXXXXX") || exit 2
+trap 'rm -rf "$PRIV"' EXIT INT TERM
+AX_TMP=$PRIV
 export TMPDIR="$AX_TMP"   # compiler temporaries (cc1/as/ld) go here too, never to /tmp (RAM-backed tmpfs)
 "$CC" -std=gnu11 -DAX_HOST_TEST -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -Ikernel/include \
 	kernel/sched/preempt.c kernel/sched/waitq.c tests/host/sched/test_preempt.c -o "$AX_TMP/test_preempt" || exit 1
