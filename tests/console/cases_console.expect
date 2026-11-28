@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Console interaction contract. Needs the debug shell (T007 W12): echo, version.
+timeout 20
+expect "axv> "
+# output
+send "version\r"
+expect_re r"Axiovarn"
+expect "axv> "
+# echo + plain line
+send "echo hello\r"
+expect "hello"
+expect "axv> "
+# backspace: type 'echx', erase x, finish 'o'
+send "echx\x7fo world\r"
+expect "world"
+expect "axv> "
+# Ctrl-U kills the line; what follows is the whole line
+send "echo junk\x15echo clean\r"
+expect "clean"
+absent "junk\r\n"
+expect "axv> "
+# Ctrl-C abandons the line, prompt returns, nothing executed
+send "echo never\x03"
+expect "axv> "
+send "echo after\r"
+expect "after"
+expect "axv> "

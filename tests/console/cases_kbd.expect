@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# Keyboard path of a REAL booted kernel: keys typed through the QEMU monitor (sendkey) reach the
+# PS/2 controller, then ldisc and shell. Needs --monitor and --vga. Serial shows the echo.
+timeout 10
+case "prompt"
+expect "axv> "
+
+case "kbd_echo"
+keys "echo kbd1\n"
+expect_re r"\r\nkbd1\r\naxv> "
+
+case "kbd_backspace"
+keys "echx\x08o bs2\n"
+expect_re r"\r\nbs2\r\naxv> "
+
+case "kbd_version"
+keys "version\n"
+expect_re r"\r\nAxiovarn [^\r\n]+\r\naxv> "
+
+case "kbd_screendump"
+keys "echo shot"
+sleep 1
+screendump "kbd-typed"

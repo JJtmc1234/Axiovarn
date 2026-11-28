@@ -1,0 +1,2 @@
+# SPDX-License-Identifier: MIT
+# <test path>: <sources>   (suites with their own AXV-TEST output, not using axtest.h)

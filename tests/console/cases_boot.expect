@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+# Console cases for a REAL booted kernel (serial). Prompt "axv> " (W12). The typed line is echoed
+# back, so output checks use \r\n<text>\r\n to avoid matching the echo of the command itself.
+timeout 8
+case "prompt"
+# banner, attach line and prompt intact on serial (checks the raw-write path too)
+expect_re r"Axiovarn kernel booted[^\r\n]*\r\n"
+expect_re r"console: attached \(fb=[a-z]+\)\r\naxv> "
+
+case "echo_hello"
+send "echo hello\r"
+expect_re r"\r\nhello\r\naxv> "
+
+case "version"
+send "version\r"
+expect_re r"\r\nAxiovarn [^\r\n]+\r\naxv> "
+
+case "backspace"
+send "echx\x7fo bs\r"
+expect_re r"\r\nbs\r\naxv> "
+
+case "ctrl_u"
+send "echo junk\x15echo clean\r"
+expect_re r"\r\nclean\r\naxv> "
+
+case "ctrl_c"
+send "echo never\x03"
+# exactly ONE ^C: the echo of the typed line, then ^C, then a fresh prompt
+expect_re r"echo never\^C\r\naxv> "
+send "echo after\r"
+expect_re r"\r\nafter\r\naxv> "
+
+case "unknown_command"
+send "nosuchcmd\r"
+expect_re r"\r\nnosuchcmd: command not found\r\naxv> "
+
+case "clear"
+send "clear\r"
+expect "axv> "
+send "echo post_clear\r"
+expect_re r"\r\npost_clear\r\naxv> "
