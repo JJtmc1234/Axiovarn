@@ -396,6 +396,8 @@ static void t_abort(void)
 			else { CHECK_EQ(ax_xhci_dev_info(p - 1, &d), 0); CHECK_EQ(d.vendor, 5); CHECK_EQ(d.port, p); }
 		}
 		CHECK_EQ(n_dead_lines, 0);
+		if (c[k].name[6] == 'E')   /* "stuck Enable Slot ...": the possible slot leak is logged */
+			CHECK(strstr(last_warn, "slot that stays allocated") != NULL);
 		clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
 	}
 }

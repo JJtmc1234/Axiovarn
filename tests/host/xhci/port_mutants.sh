@@ -59,6 +59,7 @@ failed device not counted|s/failed += enumerate_one(x, i);/(void)enumerate_one(x
 empty port counted as failure|s/return rc > 0 ? 0 : 1;/return 1;/
 command abort skipped after a timeout|s/^\t\tabort_pending(x, port);$/\t\t(void)0;/
 command counted as completed after an abort|s/^\t\tabort_pending(x, port);$/\t\tabort_pending(x, port); return 0;/
+no log line for the possible slot leak|s/ax_log(AX_LOG_WARN, "xhci: port %d: the aborted Enable Slot may have allocated a slot that stays allocated",/(void)("xhci: port %d: the aborted Enable Slot may have allocated a slot that stays allocated",/
 scan continues after a failed abort|s/^\tg_wedged = true;$/\t(void)0;/
 scan continues after a wedged ring|s/if (g_wedged || !ctrl_alive(x, "scanning the port"))/if (!ctrl_alive(x, "scanning the port"))/
 contexts allocated without AX_DMA_32BIT|s/x->ac64 ? 0u : AX_DMA_32BIT/0u/

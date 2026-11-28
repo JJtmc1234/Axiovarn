@@ -301,6 +301,9 @@ static int run_cmd(struct ax_xhci *x, int port, const char *what, u32 control, u
 	if (rc == XHCI_E_TIMEOUT) {
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s timed out", port, what);
 		abort_pending(x, port);
+		if (!g_wedged && control == XHCI_TRB_MK(XHCI_CMD_ENABLE_SLOT, 0))
+			ax_log(AX_LOG_WARN, "xhci: port %d: the aborted Enable Slot may have allocated a slot that stays allocated",
+			       port);
 	}
 	else if (rc == XHCI_E_CC || rc == XHCI_E_NOSLOTS)
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, cc=%u (%s)", port, what, res->cc, xhci_cc_name(res->cc));
