@@ -9,6 +9,7 @@
 #   --memory M        guest RAM, default 512M
 #   --smp N           default 1
 #   --debug-exit      add isa-debug-exit at port 0xf4 (guest exit code = (v<<1)|1)
+#                     convention: guest writes 0x10 -> qemu exit 33 = success; 0x11 -> 35 = failure
 #   --dry-run         print the command line, do not start QEMU
 # env (all optional if flags given; flags override env):
 #   AXV_IMAGE         image path; *.iso is a cdrom, otherwise -kernel
