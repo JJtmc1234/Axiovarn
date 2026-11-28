@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Axiovarn top-level Makefile (skeleton). Owner: L02-W01. See agents/L02/T002-PLAN.md for the contract.
 # Variables are overridable on the command line or in the environment.
 

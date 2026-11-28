@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Axiovarn root Kconfig.
 # Syntax subset (see agents/L02-W02/HANDOFF.md): mainmenu, config, bool, int, string,
 # prompt, default [if], depends on, select, range, help, menu/endmenu, source (glob).
