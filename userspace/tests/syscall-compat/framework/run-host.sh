@@ -4,6 +4,9 @@
 # Linux. Evidence label: HOST-ORACLE (host Linux behaviour, NOT Axiovarn, NOT QEMU).
 # Usage: run-host.sh [group.c ...]   default: every ../*/*.c except framework/
 # Logs:  ~/.cache/axiovarn/L10-W10/logs/<timestamp>/<group>.log  (+ summary.txt)
+# Every group run is bounded: AXT_TIMEOUT seconds (default 120). On expiry timeout(1) sends SIGKILL to the
+#        whole process group (timeout puts the group in its own pgrp), "TIMEOUT <group>" is printed and the
+#        run fails, so a hanging test (or a leaked forked child) can never block a run.
 # Exit:  0 only if every group built and ran with fail=0 and a SUMMARY line.
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -25,11 +28,14 @@ for src in "${srcs[@]}"; do
     echo "BUILD-FAIL $g (see $log)"; rc=1; continue
   fi
   mkdir "$W/s-$g"
-  timeout 60 "$W/$g" "$W/s-$g/root" >>"$log" 2>&1; r=$?
+  { timeout -s KILL "${AXT_TIMEOUT:-120}" "$W/$g" "$W/s-$g/root" >>"$log" 2>&1; r=$?; } 2>/dev/null
+  if [ "$r" = 124 ] || [ "$r" = 137 ]; then   # 137 = 128+SIGKILL from timeout -s KILL
+    echo "TIMEOUT $g (> ${AXT_TIMEOUT:-120}s, process group killed; see $log)"; rc=1; continue
+  fi
   sum=$(grep -a '^SUMMARY ' "$log" | tail -1)
   left=$(ls -A "$W/s-$g" 2>/dev/null | head -1)
   p=${sum#*pass=}; p=${p%% *}; f=${sum#*fail=}; f=${f%% *}; s=${sum#*skip=}; s=${s%% *}
-  if [ -z "$sum" ]; then echo "FAIL $g: no SUMMARY line (exit $r; 124=timeout, >128=signal)"; rc=1; continue; fi
+  if [ -z "$sum" ]; then echo "FAIL $g: no SUMMARY line (exit $r; >128 = killed by a signal)"; rc=1; continue; fi
   tp=$((tp+p)); tf=$((tf+f)); ts_=$((ts_+s))
   stray=$(grep -ac "^not ok" "$log")   # e.g. a stray forked child reports not ok without touching the parent SUMMARY
   if [ "$r" != 0 ] || [ "$f" != 0 ] || { [ "$stray" != 0 ] && [ "$f" = 0 ]; }; then echo "FAIL $g: $sum exit=$r"; rc=1; grep -a '^not ok' "$log" | head -20

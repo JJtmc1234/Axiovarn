@@ -18,6 +18,11 @@ done
 chk "pass: exit 0" '[ "$(cat $W/pass.rc)" = 0 ]'
 chk "pass: SUMMARY pass=8 fail=0 skip=1" 'grep -qx "SUMMARY pass=8 fail=0 skip=1" $W/pass.out'
 chk "pass: scratch removed" '[ -z "$(ls -A $W/s-pass)" ]'
+# run-host.sh timeout: a hanging group (with a hanging child) must be TIMEOUT, rc != 0, no process left.
+AXT_CACHE=$W AXT_TIMEOUT=2 bash "$FW_DIR/run-host.sh" "$FW_DIR/selftest/hang.c" >"$W/hang.out" 2>&1; echo $? >"$W/hang.rc"
+chk "timeout: reported TIMEOUT" 'grep -q "^TIMEOUT selftest-hang" $W/hang.out'
+chk "timeout: rc != 0" '[ "$(cat $W/hang.rc)" != 0 ]'
+chk "timeout: no process left" '! pgrep -x selftest-hang >/dev/null'
 # AXT_NO_SCRATCH mode: no mkdir/rmdir, scratch tests skip, axt_path() is ENOSYS.
 $AXT_CC $AXT_CFLAGS -Werror -DAXT_NO_SCRATCH "$FW_DIR/selftest/noscratch.c" -o "$W/nosc" || { echo "FAIL selftest: build nosc"; exit 1; }
 "$W/nosc" >"$W/nosc.out" 2>&1; echo $? >"$W/nosc.rc"
