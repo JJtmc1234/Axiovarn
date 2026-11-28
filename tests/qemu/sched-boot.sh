@@ -6,6 +6,7 @@
 # the selftest must FAIL (rc 35). Output goes under $BUILD (default build/sched-boot), never /tmp.
 set -eu
 cd "$(dirname "$0")/../.."
+# AXV_MAKE / AXV_MKISO: test hooks (tests/host/qemu_runners) to replace make / scripts/mkiso.sh
 die() { echo "$(basename "$0"): error: $*" >&2; exit 70; }   # 70 = harness error; never 33 (pass) or 35 (test fail)
 if [ -n "${BUILD:-}" ]; then
   case "$BUILD" in /*) ;; *) die "BUILD must be an absolute path (got '$BUILD')" ;; esac
@@ -18,8 +19,8 @@ case "$NEG" in
   *) echo "usage: $0 [--negative=nousermode]" >&2; exit 64 ;;
 esac
 mkdir -p "$B" || die "cannot create build dir $B"; rm -f "$B"/kobj/arch/x86_64/sched_user_selftest.o "$B"/kobj/sched/sched_boot.o
-make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf" || die "kernel build failed"
-BUILD="$B" KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >"$B/mkiso.log" 2>&1 || { tail -5 "$B/mkiso.log" >&2; die "scripts/mkiso.sh failed (log: $B/mkiso.log)"; }
+"${AXV_MAKE:-make}" -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf" || die "kernel build failed"
+BUILD="$B" KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" "${AXV_MKISO:-scripts/mkiso.sh}" >"$B/mkiso.log" 2>&1 || { tail -5 "$B/mkiso.log" >&2; die "scripts/mkiso.sh failed (log: $B/mkiso.log)"; }
 rc=0
 ISO="$B/axiovarn.iso" timeout 60 scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?
 grep -a 'AXV-TEST' "$B/serial.log" | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' || true
