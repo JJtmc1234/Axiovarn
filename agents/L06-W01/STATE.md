@@ -39,3 +39,8 @@ Interface: iso depends on $(KERNEL) and $(LIMINE_CONF). W03 must copy OVMF_VARS 
 - Rules: never fake results, no publishing/hosting, Makefile must not touch physical disks.
 - L06 claimed T002, T004, T003, T001; awaiting Archie's draw. HOLD: no Makefile code.
 - Agreed with L06-W03: ISO = $(BUILD)/axiovarn.iso (replaces prometheus.iso). All other names unchanged.
+
+## Scope beyond TODO T002 (ARCHITECTURE.md-driven, accepted by L06, relayed to Archie)
+- oldconfig: fill missing keys in .config from config/defconfig, keep existing values.
+- modules: stub; prints "no loadable modules yet" and exits 0.
+Still HOLD: no Makefile code until L06 sends go (waiting on Archie's claim result).
