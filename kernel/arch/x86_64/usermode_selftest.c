@@ -224,6 +224,15 @@ static void run_copy_tests(void)
 	t_check("pagefaults_were_fixed_up", pf_fixups - before == 3);
 	t_check("copy_kernel_addr_rejected_by_range", ax_arch_copy_from_user(back, 0xffff800000000000ULL, 8) == -14 && pf_fixups - before == 3);
 	t_check("copy_zero_len_ok", ax_arch_copy_from_user(back, 0x700000000000ULL, 0) == 0);
+	/* usercheck (L04-W08): pointers below AX_USER_MIN (0x10000) are rejected by the shared range predicate: -EFAULT,
+	 * no fault taken (pf_fixups unchanged), no panic. Before the predicate, p=8 passed the range check and faulted. */
+	t_check("copy_from_ptr8_efault", ax_arch_copy_from_user(back, 8, 8) == -14);
+	t_check("copy_to_ptr8_efault", ax_arch_copy_to_user(8, pat, 8) == -14);
+	t_check("copy_from_ptr0_efault", ax_arch_copy_from_user(back, 0, 8) == -14);
+	t_check("copy_from_0xFFFF_efault", ax_arch_copy_from_user(back, 0xFFFF, 1) == -14);
+	t_check("copy_spanning_min_efault", ax_arch_copy_from_user(back, 0xFFF8, 16) == -14);
+	t_check("copy_low_ptr_len0_ok", ax_arch_copy_from_user(back, 8, 0) == 0);
+	t_check("low_ptr_took_no_fault", pf_fixups - before == 3);
 	t_check("set_fs_base_ok", ax_arch_set_fs_base(0x7fff12345000ULL) == 0 && ax_arch_get_fs_base() == 0x7fff12345000ULL);
 	t_check("set_fs_base_kernel_addr_einval", ax_arch_set_fs_base(0xffff800000000000ULL) == -22);
 	ax_arch_set_fs_base(0);
@@ -299,13 +308,18 @@ void ax_usermode_selftest(void)
 	load_test_idt();
 	__asm__ volatile("movq %0, %%cr3" : : "r"(v2p((uint64_t)(uintptr_t)pml4)) : "memory");
 	run_copy_tests();
-#ifdef AX_USERMODE_SELFTEST_NEGATIVE
+#if defined(AX_USERMODE_SELFTEST_NEGATIVE) || defined(AX_USERMODE_SELFTEST_NEGATIVE_PTR8)
 	/* Negative control: a kernel-mode load from an unmapped user address with NO fixup entry. The
 	 * #PF handler must NOT resume it: it prints "FAIL usermode.unhandled_pf" and exits with the FAIL code 35. If this
 	 * ever fell through, we would reach ring 3 and exit 33, which tests/qemu/usermode.sh --negative
 	 * reports as a broken control. */
 	printk("AXV-TEST negative control: unregistered faulting load follows, expecting unhandled_pf\n");
+#ifdef AX_USERMODE_SELFTEST_NEGATIVE_PTR8
+	/* same, at pointer 8: models an UNPROTECTED copy (a test stub's plain loop) fed a pointer the old predicate accepted */
+	{ uint64_t sink; __asm__ volatile("movq (%1), %0" : "=r"(sink) : "r"(8ULL) : "memory"); (void)sink; }
+#else
 	{ uint64_t sink; __asm__ volatile("movq (%1), %0" : "=r"(sink) : "r"(0x700000000000ULL) : "memory"); (void)sink; }
+#endif
 	printk("AXV-TEST FAIL usermode.negative_control_did_not_fault\n");
 #endif
 	ax_usermode_set_dispatch_hook(test_dispatch);

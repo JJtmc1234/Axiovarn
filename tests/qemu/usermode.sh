@@ -6,6 +6,7 @@
 #   tests/qemu/usermode.sh                pass = exit code 33 (isa-debug-exit 0x10) and no AXV-TEST FAIL
 #   tests/qemu/usermode.sh --negative     negative control: a faulting kernel load with no fixup entry must
 #                                         reach the unhandled #PF path. Pass = exit 35 and "FAIL usermode.unhandled_pf"
+#   tests/qemu/usermode.sh --negative-ptr8 same, but the unprotected load is at pointer 8 (the old range predicate accepted it)
 #   tests/qemu/usermode.sh --negative-fork negative control: the fork hook corrupts the child's rbx; the user
 #                                         program must notice and exit(2). Pass = exit 35 and "exit=2"
 set -eu
@@ -13,9 +14,10 @@ cd "$(dirname "$0")/../.."
 DEFS=-DAX_USERMODE_SELFTEST; B=build/ut; MODE=pos
 case "${1:-}" in
   --negative)      DEFS="$DEFS -DAX_USERMODE_SELFTEST_NEGATIVE"; B=build/ut-neg; MODE=neg;;
+  --negative-ptr8) DEFS="$DEFS -DAX_USERMODE_SELFTEST_NEGATIVE_PTR8"; B=build/ut-negptr8; MODE=neg;;
   --negative-fork) DEFS="$DEFS -DAX_USERMODE_SELFTEST_NEGATIVE_FORK"; B=build/ut-negfork; MODE=negfork;;
   "") ;;
-  *) echo "usage: $0 [--negative|--negative-fork]" >&2; exit 64;;
+  *) echo "usage: $0 [--negative|--negative-ptr8|--negative-fork]" >&2; exit 64;;
 esac
 # QEMU/OVMF temp files: a fresh private `mktemp -d` under $AX_TMP (else ~/.cache/axiovarn), removed on EXIT/INT/TERM. A caller's
 # AX_TMP is only a parent and is never deleted; no per-agent default directory. The build tree build/ut*/ is repo-local.
