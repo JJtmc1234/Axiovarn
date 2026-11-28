@@ -2,7 +2,7 @@ import os, subprocess, sys, tempfile, time, unittest
 G = os.path.join(os.path.dirname(__file__), '..', '..', 'scripts', 'genconfig.py')
 
 def run(cfg, build, *extra):
-    return subprocess.run([sys.executable, G, '--config', cfg, '--build', build, *extra],
+    return subprocess.run([sys.executable, G, '--config', cfg, '--mk', os.path.join(build, 'config.mk'), '--header', os.path.join(build, 'generated', 'ax', 'autoconf.h'), *extra],
                           capture_output=True, text=True)
 
 class T(unittest.TestCase):
@@ -38,16 +38,16 @@ class T(unittest.TestCase):
         self.assertEqual(run(self.cfg, self.b, '--check').returncode, 0)
         self.assertNotIn('#define CONFIG_A', open(self.h).read())
 
-    def test_unchanged_content_keeps_header_mtime_but_touches_stamp(self):
+    def test_unchanged_content_keeps_mtimes(self):
         self.w('CONFIG_A=y\n')
         run(self.cfg, self.b)
         old = time.time() - 100
-        os.utime(self.h, (old, old))
-        os.utime(os.path.join(self.b, 'config.stamp'), (old, old))
+        for p in (self.h, self.mk):
+            os.utime(p, (old, old))
         self.w('CONFIG_A=y\n# comment only\n')
-        run(self.cfg, self.b)
-        self.assertEqual(int(os.stat(self.h).st_mtime), int(old))
-        self.assertGreater(os.stat(os.path.join(self.b, 'config.stamp')).st_mtime, old + 50)
+        self.assertEqual(run(self.cfg, self.b).returncode, 0)
+        for p in (self.h, self.mk):
+            self.assertEqual(int(os.stat(p).st_mtime), int(old))
 
     def test_errors(self):
         for bad in ['CONFIG_A=maybe\n', 'FOO=y\n', 'CONFIG_A=y\nCONFIG_A=n\n', 'CONFIG_S="x\n', 'CONFIG_a=y\n']:

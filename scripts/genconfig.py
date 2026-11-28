@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
 """genconfig.py - turn .config into build/config.mk and build/generated/ax/autoconf.h.
 
-Usage: genconfig.py [--config .config] [--build build] [--check] [--force]
+Usage: genconfig.py [--config .config] [--mk build/config.mk]
+                    [--header build/generated/ax/autoconf.h] [--check] [--force]
 
-Outputs (contract from T002-PLAN):
-  <build>/config.mk                 CONFIG_FOO=y|n|123|"str"  (make-includable)
-  <build>/generated/ax/autoconf.h   #define CONFIG_FOO 1 ...  (kernel: -include ax/autoconf.h)
-  <build>/config.stamp              Make target for the staleness rule (see below)
+Outputs (contract from T002-PLAN; CLI shape matches W01's Makefile rule):
+  --mk      config.mk    CONFIG_FOO=y|n|123|"str"  (make-includable)
+  --header  autoconf.h   #define CONFIG_FOO 1 ...  (kernel: -include ax/autoconf.h)
 
-Staleness rules:
-  * The Makefile should depend on <build>/config.stamp, with .config as its prerequisite:
-        $(BUILD)/config.stamp: $(CONFIG) scripts/genconfig.py
-                python3 scripts/genconfig.py --config $(CONFIG) --build $(BUILD)
-  * Every run touches the stamp, so make is satisfied after a run.
-  * config.mk and autoconf.h are rewritten ONLY when their content changes, so a
-    .config edit that does not change the generated content does not recompile the kernel.
-  * --check exits 1 if the outputs are missing or differ from what .config would give
-    (it writes nothing). --force rewrites even identical files.
-  * Writes are atomic (temp file + rename), so an interrupted run never leaves a half file.
+Staleness: Make decides when to run us (outputs depend on .config). We rewrite an
+output ONLY when its content changes, so mtimes stay stable and a .config edit that
+does not change the generated content does not recompile the kernel. (Make will then
+re-run this cheap script on each invocation until .config is older than the outputs;
+that is harmless.) Writes are atomic (temp file + rename), so concurrent runs from
+`make -j` (two targets, one recipe) cannot leave a half-written file.
+--check exits 1 if an output is missing or differs (writes nothing); --force rewrites.
+Exit codes: 0 ok, 1 --check stale, 2 missing/invalid .config.
 """
 import argparse
 import os
@@ -146,7 +144,8 @@ def atomic_write(path, text):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--config', default='.config')
-    ap.add_argument('--build', default='build')
+    ap.add_argument('--mk', default='build/config.mk')
+    ap.add_argument('--header', default='build/generated/ax/autoconf.h')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--force', action='store_true')
     a = ap.parse_args(argv)
@@ -160,9 +159,7 @@ def main(argv=None):
         print('genconfig: error: %s' % e, file=sys.stderr)
         return 2
 
-    targets = [(os.path.join(a.build, 'config.mk'), mk),
-               (os.path.join(a.build, 'generated', 'ax', 'autoconf.h'), h)]
-    stamp = os.path.join(a.build, 'config.stamp')
+    targets = [(a.mk, mk), (a.header, h)]
     stale = [p for p, t in targets if read_or_none(p) != t]
     if a.check:
         for p in stale:
@@ -171,10 +168,6 @@ def main(argv=None):
     for p, t in targets:
         if a.force or p in stale:
             atomic_write(p, t)
-    os.makedirs(a.build, exist_ok=True)
-    with open(stamp, 'a'):
-        pass
-    os.utime(stamp)
     return 0
 
 
