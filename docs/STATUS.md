@@ -1,7 +1,9 @@
 # Status
 
-2026-11-28. Nothing boots yet. There is no kernel code merged, no QEMU VM and no ISO.
+2026-11-28. First boot achieved. Archie built the merged main and booted it in QEMU: UEFI/OVMF with KVM and BIOS/SeaBIOS both print `Axiovarn kernel booted` from the original kernel via Limine. The kernel then halts. That is all it does.
 
-Infrastructure that exists: public repo, ground rules, launcher scripts, 128 agent worktrees and saved Claude sessions, claim draw 1 recorded in DECISIONS.md.
+Working: kernel build with clang and ld.lld, ISO build, QEMU run script, the Axiovarn-DEV-001 VM image and scripts (2 TiB sparse qcow2, snapshots, safety guards).
 
-Workforce: 128 subordinate sessions running (8 leads, 120 workers) on a Foot server. Eight tasks are claimed (T001 to T004, T006, T007, T009, T010). T009 is in progress. T005 and T008 are still available. No code has been integrated and no tests have been run on a kernel.
+Not working or unverified: everything else. Interrupts, memory manager, console, filesystems, syscalls and userspace exist only as host tested code or plans. Limine's HHDM does not map MMIO, so LAPIC and IOAPIC need the memory manager (T005) first.
+
+Workforce: 256 subordinate sessions (16 leads, 240 workers) launching on a Foot server.

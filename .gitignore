@@ -10,3 +10,6 @@ agents/SESSIONS.tsv
 /.config.old
 __pycache__/
 *.pyc
+*.img
+*.iso
+*.log

@@ -1,7 +1,7 @@
 # Target
 
 ## Audience
-Ordinary users, gamers, developers, system administrators, enthusiasts, AI researchers, server operators, JJ and his father.
+Ordinary users, gamers, developers, system administrators, enthusiasts, AI researchers, server operators, the project owner and family.
 
 ## Hardware design targets (not verified minimums)
 Four CPU cores, 8 GB RAM, 64 GB storage, integrated or dedicated graphics, UEFI firmware. Legacy BIOS later.
