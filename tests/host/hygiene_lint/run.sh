@@ -38,6 +38,18 @@ printf '#!/bin/sh\necho fixed\n' > "$M/t/s.sh"
 out=$(mini); rc=$?; [ "$rc" = 0 ] && echo "$out" | rg -q '^WARN .*FIXED' && ok mini-fixed-entry-is-warn-not-fail || no "mini-fixed-entry (rc=$rc: $out)"
 mini --regen >/dev/null; ! rg -q 't/s.sh' "$M/$L/allowlist.txt" && ok mini-regen-drops-fixed-entry || no mini-regen-drops-fixed-entry
 rm -rf -- "$M"      # our own mktemp dir
+# python files are scanned for class B only: the bad_B_py_* fixtures copied to *.py must FAIL, the good python one must pass
+PY=$(mktemp -d "$A/py.XXXXXX") || exit 2
+for f in $fx/bad_B_py_*.txt $fx/bad_B_xdg_form.txt; do
+	n=$(basename "$f" .txt); cp "$f" "$PY/$n.py"
+	out=$(TMPDIR="$A" sh $L/lint.sh --scan "$PY/$n.py" 2>&1); rc=$?
+	if [ "$rc" != 0 ] && echo "$out" | rg -q ' B .* NEW'; then ok "$n-as-py-fails-as-B"; else no "$n-as-py-fails-as-B (rc=$rc)"; fi
+	out=$(AXV_LINT_DISABLE=B TMPDIR="$A" sh $L/lint.sh --scan "$PY/$n.py" 2>&1); rc=$?
+	if [ "$rc" = 0 ]; then ok "mutation-rule-B-disabled-passes-$n-py"; else no "mutation-rule-B-disabled-passes-$n-py"; fi
+done
+cp "$fx/py_good_other_classes_not_applied.txt" "$PY/good.py"
+out=$(TMPDIR="$A" sh $L/lint.sh --scan "$PY/good.py" 2>&1); rc=$?; [ "$rc" = 0 ] && ok py_good_other_classes_not_applied-passes || no "py_good_other_classes_not_applied-passes (rc=$rc)"
+rm -rf -- "$PY"      # our own mktemp dir
 # fixtures must not be executable
 [ -z "$(find $fx -type f -perm /111)" ] && ok fixtures-not-executable || no fixtures-not-executable
 # the real repo scan: every hit is allowlisted (NEW/EXPIRED/STALE would be red), nothing printed as NEW

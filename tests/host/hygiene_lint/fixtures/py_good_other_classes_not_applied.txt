@@ -1,0 +1,4 @@
+import os, shutil, tempfile
+d = tempfile.mkdtemp(prefix='x', dir=os.environ.get('TMPDIR'))
+shutil.rmtree(d)
+open('/tmp/x', 'w').close()

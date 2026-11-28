@@ -9,7 +9,7 @@
 #   lint.sh --all               like the default but ignore the allowlist (prints every hit)
 # Classes:
 #   A  `rm -r...` of a variable (shell or Makefile `$(VAR)`, incl. Makefile clean: targets) (or positional arg) that is not provably created by the script
-#   B  per-agent default dir: ${AGENT_ID:-...} or ~/.cache/axiovarn/L<nn>... in a non-comment line
+#   B  per-agent default dir: ${AGENT_ID:-...} or any axiovarn/L<nn>-W<nn> path in a non-comment line (shell, Makefile AND *.py: python files get class B only)
 #   T  script writes under /tmp (RAM-backed tmpfs here) unless the line is a guard/message (never|refuse|die|case ... patterns)
 #   C  a `trap` whose command removes (-r) a variable that is not provably created by the script (same proof as A)
 # "Provably created": assigned (every assignment in the file) from `mktemp`, from a value containing `$$` (unique name), or
@@ -35,7 +35,7 @@ esac
 if [ "$mode" = files ]; then
 	files="$*"
 else
-	files=$( { git ls-files -- '*.sh' '*.bash' '*.mk' '*.inc' 'Makefile' '*/Makefile' 'GNUmakefile' '*/GNUmakefile'
+	files=$( { git ls-files -- '*.sh' '*.bash' '*.py' '*.mk' '*.inc' 'Makefile' '*/Makefile' 'GNUmakefile' '*/GNUmakefile'
 	           git ls-files | while read -r f; do [ -f "$f" ] && head -c 64 "$f" 2>/dev/null | rg -q '^#!\s*(/usr/bin/env\s+)?(/bin/|/usr/bin/)?(ba|da)?sh\b' && echo "$f"; done; } \
 	         | sort -u | rg -v '^tests/host/hygiene_lint/(fixtures/|lint\.sh$)' )
 fi
@@ -175,11 +175,12 @@ hits=$(for f in $files; do
 			s = line[i]
 			if (s ~ /^[ \t]*#/) continue
 			if (DIS !~ /B/) {
-				if (s ~ /\$\{AGENT_ID[:}]/ || s ~ /\$AGENT_ID/ || s ~ /\.cache\/axiovarn\/L[0-9][0-9]([-\/ "\x27]|$)/ || s ~ /\.cache\/axiovarn\/\$\{?AGENT/ || s ~ /:-L[0-9][0-9]-W[0-9][0-9]/) {
+				if (s ~ /AGENT_ID/ || s ~ /\.cache\/axiovarn\/L[0-9][0-9]([-\/ "\x27]|$)/ || s ~ /\.cache\/axiovarn\/\$\{?AGENT/ || s ~ /:-L[0-9][0-9]-W[0-9][0-9]/ || s ~ /axiovarn\/L[0-9][0-9]-W[0-9][0-9]/) {
 					t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
 					print F "\t" i "\tB\t" t "\t" nz(s)
 				}
 			}
+			if (F ~ /\.py$/) continue            # python files: class B only
 			tred = 0; rr = s; roff = 0
 			while (match(rr, /(>>?|(^|[;&| \t])tee[ \t]+(-a[ \t]+)?)[ \t]*["\x27]?\/tmp(\/|[ \t"\x27;)]|$)/)) {
 				pre = substr(s, 1, roff + RSTART - 1); pq = pre; n1 = gsub(/"/, "", pq); pq = pre; n2 = gsub(/\x27/, "", pq)

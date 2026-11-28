@@ -1,0 +1,2 @@
+#!/bin/sh
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/axiovarn/L08-W07
