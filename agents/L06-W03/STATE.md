@@ -48,3 +48,8 @@ Planned job: T002 iso, run, debug targets (QEMU/OVMF).
 ### Update: W01 confirmed axiovarn.iso (2026-11-28)
 - ISO = $(BUILD)/axiovarn.iso agreed. W01 also owns oldconfig and modules (config side). My scope stays iso, run, debug.
 - Still holding for L06's go.
+
+### GO from L06: T001 image work (2026-11-28)
+- I own boot/limine.conf and scripts/mkiso.sh (build/axiovarn.iso, hybrid BIOS+UEFI, xorriso + Limine). Makefile (L02, T002) will call the script.
+- DONE: both written and committed. Tested with a stub ELF (outside repo): ISO builds; boots in QEMU/KVM via OVMF (UEFI) and via SeaBIOS (BIOS); stub serial line seen in both logs. QEMU exits by timeout (rc 124) since stub halts.
+- Not tested: real kernel (W01/W02), Limine config options beyond basics, non-KVM TCG.
