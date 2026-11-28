@@ -135,15 +135,17 @@ struct xhci_rings {
 	u32 n_bad_cycle_stop, n_unknown_type, n_stale_cmd, n_bad_ptr, n_bad_slot, n_stash_drop, n_unexpected;
 };
 
-/* ---- what this layer needs from struct ax_xhci (W05) -------------------------------------
- *   volatile void *op;      mapped operational registers   (CRCR at op+0x18)
- *   volatile void *rt;      mapped runtime registers       (interrupter 0 at rt+0x20)
- *   volatile void *db;      mapped doorbell array          (u32 per slot, doorbell 0 = command ring)
- *   u8   max_slots;         HCSPARAMS1.MaxSlots            (slot ids 1..max_slots are valid)
- *   bool ac64;              HCCPARAMS1.AC64                (false: all ring memory from AX_DMA_32BIT)
+/* ---- what this layer needs from struct ax_xhci (W05, header "xhci_core.h") -------------------
+ *   struct ax_xhci_hw hw;   register interface agreed with W05/W08: hw.read/hw.write(ctx, offset, width, value),
+ *                           hw.delay_us(ctx, us), hw.now_us(ctx). Offsets are bytes from the MMIO base.
+ *                           This file only uses width 4 (64-bit registers as two 32-bit writes, low half first).
+ *   u32  op_off;            operational registers offset (CAPLENGTH)   -> CRCR at op_off+0x18
+ *   u32  rt_off;            runtime registers offset (RTSOFF)          -> interrupter 0 at rt_off+0x20
+ *   u32  db_off;            doorbell array offset (DBOFF)              -> doorbell n at db_off+4*n, 0 = commands
+ *   u8   max_slots;         HCSPARAMS1.MaxSlots (valid slot ids 1..max_slots)
+ *   bool ac64;              HCCPARAMS1.AC64 (false: ring memory comes from AX_DMA_32BIT)
  *   struct xhci_rings rings;
- * Register access uses readl/writel from ax/io.h; 64-bit registers are written as two 32-bit
- * writes, low half first. */
+ * All waiting uses hw.delay_us/hw.now_us, so tests with fake time finish instantly. */
 
 /* Create command ring (cmd_trbs) and event ring + ERST (ev_trbs), program CRCR, ERSTSZ, ERDP, ERSTBA
  * (in that order, ERSTBA last as the spec requires). Call after reset, before setting USBCMD.RS.
