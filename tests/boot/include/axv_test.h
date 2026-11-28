@@ -65,10 +65,26 @@ static inline void axv_test__putc(char c)
 #error "axv_test.h: no serial primitive for this arch; define AXV_TEST_PUTC"
 #endif
 
+/* 1 only when our own last byte was '\n'; 0 = unknown, so markers resync. */
+static int axv_test__bol;
+static inline void axv_test__out(char c)
+{
+    AXV_TEST_PUTC(c);
+    axv_test__bol = (c == '\n');
+}
+/* Call after printing anything else to the serial port without a final
+ * newline; the next marker will then start with a newline. */
+static inline void axv_test_dirty(void) { axv_test__bol = 0; }
+static inline void axv_test__start(void)
+{
+    if (!axv_test__bol)
+        axv_test__out('\n');
+}
+
 static inline void axv_test__puts(const char *s)
 {
     while (*s)
-        AXV_TEST_PUTC(*s++);
+        axv_test__out(*s++);
 }
 
 /* Name token: sanitized, never empty. */
@@ -79,11 +95,11 @@ static inline void axv_test__name(const char *s)
         char c = *s;
         int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                  (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
-        AXV_TEST_PUTC(ok ? c : '_');
+        axv_test__out(ok ? c : '_');
         any = 1;
     }
     if (!any)
-        AXV_TEST_PUTC('_');
+        axv_test__out('_');
 }
 
 static inline void axv_test__reason(const char *s)
@@ -91,7 +107,7 @@ static inline void axv_test__reason(const char *s)
     if (!s || !*s)
         s = "no-reason";
     for (; *s; s++)
-        AXV_TEST_PUTC(((unsigned char)*s < 0x20 || *s == 0x7f) ? ' ' : *s);
+        axv_test__out(((unsigned char)*s < 0x20 || *s == 0x7f) ? ' ' : *s);
 }
 
 static inline void axv_test__num(unsigned long v)
@@ -103,23 +119,24 @@ static inline void axv_test__num(unsigned long v)
         v /= 10;
     } while (v);
     while (i)
-        AXV_TEST_PUTC(buf[--i]);
+        axv_test__out(buf[--i]);
 }
 
 static inline void axv_test__line_case(const axv_test_ctx *t, const char *verb,
                                        const char *c, const char *reason)
 {
+    axv_test__start();
     axv_test__puts("AXV-TEST ");
     axv_test__puts(verb);
-    AXV_TEST_PUTC(' ');
+    axv_test__out(' ');
     axv_test__name(t->suite);
-    AXV_TEST_PUTC('.');
+    axv_test__out('.');
     axv_test__name(c);
     if (reason) {
-        AXV_TEST_PUTC(' ');
+        axv_test__out(' ');
         axv_test__reason(reason);
     }
-    AXV_TEST_PUTC('\n');
+    axv_test__out('\n');
 }
 
 /* Start a suite. Initializes COM1 unless AXV_TEST_NO_UART_INIT. */
@@ -137,9 +154,10 @@ static inline void axv_test_begin(axv_test_ctx *t, const char *suite)
     axv_test__outb(AXV_TEST_COM1_BASE + 2, 0xC7); /* FIFO on */
     axv_test__outb(AXV_TEST_COM1_BASE + 4, 0x03); /* DTR|RTS */
 #endif
+    axv_test__start();
     axv_test__puts("AXV-TEST BEGIN ");
     axv_test__name(suite);
-    AXV_TEST_PUTC('\n');
+    axv_test__out('\n');
 }
 
 static inline void axv_test_pass(axv_test_ctx *t, const char *c)
@@ -161,6 +179,7 @@ static inline void axv_test_skip(axv_test_ctx *t, const char *c, const char *why
 /* Finish the suite. Returns 0 if fail==0, else 1 (never fakes a pass). */
 static inline int axv_test_end(axv_test_ctx *t)
 {
+    axv_test__start();
     axv_test__puts("AXV-TEST END ");
     axv_test__name(t->suite);
     axv_test__puts(" pass=");
@@ -169,7 +188,7 @@ static inline int axv_test_end(axv_test_ctx *t)
     axv_test__num(t->fail);
     axv_test__puts(" skip=");
     axv_test__num(t->skip);
-    AXV_TEST_PUTC('\n');
+    axv_test__out('\n');
     return t->fail ? 1 : 0;
 }
 

@@ -17,6 +17,11 @@ void kmain(void)
     AXV_CHECK(&t, "add_small", add(2, 2) == 4);
     AXV_CHECK(&t, "add_negative", add(-1, 1) == 0);
     axv_test_skip(&t, "needs_apic", "APIC not implemented yet");
+#ifdef AXV_EXAMPLE_PARTIAL
+    AXV_TEST_PUTC('o'); AXV_TEST_PUTC('o'); AXV_TEST_PUTC('p'); /* raw partial line */
+    axv_test_dirty();
+    axv_test_pass(&t, "after_partial");
+#endif
 #ifdef AXV_EXAMPLE_FAIL
     AXV_CHECK(&t, "deliberate", add(1, 1) == 3);
 #endif

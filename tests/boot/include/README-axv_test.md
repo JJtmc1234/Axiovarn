@@ -14,8 +14,11 @@ int rc = axv_test_end(&t);              // AXV-TEST END vfs pass=2 fail=1 skip=1
 ```
 
 `axv_test_end` returns 0 only if no case failed. Always call it: a missing
-END is judged a failure by the harness. Output goes to COM1 0x3F8; start your
-marker on a fresh line (print a newline first if a partial log line is open).
+END is judged a failure by the harness. Output goes to COM1 0x3F8. Each marker
+starts at column 0: the header emits a newline first unless its own previous
+byte was `\n` (so the first marker after boot gets a leading newline). If you
+print other text to the serial port yourself, call `axv_test_dirty()` after it
+so the next marker resyncs.
 
 Rules enforced by the header: suite/case names are sanitized to
 `[A-Za-z0-9_.-]`, reasons are single-line, counts in END come from the calls
