@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Unit + CLI tests for scripts/axconfig.py. Run: python3 -m unittest tests/make/test_axconfig.py -v"""
 import os
 import subprocess

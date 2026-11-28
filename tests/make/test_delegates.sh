@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Real make: each target calls its delegate with the env contract from T002-PLAN.md.
 # iso/run/debug/test all depend on iso, so mkiso (and the stub kernel rule) run first.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }

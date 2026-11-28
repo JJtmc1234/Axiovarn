@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # .DELETE_ON_ERROR: a recipe that fails after writing its target must not leave the half-written file behind
 # (otherwise the next make would believe the target is up to date).
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }

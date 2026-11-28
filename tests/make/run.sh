@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Runs every tests/make/test_*.sh (and test_axconfig.py if python3 exists and the file does).
 # Exit 0 only if every test file exits 0. Output is real; nothing is cached or skipped silently.
 cd "$(dirname "$0")" || exit 2

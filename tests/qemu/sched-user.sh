@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # QEMU test: scheduler + ring 3 (T008, L05-W08). Pass = QEMU exit 33 and no AXV-TEST FAIL.
 # Needs W12 (usermode), L04 (gdt, time), W10 (syscall_dispatch), L06 (boot, limine) in the tree, and
 # no kernel/**/tests/*.c (they define main). Output goes to build/sched-user/ (or $TMPDIR-independent

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # QEMU test: ring 3 + SYSCALL/SYSRET + fault-fixup copy + fork-child resume (T008, L05-W12).
 # Builds into build/ut*/ only; QEMU's OVMF vars temp file goes to ~/.cache/axiovarn/L05-W12 (never /tmp).
 # Needs the dependency headers (ax/gdt.h from L04, ax/syscall*.h from W01/W10 rev 3+) in the tree.

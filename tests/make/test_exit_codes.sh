@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Honest exit codes. GNU make cannot return a delegate's exact code: any delegate failure => make exits non-zero
 # (2) and stderr says "make <t>: <script> exited with status N". A failing delegate must NEVER give make exit 0.
 # Exception (contract amendment): run/debug map status 33 (isa-debug-exit guest pass) to success; test never does.

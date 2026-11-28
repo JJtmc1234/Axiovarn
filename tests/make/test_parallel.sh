@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # make -j: every goal runs exactly once, none lost, failures still propagate.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 mk_env STUB_SLEEP=0.3 -- -j8 iso run test

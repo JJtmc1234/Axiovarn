@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # `make modules` is an approved STUB: prints that there are no loadable modules, exits 0, builds nothing.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 snap() { (cd "$SB" && find . -path ./stub.log -prune -o -print | LC_ALL=C sort | xargs -d '\n' stat -c '%n %s %Y' 2>/dev/null); }

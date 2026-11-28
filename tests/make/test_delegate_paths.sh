@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Delegates get ABSOLUTE paths (they may chdir) and run/debug always pass --headless.
 # Owner: L02-W06. Uses lib.sh from L02-W07. Run: AX_ROOT=<tree with Makefile+make/> bash tests/make/test_delegate_paths.sh
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }

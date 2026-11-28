@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # SAFETY: our dangerous-value clean tests rely on a shim named `rm` on PATH. That only works if the Makefile and
 # make/*.mk delete via a command literally named rm. Fail loudly if any recipe uses /bin/rm, $(RM), find -delete,
 # unlink, rmdir, shred, rsync, git clean, python -c, ...: then those tests would delete for real.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 import os, subprocess, sys, tempfile, time, unittest
 G = os.path.join(os.path.dirname(__file__), '..', '..', 'scripts', 'genconfig.py')
 

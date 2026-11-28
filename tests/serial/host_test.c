@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host unit test for serial.c with a fake port bus. Run: tests/serial/run.sh
  * Proves: register programming sequence, CRLF translation, THRE polling,
  * bounded spin. Does NOT prove real UART/QEMU behaviour. */

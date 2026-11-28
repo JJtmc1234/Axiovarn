@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Tests for scripts/axmenuconfig.py against the REAL scripts/axconfig.py (no stubs).
 Needs scripts/axconfig.py in the same tree (owner L02-W03). Uses a small fixture
 Kconfig, plus the repo's root Kconfig when present.

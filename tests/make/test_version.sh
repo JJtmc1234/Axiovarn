@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Tests for scripts/version.sh config hashing and header stability. Uses only temp dirs and fake data.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 VS=$here/../../scripts/version.sh

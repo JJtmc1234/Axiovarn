@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # The sandbox's ABSOLUTE path contains /.worktrees/ and /.git-like/, as real worktrees do. Default clean must
 # still work, while BUILD=.git / .worktrees / .worktrees/x are refused. build/ always exists first.
 . "$(dirname "$0")/lib.sh"; new_sandbox ".worktrees/.git-like/sb" || { finish; exit 1; }

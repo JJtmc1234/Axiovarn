@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # CFLAGS is APPENDED to, never replaced: user CFLAGS (command line or environment), the kernel's own flags and
 # AX_CONFIG_CFLAGS all reach the compile line the (stub) kernel rule records in <builddir>/cflags.log.
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }

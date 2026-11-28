@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # `make test` builds a separate boot-test kernel+ISO in $(TEST_BUILD) with TEST_CFLAGS via a sub-make,
 # then runs axv-test on it. Owner: L02-W06. Uses lib.sh from L02-W07.
 # Run: AX_ROOT=<tree with Makefile+make/> bash tests/make/test_boot_test_build.sh
