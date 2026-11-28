@@ -51,9 +51,9 @@ residual not bounded|s/if (r.residual > len) {/if (0) {/
 bMaxPacketSize0 not validated|s/if (!ok) {/if (!ok \&\& 0) {/
 no Evaluate Context for FS|s/if (want != mps) {/if (0) {/
 no reclaim of EP0 ring|s/^\txhci_ring_reclaim(ring);.*$/\t(void)ring;/
-no health check before each command|s/^\tif (!ctrl_alive(x, port, what))$/\tif (0)/
-no health check before the EP0 doorbell|s/^\tif (!ctrl_alive(x, port, "ringing the EP0 doorbell"))$/\tif (0)/
-no health check before each port|s/^\t\tif (!ctrl_alive(x, i + 1, "scanning the port"))$/\t\tif (0)/
+no health check before each command|s/^\tif (!ctrl_alive(x, what))$/\tif (0)/
+no health check before the EP0 doorbell|s/^\tif (!ctrl_alive(x, "ringing the EP0 doorbell"))$/\tif (0)/
+no health check before each port|s/^\t\tif (!ctrl_alive(x, "scanning the port"))$/\t\tif (0)/
 Disable Slot sent to a dead controller|s/^\t\tif (!ctrl_dead(x))$/\t\tif (1)/
 failed device not counted|s/failed += enumerate_one(x, i);/(void)enumerate_one(x, i);/
 empty port counted as failure|s/return rc > 0 ? 0 : 1;/return 1;/
