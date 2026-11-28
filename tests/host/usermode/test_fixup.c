@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /* Host test: fixup table lookup and user range check (HOST, not QEMU). */
 #include <stdio.h>
+#include <sys/prctl.h>
 #include <ax/fixup.h>
 #include <ax/arch_user.h>
 static int fails;
 #define CHECK(name, cond) do { int ok = !!(cond); printf("AXV-TEST %s host-fixup.%s\n", ok ? "PASS" : "FAIL", name); if (!ok) fails++; } while (0)
 int main(void)
 {
+	prctl(PR_SET_DUMPABLE, 0);   /* host tests never leave core dumps */
 	printf("AXV-TEST BEGIN host-fixup\n");
 	const struct ax_fixup t[] = { { 0x1000, 0x1010 }, { 0x2000, 0x2008 }, { 0x3000, 0x3004 } };
 	const struct ax_fixup *e = t + 3;
