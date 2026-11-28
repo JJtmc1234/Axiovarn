@@ -185,6 +185,7 @@ static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
 
 int main(void)
 {
+    setvbuf(stdout, NULL, _IOLBF, 0);   /* a FAIL line must reach the log even if a later ASan abort kills the process (mutants die by name) */
     prctl(PR_SET_DUMPABLE, 0);   /* no core dumps from a crashing host test (L05 rule) */
     printf("AXV-TEST BEGIN syscall\n");
     ax_syscall_init(&ops);
@@ -196,6 +197,14 @@ int main(void)
         if (call(bad[i], 1, UBASE, 1) != -AX_ENOSYS) { ok = 0; printf("# nr=%llx not ENOSYS\n", (unsigned long long)bad[i]); }
         if (ax_syscall_lookup(bad[i])) ok = 0;
     }
+    /* the shared range predicate itself at every edge, FIRST in the run so a broken predicate fails by name before any copy can abort under ASan
+       (L04's host test checks the same header; these kill boundary mutants in THIS suite) */
+      check("range_min_minus1_rejected", !ax_user_range_ok(0xFFFFULL, 1));
+      check("range_min_accepted", ax_user_range_ok(0x10000ULL, 1));
+      check("range_max_minus1_len1_accepted", ax_user_range_ok(0x00007FFFFFFFF000ULL - 1, 1));
+      check("range_max_len1_rejected", !ax_user_range_ok(0x00007FFFFFFFF000ULL, 1));
+      check("range_max_len0_accepted_top_len0_accepted_past_top_len0_rejected", ax_user_range_ok(0x00007FFFFFFFF000ULL, 0) && ax_user_range_ok(0x0000800000000000ULL, 0) && !ax_user_range_ok(0x0000800000000001ULL, 0));
+      check("range_len_overflow_rejected_by_name", !ax_user_range_ok(0x400000ULL, ~0ULL) && !ax_user_range_ok(0x400000ULL, 1ULL << 63) && !ax_user_range_ok(0x7FFFFFFFE000ULL, 0x1001ULL) && !ax_user_range_ok(~0ULL - 7, 16));
     check("out_of_range_nr_is_enosys", ok);
     check("nr_0x100000001_does_not_alias_write", call(0x100000001ULL, 1, UBASE, 1) == -AX_ENOSYS && conlen == 0);
     /* hole inside the Linux range (300): ENOSYS, hook fires once. Reserved/out-of-range nrs are ENOSYS without a hook call (no per-nr slot). */
@@ -370,7 +379,17 @@ int main(void)
         g.arg[0] = 0xFFFF800000000000ULL; check("mmap_fixed_kernel_half_enomem", ax_syscall_dispatch(&g) == -AX_ENOMEM);
         g.arg[0] = AX_USER_TOP - 4096; check("mmap_fixed_past_top_enomem", ax_syscall_dispatch(&g) == -AX_ENOMEM);
         g.arg[0] = 0x20010800ULL; check("mmap_fixed_unaligned_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
-        g.arg[3] = 0x100022; g.arg[0] = 0x1000; check("mmap_fixed_noreplace_below_min_eperm", ax_syscall_dispatch(&g) == -AX_EPERM); }
+        g.arg[3] = 0x100022; g.arg[0] = 0x1000; check("mmap_fixed_noreplace_below_min_eperm", ax_syscall_dispatch(&g) == -AX_EPERM);
+        /* boundaries of the shared predicate seen through FIXED mmap: MIN = 0x10000 (first valid), MAX = 0x7FFFFFFFF000 (first invalid for len > 0) */
+        #define MMAP_FIXED_AT(a, l) ({ g.arg[3] = 0x32; g.arg[0] = (a); g.arg[1] = (l); ax_syscall_dispatch(&g); })
+        check("mmap_fixed_at_exactly_min_0x10000_ok", MMAP_FIXED_AT(0x10000ULL, 4096) == 0x7000);
+        check("mmap_fixed_just_below_min_0xf000_eperm", MMAP_FIXED_AT(0xF000ULL, 4096) == -AX_EPERM);
+        check("mmap_fixed_ending_exactly_at_max_ok", MMAP_FIXED_AT(0x00007FFFFFFFF000ULL - 4096, 4096) == 0x7000);
+        check("mmap_fixed_one_byte_past_max_enomem", MMAP_FIXED_AT(0x00007FFFFFFFF000ULL - 4096, 4097) == -AX_ENOMEM);
+        check("mmap_fixed_starting_at_max_len1_enomem", MMAP_FIXED_AT(0x00007FFFFFFFF000ULL, 1) == -AX_ENOMEM);
+        check("mmap_fixed_len_overflow_enomem", MMAP_FIXED_AT(0x400000ULL, ~0ULL) == -AX_ENOMEM && MMAP_FIXED_AT(0x400000ULL, 1ULL << 63) == -AX_ENOMEM);
+        #undef MMAP_FIXED_AT
+      }
       check("close_passthrough", call(AX_SYS_close, 9, 0, 0) == 0 && rec[0] == 9);
       check("dup_passthrough", call(AX_SYS_dup, 4, 0, 0) == 104);
       memcpy(um + 3800, "/bin/sh", 8);
