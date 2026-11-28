@@ -117,14 +117,7 @@
 
 struct ax_regs;                       /* ax/cpu.h (L04) */
 
-/* L04 timer contract, repeated here so this header does not depend on which ax/time.h
- * (L04's timer API, L07's wall-clock stub, or the merged superset) is on the path.
- * Identical prototypes are legal C. Delete this block once L04's ax/time.h is on main
- * and include <ax/time.h> instead. */
-uint64_t ax_ticks(void);
-uint32_t ax_timer_hz(void);
-void ax_timer_set_tick_hook(struct ax_regs *(*hook)(struct ax_regs *frame));
-
+#include <ax/time.h>              /* L04: ax_ticks, ax_timer_hz, ax_timer_set_tick_hook */
 
 #define AX_SCHED_SLICE_TICKS  10      /* default time slice (100 ms at 100 Hz) */
 #define AX_WAIT_FOREVER       (~0ULL)
