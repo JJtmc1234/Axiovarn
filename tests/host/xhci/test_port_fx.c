@@ -18,6 +18,7 @@
 
 /* ---- shims for the kernel names the three sources use ---- */
 static struct fakexhci *FX_CUR;
+static int dead_cmds;   /* commands handed to the ring layer while USBSTS shows HCH/HSE, see __wrap_xhci_cmd_submit */
 static int n_warn, n_info; static char last_warn[256]; static int hse_after_info;   /* arm: HSE right after the next INFO line */
 void printk(const char *f, ...) { (void)f; }
 void ax_log(int level, const char *fmt, ...)
