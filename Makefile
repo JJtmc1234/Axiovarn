@@ -38,6 +38,8 @@ export AXV_ISO    = $(ISO)
 export AXV_BUILD  = $(BUILD)
 export AXV_CONFIG = $(CONFIG)
 
+space := $(subst ,, )
+
 # Verbosity: default quiet ("  CC foo.o"), V=1 prints full commands.
 ifeq ($(V),1)
   Q :=
@@ -58,12 +60,52 @@ $(error run clean/distclean as the only goal)
 endif
 endif
 
-# Refuse to clean a dangerous BUILD (empty, /, $(HOME), the source tree or its parent).
+# ---- clean safety guard (owner: L02-W01) ---------------------------------------------------
+# clean/distclean delete paths given by the user (BUILD, CONFIG). Refuse anything that is not clearly ours:
+#  * BUILD that exists must resolve (symlinks followed) STRICTLY inside the source tree and hold no
+#    git-tracked files, OR lie outside the tree and contain the marker $(BUILD)/.axiovarn-build that
+#    our own build writes. A BUILD that does not exist is fine (nothing to remove).
+#  * CONFIG (distclean) must be a plain file path inside the source tree, not a directory, not tracked.
+# Paths with spaces or quotes are not supported and are refused.
+ax_src := $(realpath $(CURDIR))
 ifneq ($(filter clean distclean,$(MAKECMDGOALS)),)
-ax_build_abs := $(abspath $(if $(strip $(BUILD)),$(BUILD),/))
-ax_unsafe    := / $(abspath $(CURDIR)) $(abspath $(CURDIR)/..) $(abspath $(HOME))
-ifneq ($(filter $(ax_build_abs),$(ax_unsafe)),)
-$(error refusing to clean BUILD='$(BUILD)' ($(ax_build_abs)); set BUILD to a dedicated directory)
+ifeq ($(strip $(BUILD)),)
+$(error refusing to clean: BUILD is empty)
+endif
+ifneq ($(or $(findstring ',$(BUILD)),$(findstring $(space),$(strip $(BUILD)))),)
+$(error refusing to clean: BUILD='$(BUILD)' contains a quote or space)
+endif
+ax_b := $(realpath $(BUILD))
+ifneq ($(ax_b),)
+ax_b_inside := $(patsubst $(ax_src)/%,inside,$(ax_b))
+ifeq ($(ax_b_inside),inside)
+ifneq ($(or $(findstring /.git/,$(ax_b)/),$(findstring /.worktrees/,$(ax_b)/)),)
+$(error refusing to clean BUILD='$(BUILD)': it is or contains .git or .worktrees)
+endif
+ifneq ($(strip $(shell git -C '$(ax_src)' ls-files -- '$(ax_b)' 2>/dev/null | head -n 1)),)
+$(error refusing to clean BUILD='$(BUILD)': it contains git-tracked source files)
+endif
+else ifeq ($(wildcard $(ax_b)/.axiovarn-build),)
+$(error refusing to clean BUILD='$(BUILD)' ($(ax_b)): it is not inside the source tree and has no .axiovarn-build marker)
+endif
+endif
+endif
+ifneq ($(filter distclean,$(MAKECMDGOALS)),)
+ifeq ($(strip $(CONFIG)),)
+$(error refusing to distclean: CONFIG is empty)
+endif
+ifneq ($(or $(findstring ',$(CONFIG)),$(findstring $(space),$(strip $(CONFIG)))),)
+$(error refusing to distclean: CONFIG='$(CONFIG)' contains a quote or space)
+endif
+ax_c := $(abspath $(CONFIG))
+ifneq ($(patsubst $(ax_src)/%,inside,$(ax_c)),inside)
+$(error refusing to distclean: CONFIG='$(CONFIG)' ($(ax_c)) is not a file inside the source tree)
+endif
+ifneq ($(wildcard $(CONFIG)/.),)
+$(error refusing to distclean: CONFIG='$(CONFIG)' is a directory)
+endif
+ifneq ($(strip $(shell git -C '$(ax_src)' ls-files -- '$(ax_c)' 2>/dev/null | head -n 1)),)
+$(error refusing to distclean: CONFIG='$(CONFIG)' is a git-tracked file)
 endif
 endif
 
@@ -141,6 +183,7 @@ $(CONFIG):
 $(AX_CONFIG_MK) $(AX_AUTOCONF_H) &: $(CONFIG) scripts/genconfig.py
 	@$(call ax_need,scripts/genconfig.py,L02-W05)
 	$(call ax_say,GEN,$(AX_CONFIG_MK))
+	$(Q)mkdir -p '$(BUILD)' && touch '$(BUILD)/.axiovarn-build'
 	$(Q)python3 scripts/genconfig.py --config $(CONFIG) --mk $(AX_CONFIG_MK) --header $(AX_AUTOCONF_H)
 
 scripts/genconfig.py: ;
@@ -156,6 +199,7 @@ version: $(AX_VERSION_H)
 
 $(AX_VERSION_H): FORCE
 	@$(call ax_need,scripts/version.sh,L02-W10)
+	$(Q)mkdir -p '$(BUILD)' && touch '$(BUILD)/.axiovarn-build'
 	$(Q)CONFIG='$(CONFIG)' BUILD='$(BUILD)' scripts/version.sh
 
 FORCE:
