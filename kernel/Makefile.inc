@@ -23,7 +23,9 @@ KCFLAGS_BASE := --target=$(KTARGET) -std=gnu11 -ffreestanding -fno-stack-protect
     -fno-pic -fno-pie -fno-builtin -mno-red-zone -mno-sse -mno-mmx -mno-80387 \
     -mcmodel=kernel -Wall -Wextra -O2 -g -MMD -MP -I$(KERNEL_DIR)/include
 CFLAGS  ?=
-KLDFLAGS_BASE := -nostdlib -static -z max-page-size=0x1000 -T $(KLINKER) --no-dynamic-linker
+# Config feed from the top-level Makefile (L02): -I$(BUILD)/generated -include ax/autoconf.h
+AX_CONFIG_CFLAGS ?=
+KLDFLAGS_BASE := -nostdlib -static -z max-page-size=0x1000 -T $(KLINKER) --no-dynamic-linker --fatal-warnings
 LDFLAGS ?=
 
 KSRC := $(shell find $(KERNEL_DIR) -name '*.c' 2>/dev/null | sort)
@@ -31,7 +33,7 @@ KOBJ := $(patsubst $(KERNEL_DIR)/%.c,$(BUILD)/kobj/%.o,$(KSRC))
 
 $(BUILD)/kobj/%.o: $(KERNEL_DIR)/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(KCFLAGS_BASE) $(CFLAGS) -c $< -o $@
+	$(CC) $(KCFLAGS_BASE) $(CFLAGS) $(AX_CONFIG_CFLAGS) -c $< -o $@
 
 $(KERNEL): $(KOBJ) $(KLINKER)
 	@test -n "$(KOBJ)" || { echo "error: no .c files under $(KERNEL_DIR)/" >&2; exit 1; }
