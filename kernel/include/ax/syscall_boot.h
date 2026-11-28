@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* The boot ops table of the syscall dispatcher (T014/T008, L05-W10). See docs/BOOT-OPS.md.
  *
  * ax_syscall_boot_init() installs the table built ONLY from backends that exist in main. It needs neither the heap

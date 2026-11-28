@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Boot ops table for the syscall dispatcher (L05-W10). Only backends that EXIST IN MAIN are wired; see docs/BOOT-OPS.md
  * for every slot (present or absent, owner). Absent slots stay NULL on purpose: the dispatcher returns -ENOSYS rather
  * than a fake result.
