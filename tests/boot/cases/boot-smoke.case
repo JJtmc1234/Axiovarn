@@ -1,0 +1,8 @@
+# Kernel prints its banner on serial. AXV_ISO points at the ISO under test.
+name=boot-smoke
+image=${AXV_ISO}
+timeout=60
+expect_banner=Axiovarn kernel booted
+accel=auto
+memory=256M
+smp=1
