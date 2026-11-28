@@ -59,10 +59,11 @@ __attribute__((weak)) int xhci_rings_init(struct ax_xhci *x, u32 cmd_trbs, u32 e
 }
 __attribute__((weak)) void xhci_rings_free(struct ax_xhci *x) { (void)x; }
 /* Loud default: a build without xhci_port.c must not report a working controller with zero ports. */
-__attribute__((weak)) void xhci_enumerate_ports(struct ax_xhci *x)
+__attribute__((weak)) int xhci_enumerate_ports(struct ax_xhci *x)
 {
-    x->port_layer_missing = true;
+    (void)x;
     printk("xhci: port layer not built in\n");
+    return -1;
 }
 __attribute__((weak)) void xhci_ports_free(struct ax_xhci *x) { (void)x; }
 
@@ -414,13 +415,16 @@ int xhci_bringup(struct ax_xhci *x)
         x->state = XHCI_ST_FAILED;
         return -1;
     }
-    xhci_enumerate_ports(x);
-    if (x->port_layer_missing) {
+    r = xhci_enumerate_ports(x);
+    if (r < 0) {                       /* controller unusable, or no port layer: do not report a working controller */
         xhci_shutdown(x);
         x->state = XHCI_ST_FAILED;
         return -1;
     }
-    return 0;
+    x->init_rc = r > 0 ? AX_XHCI_E_ENUM : AX_XHCI_OK;
+    if (r > 0)
+        printk("xhci: %d attached device(s) failed to enumerate\n", r);
+    return x->init_rc;
 }
 
 static struct ax_xhci g_xhci;
@@ -431,7 +435,7 @@ int ax_xhci_init(void)
     int r;
 
     if (x->state == XHCI_ST_RUNNING)
-        return AX_XHCI_OK;
+        return x->init_rc;
     if (x->state != XHCI_ST_NONE) {
         printk("xhci: init already failed, not retrying\n");
         return -1;
@@ -446,10 +450,10 @@ int ax_xhci_init(void)
         return r;
     }
     r = xhci_bringup(x);
-    if (r != 0) {
+    if (r != 0 && r != AX_XHCI_E_ENUM) {
         xhci_core_teardown(x);
         x->state = XHCI_ST_FAILED;
         return r;
     }
-    return AX_XHCI_OK;
+    return r;
 }

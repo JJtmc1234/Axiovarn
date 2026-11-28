@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* AXSRC: kernel/drivers/usb/xhci_core.c */
+/* AXFLAGS: -Ikernel/drivers/usb */
 /* MOCK: xhci_core.c (W05) against W08's fake xHCI (fakexhci.c, modelled from the spec, not from this driver).
  * Needs tests/host/xhci/fakexhci.{c,h} (agent/L01-W08-xhci) and is built by tests/host/xhci/run.sh from there.
  * Guest memory is host memory with phys == virt, taken below 4 GiB (MAP_32BIT) so AX_DMA_32BIT is honest. */
@@ -22,7 +23,7 @@ int ax_pci_enable(const struct ax_pci_dev *d, u16 b) { (void)d; (void)b; return 
 void *ax_pci_map_bar(const struct ax_pci_dev *d, int b) { (void)d; (void)b; return NULL; }
 uint64_t ax_phys_to_bus(uint64_t p) { return p; }
 
-#define ARENA (4u << 20)
+#define ARENA (8u << 20)
 static uint8_t *arena; static size_t used; static int live, bad_free, nonlow;
 struct blk { void *v; size_t sz; int live; } blks[32]; static int nblk;
 void *ax_dma_alloc_flags(size_t size, size_t align, uint32_t flags, uint64_t *phys)
@@ -95,6 +96,16 @@ int main(void)
     CHECK(r < 0 && log_lines == 1 && live == 0); done();
     fx_cfg_default(&c); c.pagesize = 2; r = setup(&c);
     CHECK(r < 0 && log_lines == 1 && live == 0); done();
+    /* W08's stricter always-on and optional checks: pointer alignment, scratchpad array validity, 32-bit limit,
+     * 64-bit write order, legacy capability not first / absent */
+    fx_cfg_default(&c); c.scratchpads = 35; c.ac64 = 0; c.enforce_ac64 = 1; c.strict_order = 1; r = setup(&c);
+    CHECK_EQ(r, 0); CHECK_EQ(xhci_start(&X), 0); clean(); done(); CHECK(live == 0 && bad_free == 0);
+    fx_cfg_default(&c); c.scratchpads = 1023; r = setup(&c);                       /* largest scratchpad count */
+    CHECK_EQ(r, 0); CHECK_EQ(xhci_start(&X), 0); clean(); done(); CHECK(live == 0 && bad_free == 0);
+    fx_cfg_default(&c); c.legacy_handoff = 1; c.xecp_layout = 1; c.bios_release_us = 3000; r = setup(&c);   /* legacy cap second at 0x3010 */
+    CHECK_EQ(r, 0); CHECK_EQ(log_lines, 1); clean(); done();
+    fx_cfg_default(&c); c.legacy_handoff = 1; c.xecp_layout = 2; r = setup(&c);                               /* no legacy cap at all */
+    CHECK_EQ(r, 0); CHECK_EQ(log_lines, 1); clean(); done();
     fx_cfg_default(&c); c.legacy_handoff = 1; c.xecp_mode = 1; r = setup(&c);
     CHECK(r == 0 && log_lines == 2); done();
     fx_cfg_default(&c); c.legacy_handoff = 1; c.xecp_mode = 2; r = setup(&c);

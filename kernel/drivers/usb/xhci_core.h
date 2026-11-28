@@ -40,7 +40,7 @@ struct ax_xhci {
     void *rings;
     u8 state;                           /* XHCI_ST_* */
     bool mapped;                        /* mmio came from ax_pci_map_bar and must be unmapped */
-    bool port_layer_missing;            /* set by the weak default of xhci_enumerate_ports: xhci_port.c not linked */
+    int init_rc;                        /* status ax_xhci_init reports on a repeat call */
 };
 
 enum { XHCI_ST_NONE = 0, XHCI_ST_SETUP = 1, XHCI_ST_RUNNING = 2, XHCI_ST_FAILED = 3 };
@@ -120,6 +120,8 @@ int xhci_bringup(struct ax_xhci *x);
 /* ---- slice hooks (weak no-op defaults live in xhci_core.c; the owner's strong definition overrides) ---- */
 int  xhci_rings_init(struct ax_xhci *x, u32 cmd_trbs, u32 ev_trbs);   /* W06: 0 or negative, one log line */
 void xhci_rings_free(struct ax_xhci *x);                              /* W06: x->rings = NULL afterwards */
-void xhci_enumerate_ports(struct ax_xhci *x);                         /* W07: never fails the init */
+/* W07: returns the number of ports where a device was attached but enumeration failed (0 = all good, also when
+ * nothing is attached), or -1 if the controller itself is unusable (halted, HSE). An empty port is not an error. */
+int  xhci_enumerate_ports(struct ax_xhci *x);
 void xhci_ports_free(struct ax_xhci *x);                              /* W07: Disable Slot (best effort), free per-device memory; safe twice */
 #endif

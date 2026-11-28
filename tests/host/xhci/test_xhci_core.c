@@ -3,6 +3,8 @@
  * an in-file xHCI register model (written from the spec tables, with HCRST/CNR/HCH/legacy-handoff behaviour and
  * fault knobs) behind the ax_xhci_hw hooks, and a mock DMA allocator with size tracking and a fail-Nth injector.
  * It is not hardware and says so in its output. W08's fake xHCI model replaces the register model later. */
+/* AXSRC: kernel/drivers/usb/xhci_core.c */
+/* AXFLAGS: -Ikernel/drivers/usb */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -177,8 +179,9 @@ static char order[32]; static int rings_fail;
 static void rec(char c) { size_t n = strlen(order); if (n < sizeof order - 1) { order[n] = c; order[n + 1] = 0; } }
 int xhci_rings_init(struct ax_xhci *x, u32 a, u32 b) { (void)x; (void)a; (void)b; rec((M.cmd & XHCI_CMD_RS) ? '!' : 'I'); return rings_fail ? -1 : 0; }
 void xhci_rings_free(struct ax_xhci *x) { (void)x; rec('F'); }
+static int enum_rc __attribute__((unused));   /* what the port slice reports: failed-device count, or -1 for a dead controller */
 #ifndef XHCI_TEST_NOPORT
-void xhci_enumerate_ports(struct ax_xhci *x) { (void)x; rec((M.cmd & XHCI_CMD_RS) ? 'E' : '?'); }
+int xhci_enumerate_ports(struct ax_xhci *x) { (void)x; rec((M.cmd & XHCI_CMD_RS) ? 'E' : '?'); return enum_rc; }
 void xhci_ports_free(struct ax_xhci *x) { (void)x; rec('P'); }
 #endif
 
@@ -363,6 +366,21 @@ int main(void)
     order[0] = 0; xhci_shutdown(&X);
     CHECK(strcmp(order, "PF") == 0 && live_blocks() == 0 && bad_free == 0 && X.state == XHCI_ST_NONE && M.hch == 1);
     order[0] = 0; xhci_shutdown(&X); CHECK(order[0] == 0);                    /* idempotent, nothing called twice */
+    /* 14b. enumeration status contract: failed devices are reported but the controller stays up; -1 fails init */
+    c = C(); model_init(&c); arena_reset(); order[0] = 0; enum_rc = 2; log_lines = 0; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len;
+    r = xhci_bringup(&X);
+    CHECK(r == AX_XHCI_E_ENUM && X.state == XHCI_ST_RUNNING && X.init_rc == AX_XHCI_E_ENUM && M.hch == 0 && strstr(log_last, "failed to enumerate"));
+    CHECK(strcmp(order, "IE") == 0 && live_blocks() == 1);                    /* nothing torn down */
+    xhci_shutdown(&X); CHECK(live_blocks() == 0);
+    c = C(); model_init(&c); arena_reset(); order[0] = 0; enum_rc = 0; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len; r = xhci_bringup(&X);
+    CHECK(r == AX_XHCI_OK && X.init_rc == AX_XHCI_OK); xhci_shutdown(&X);     /* 0 failures (also: no device attached) */
+    c = C(); model_init(&c); arena_reset(); order[0] = 0; enum_rc = -1; memset(&X, 0, sizeof X);
+    X.hw = &HW; X.mmio_len = M.len; r = xhci_bringup(&X);
+    CHECK(r < 0 && r != AX_XHCI_E_ENUM && X.state == XHCI_ST_FAILED && live_blocks() == 0 && strcmp(order, "IEPF") == 0);
+    enum_rc = 0;
+
     c = C(); c.run = -1; model_init(&c); arena_reset(); order[0] = 0; log_lines = 0; memset(&X, 0, sizeof X);
     X.hw = &HW; X.mmio_len = M.len;
     CHECK(xhci_bringup(&X) < 0 && strcmp(order, "IPF") == 0 && live_blocks() == 0 && X.state == XHCI_ST_FAILED);
