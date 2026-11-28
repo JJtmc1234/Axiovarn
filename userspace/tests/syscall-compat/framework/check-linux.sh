@@ -24,6 +24,7 @@ _Static_assert(sizeof(struct ax_pollfd)==sizeof(struct pollfd), "pollfd size");
 _Static_assert(__builtin_offsetof(struct ax_pollfd,events)==__builtin_offsetof(struct pollfd,events), "pollfd events");
 _Static_assert(__builtin_offsetof(struct ax_pollfd,revents)==__builtin_offsetof(struct pollfd,revents), "pollfd revents");
 _Static_assert(sizeof(ax_fd_set)==sizeof(fd_set), "fd_set size");
+_Static_assert(__builtin_offsetof(ax_fd_set,fds_bits)==0 && sizeof(((ax_fd_set*)0)->fds_bits)==sizeof(((fd_set*)0)->fds_bits), "fd_set fds_bits");
 _Static_assert(sizeof(struct ax_rusage)==sizeof(struct rusage), "rusage size");
 _Static_assert(__builtin_offsetof(struct ax_rusage,ru_maxrss)==__builtin_offsetof(struct rusage,ru_maxrss), "rusage maxrss");
 _Static_assert(__builtin_offsetof(struct ax_rusage,ru_nivcsw)==__builtin_offsetof(struct rusage,ru_nivcsw), "rusage nivcsw");

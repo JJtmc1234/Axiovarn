@@ -10,7 +10,7 @@
 # Usage: run-qemu.sh [--iso PATH] [--timeout SEC]
 # Gate:  the real path only runs with AXT_QEMU_USERSPACE=1 (set by whoever builds an ISO with a
 #        userspace init that runs the groups and prints the axt output on serial). Without it, exit 3.
-# Expected guest protocol (to be agreed with L05/L08 when userspace exists): init runs every group
+# Expected guest protocol. PROPOSAL, UNTESTED, to be agreed with L05/L08 when an init runner exists: init runs every group
 #   binary, the axt output goes to the serial console, then init writes 0x10 (all groups fail=0) or
 #   0x11 to port 0xf4 (or reboot(POWER_OFF)). This script does not trust the exit code alone: it
 #   needs a "SUMMARY" line per group in the log, none with fail>0, and no "not ok" line.

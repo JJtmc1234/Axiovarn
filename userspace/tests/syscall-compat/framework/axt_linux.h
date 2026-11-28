@@ -33,7 +33,7 @@ struct ax_pollfd { int32_t fd; int16_t events; int16_t revents; };
 #define AX_POLLHUP 0x10
 #define AX_POLLNVAL 0x20
 #define AX_FD_SETSIZE 1024
-typedef struct { uint64_t bits[AX_FD_SETSIZE / 64]; } ax_fd_set; /* bit n: word n/64, bit n%64 */
+typedef struct { uint64_t fds_bits[AX_FD_SETSIZE / 64]; } ax_fd_set; /* bit n: word n/64, bit n%64 */
 
 /* ---- MISSING FROM abi_types.h: getrusage ---- */
 struct ax_rusage {
