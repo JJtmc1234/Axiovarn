@@ -1,0 +1,74 @@
+# Syscall ABI (x86-64)
+
+Status: draft by L05-W01 for T010. Header: `kernel/include/ax/syscall.h`. Check: `userspace/tests/abi-check`.
+Nothing here is QEMU-tested yet; no kernel syscall layer exists (T008 unclaimed).
+
+## Register convention
+Same as Linux x86-64, so unmodified musl `syscall_arch.h` applies.
+- Entry: `syscall` instruction from ring 3.
+- rax = syscall number. Arguments: rdi, rsi, rdx, r10, r8, r9 (max 6). Note r10, not rcx.
+- Return in rax. If rax is in [-4095, -1] it is `-errno`; otherwise it is the result.
+- rcx and r11 are clobbered by the instruction (return rip, rflags). All other registers are preserved.
+- No stack arguments. The kernel must not rely on the user stack at entry.
+
+## Number space
+| Range | Use |
+|---|---|
+| 0..511 | Linux-compatible. Same numbers and semantics as Linux x86-64. Only the subset in `AX_LINUX_SYSCALLS` may be implemented (105 now). |
+| 512..4095 | Reserved for future Linux numbers. Always ENOSYS. |
+| 4096..8191 | Axiovarn native. Empty. New native numbers are appended, never reused. |
+| above 8191 | Reserved. ENOSYS. |
+
+Linux-compatible numbers must never be repurposed. The x32 bit (0x40000000) is not supported: ENOSYS.
+Adding a syscall to the subset: add `X(name, nr)` to the header; `abi-check` verifies it against the host's `asm/unistd_64.h`.
+
+## errno
+Values are identical to Linux x86-64 (1..133), exposed as `AX_E*`. `AX_EWOULDBLOCK == AX_EAGAIN`, `AX_EDEADLOCK == AX_EDEADLK`. Kernel handlers return `-AX_Exxx`. Userspace libc maps negative returns in [-4095,-1] to errno.
+
+## ENOSYS policy
+- Any number not in the implemented table (unknown, reserved, in the Linux subset but not yet implemented, or out of range) returns `-AX_ENOSYS` (-38).
+- No signal is raised, no process kill. Callers (musl) fall back on ENOSYS.
+- The kernel should log once per number at debug level (rate limited) so missing syscalls are discoverable.
+- A listed-but-unimplemented subset entry is a gap to be closed, not an ABI promise; the dispatcher table (W10) tracks which are implemented.
+
+## Not defined here
+Dispatcher internals, handler signature, user pointer validation: W10, `docs/SYSCALL-KERNEL.md`. Struct layouts (stat, etc.) follow Linux x86-64 and will be listed when the first handler needing them lands.
+
+## Verification (HOST-TESTED)
+`python3 userspace/tests/abi-check/abi-check.py` compares numbers and errnos to `/usr/include/asm/unistd_64.h` and `asm-generic/errno*.h`. Also `compile-check.c` with gcc -std=c11 -Wall -Wextra -Werror.
+
+## Limits
+`AX_PATH_MAX` 4096 (including NUL), `AX_NAME_MAX` 255. Same as Linux.
+
+## DRAFT (NOT CONFIRMED by Archie/JJ): native process listing `ax_procinfo`
+Status: DRAFT. Nothing here is a decision until Archie/JJ confirm. Not in the header's `AX_NATIVE_SYSCALLS` table; the struct is in `abi_types.h` under a DRAFT marker. HOST-TESTED means only the layout asserts.
+
+Motivation: toybox `ps` needs process information and there is no procfs yet. The plan is a procfs with T009, after which this call is optional. This call needs no filesystem.
+
+- Number: 4096, name `ax_procinfo`. First native number; native numbers are appended, never reused.
+- Signature: `long ax_procinfo(uint32_t after_pid, struct ax_procinfo *buf, uint64_t buf_bytes, uint64_t flags)`; arguments in rdi, rsi, rdx, r10.
+- Iteration (cursor = last pid seen): the kernel writes records for all processes not yet reaped (zombies, state 3, are listed until their parent reaps them) with pid > `after_pid`, ascending pid order, as many whole records as fit in `buf_bytes`, and returns the record count. Start with `after_pid = 0`. Repeat with the pid of the last record until the return is 0. No snapshot guarantee across calls: a process may appear or vanish between calls; a pid is never repeated or reordered within one iteration.
+- Record `struct ax_procinfo`, 80 bytes, fixed layout, 8-byte aligned. `size` is sizeof the record the kernel wrote; callers must advance by `size`, not by their own sizeof, so a later version can append fields. Fields: `u32 size, pid, ppid, uid, gid, state` (0 running, 1 sleeping, 2 stopped, 3 zombie), `u32 nthreads, pad`, `u64 start_ns` (since boot), `u64 utime_ns, stime_ns, rss_bytes`, `char comm[16]` (NUL terminated, truncated name).
+- `flags`: must be 0 now. Non-zero returns `-AX_EINVAL` so that new flags can be added later.
+- Errors: `-AX_EFAULT` if `buf..buf+buf_bytes` is not within the user address limit (checked first; nothing written) or if a fault occurs while copying (records already copied may remain in the buffer: a partial write, with -AX_EFAULT returned); `-AX_EINVAL` if `buf_bytes < sizeof(struct ax_procinfo)` or `flags != 0`; `-AX_ENOSYS` from a kernel that does not implement it (standard policy), so `ps` can fall back to procfs. No other errors; processes the caller may not see are silently skipped (visibility policy is open: initially all processes are visible to all users).
+- Open questions: argv for `ps -f`; per-thread listing; a version without cursor semantics if pids can be reused.
+
+## Data layouts
+`kernel/include/ax/abi_types.h` defines the Linux x86-64 kernel ABI layouts used by the first syscalls: `ax_timespec`, `ax_timeval`, `ax_iovec`, `ax_stat` (144 bytes), `ax_utsname` (6x65), `ax_termios` (kernel layout, 36 bytes, NCCS 19) and `ax_winsize` with `AX_TCGETS`/`AX_TCSETS`/`AX_TIOCGWINSZ` etc., `ax_ksigaction` (32 bytes, for `rt_sigaction`, sigsetsize 8), `ax_siginfo` (128 bytes, payload union not modelled), `ax_dirent64` (getdents64 records), `AX_AT_*` auxv types, and `AX_O_*`, `AX_PROT_*`, `AX_MAP_*`, `AX_AT_FDCWD`, `AX_WNOHANG`/`AX_WUNTRACED`. Note: `ax_termios` is the kernel's struct, not glibc's.
+
+Verified by `userspace/tests/abi-check/layout-check.sh`: static asserts on sizeof, member offsets and member sizes (and constant values) against the host's Linux uapi headers; `--negative` mutates a copy of the header and requires the check to fail. Not verifiable on this host: `AX_NSIG` (64; the uapi `NSIG` is the legacy 32); `ax_dirent64` is compared with glibc's `struct dirent64` (no kernel uapi header exists); `ax_siginfo` is compared for size and the first three fields only; struct `ax_procinfo` (draft) has no Linux counterpart. HOST-TESTED only.
+
+## reboot(2)
+`reboot` (169) is in the subset so init can end a QEMU test run. Args: magic1, magic2, cmd, arg. Wrong magic1 or magic2 (`AX_REBOOT_MAGIC2`, `2A`, `2B`, `2C` accepted) returns -AX_EINVAL; caller without privilege returns -AX_EPERM. Implemented commands: `AX_REBOOT_CMD_POWER_OFF`, `_HALT`, `_RESTART`. All others (CAD_ON/OFF, RESTART2, SW_SUSPEND, KEXEC) return -AX_EINVAL. Constants are in `abi_types.h`, checked against `<linux/reboot.h>`.
+
+## Rulings recorded from L05 (Archie's rulings via W14 test findings)
+- `ax_procinfo` lists all processes not yet reaped, zombies included.
+- `ax_procinfo` EFAULT: the range is checked against the user limit first; a fault while copying may leave a partial write, with -EFAULT returned. Same rule for other copy-out handlers.
+- `writev` with a total length over INT64_MAX returns -AX_EFAULT in Axiovarn (Linux returns -EINVAL). This is a deliberate deviation, ruled by L05; callers must not depend on either.
+- Registering a syscall number twice returns -AX_EEXIST (W10's dispatcher).
+
+## dev_t, mode bits, errno aliases
+`AX_MKDEV/AX_MAJOR/AX_MINOR` use the glibc/musl 64-bit `dev_t` encoding (major: bits 8-19 and 32-63 above 12 bits; minor: bits 0-7 and bits 20-43). `AX_S_IF*` and permission bits are the Linux values. `AX_ENOTSUP` is an alias of `AX_EOPNOTSUPP` (95). Verified by `libc-check.c` (table of 110 major/minor pairs against glibc `makedev`/`major`/`minor`) and `layout-check.c` (S_* against `<linux/stat.h>`).
+
+## Include rules
+`syscall.h` includes nothing. `abi_types.h` includes only `<stdint.h>` (compiler header) and compiles with `-ffreestanding -nostdinc`. Both are idempotent and safe in any order with headers that repeat the same `AX_E*`, `AX_NAME_MAX` or `AX_PATH_MAX` `#define` with identical values (errnos are plain macros, not an enum). Checked by `include-compat-check.c` (simulated other header) and `freestanding-check.sh`.
