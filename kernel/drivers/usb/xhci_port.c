@@ -4,7 +4,6 @@
  * Get Descriptor (8 bytes, then 18) on the EP0 control ring. No class drivers.
  * Every failure logs exactly one reason line, releases what it took, and moves on to the next port. */
 #include <ax/dma.h>
-#include <ax/io.h>
 #include <ax/log.h>
 #include <ax/xhci.h>
 #include "xhci_core.h"
@@ -296,10 +295,18 @@ static void enumerate_one(struct ax_xhci *x, int i)
 	/* bMaxPacketSize0: SuperSpeed encodes 2^n */
 	{
 		u32 dm = d[7];
-		u32 want = (speed >= 4) ? ((dm == 9) ? 512u : 0u) : dm;
+		u32 want = (speed >= 4) ? 512u : dm;
+		bool ok;
 
-		if (want == 0 || (speed < 4 && dm != 8 && dm != 16 && dm != 32 && dm != 64)) {
-			ax_log(AX_LOG_WARN, "xhci: port %d: invalid bMaxPacketSize0 %u\n", port, dm);
+		/* USB 2.0 5.5.3 / USB 3.x 9.6.1: LS 8; FS 8/16/32/64; HS 64; SS encodes 2^9 = 512 as 9 */
+		switch (speed) {
+		case 2:  ok = dm == 8; break;
+		case 1:  ok = dm == 8 || dm == 16 || dm == 32 || dm == 64; break;
+		case 3:  ok = dm == 64; break;
+		default: ok = dm == 9; break;
+		}
+		if (!ok) {
+			ax_log(AX_LOG_WARN, "xhci: port %d: invalid bMaxPacketSize0 %u for speed %u\n", port, dm, speed);
 			goto fail;
 		}
 		if (want != mps) {
