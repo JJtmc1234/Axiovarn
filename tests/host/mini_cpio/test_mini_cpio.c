@@ -2,10 +2,15 @@
 /* Host test for ax_mini_cpio_find. argv[1] = a real newc archive made by cpio, argv[2] = scratch dir.
  * The archive holds: ./init ("hello init\n"), ./sbin/tool, ./empty (0 bytes), ./etc/one ("x"), ./dir (directory). */
 #include <ax/mini_cpio.h>
+#include <sys/prctl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* A UBSan -fno-sanitize-recover failure aborts the process (SIGABRT). Make it non-dumpable before main so
+ * systemd-coredump never logs it or pops up a notification on the desktop. */
+__attribute__((constructor)) static void no_dump(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
@@ -147,6 +152,7 @@ int main(int argc, char **argv)
 		free(e);
 	}
 
+	free(real);
 	printf("mini_cpio: %d checks, %d failed\n", checks, fails);
 	return fails ? 1 : 0;
 }
