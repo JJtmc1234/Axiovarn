@@ -4,7 +4,8 @@
 # Usage: scripts/version.sh [-o FILE] [-c CONFIG] [--print|--string|--help]
 #   default      write build/generated/ax/version.h (only rewritten if content changed)
 #   -o FILE      output header path   (env AX_VERSION_H)
-#   -c CONFIG    config file to hash  (env CONFIG, default .config); missing => "none"
+#   -c CONFIG    fallback config file (env CONFIG, default .config)
+#   -m CONFIG_MK generated config (env AX_CONFIG_MK, default $BUILD/config.mk)
 #   --print      print KEY=VALUE lines instead of writing a header
 #   --string     print only the version string, e.g. 0.0.1-dev.42+g1a2b3c4-dirty
 #
@@ -16,6 +17,8 @@
 #                    time is never written, so version.h is stable between runs.
 #   BUILD            build dir, default build; if relative it is resolved against the
 #                    repo root (not the cwd). -o and -c paths are relative to the cwd.
+#   Config hash: sha256 of the normalized option lines (comments, blanks and order
+#   ignored) of config.mk if it exists, else of the fallback .config, else "none".
 #   Dirty check ignores build/, agents/, .config and .config.old (the config is
 #   covered by AX_CONFIG_HASH). N is the commit count of HEAD: shallow clones differ.
 #
@@ -29,6 +32,7 @@ BUILD=${BUILD:-build}
 case $BUILD in /*) ;; *) BUILD=$root/$BUILD ;; esac
 out=${AX_VERSION_H:-$BUILD/generated/ax/version.h}
 cfg=${CONFIG:-.config}
+mk=${AX_CONFIG_MK:-$BUILD/config.mk}
 mode=header
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -36,7 +40,8 @@ while [ $# -gt 0 ]; do
 	-c) [ $# -ge 2 ] || { echo "version.sh: -c needs an argument" >&2; exit 2; }; cfg=$2; shift ;;
 	--print) mode=print ;;
 	--string) mode=string ;;
-	-h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+	-m) [ $# -ge 2 ] || { echo "version.sh: -m needs an argument" >&2; exit 2; }; mk=$2; shift ;;
+	-h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 	*) echo "version.sh: unknown argument: $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -63,12 +68,13 @@ fi
 n=${AX_DEV_N:-$n}
 case $n in *[!0-9]*|'') echo "version.sh: bad AX_DEV_N '$n'" >&2; exit 2 ;; esac
 
-if [ -f "$cfg" ]; then
-	if command -v sha256sum >/dev/null 2>&1; then
-		chash=$(sha256sum < "$cfg" | cut -d' ' -f1)
-	else
-		chash=$(shasum -a 256 < "$cfg" | cut -d' ' -f1)
-	fi
+# Hash only the option lines, sorted, so comments and ordering do not change the hash.
+# config.mk: CONFIG_X=value. .config: CONFIG_X=value and "# CONFIG_X is not set".
+sha256_() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
+if [ -f "$mk" ]; then
+	chash=$(LC_ALL=C grep -E '^CONFIG_' "$mk" | LC_ALL=C sort | sha256_ || true)
+elif [ -f "$cfg" ]; then
+	chash=$(LC_ALL=C grep -E '^(CONFIG_|# CONFIG_[A-Za-z0-9_]+ is not set$)' "$cfg" | LC_ALL=C sort | sha256_ || true)
 else
 	chash=none
 fi
