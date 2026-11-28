@@ -8,19 +8,24 @@
 # preempt.c/waitq.c need L04 time.h (ax_ticks, ax_timer_hz). Negative controls: --negative=pending|suspended.
 set -eu
 cd "$(dirname "$0")/../.."
-NEG=${1:-}; DEFS=-DAX_SCHED_SELFTEST; B=build/sched
+die() { echo "$(basename "$0"): error: $*" >&2; exit 70; }   # 70 = harness error; never 33 (pass) or 35 (test fail)
+if [ -n "${BUILD:-}" ]; then
+  case "$BUILD" in /*) ;; *) die "BUILD must be an absolute path (got '$BUILD')" ;; esac
+  [ -d "$(dirname "$BUILD")" ] || die "parent of BUILD does not exist: $(dirname "$BUILD")"
+fi
+NEG=${1:-}; DEFS=-DAX_SCHED_SELFTEST; B=${BUILD:-build/sched}; B0=$B
 case "$NEG" in
   "") ;;
-  --negative=pending)   DEFS="$DEFS -DAX_SCHED_TEST_NO_PENDING"; B=build/sched-neg-pending ;;
-  --negative=suspended) DEFS="$DEFS -DAX_SCHED_TEST_QUEUE_ON_CREATE"; B=build/sched-neg-suspended ;;
-  --negative=nofpu)     DEFS="$DEFS -DAX_SCHED_TEST_NO_FPU_SAVE"; B=build/sched-neg-nofpu ;;
-  --negative=staleintr) DEFS="$DEFS -DAX_SCHED_TEST_STALE_INTR"; B=build/sched-neg-staleintr ;;
-  --negative=badfpu)    DEFS="$DEFS -DAX_SCHED_TEST_BAD_FPU_DEFAULT"; B=build/sched-neg-badfpu ;;
+  --negative=pending)   DEFS="$DEFS -DAX_SCHED_TEST_NO_PENDING"; B=${B0}-neg-pending ;;
+  --negative=suspended) DEFS="$DEFS -DAX_SCHED_TEST_QUEUE_ON_CREATE"; B=${B0}-neg-suspended ;;
+  --negative=nofpu)     DEFS="$DEFS -DAX_SCHED_TEST_NO_FPU_SAVE"; B=${B0}-neg-nofpu ;;
+  --negative=staleintr) DEFS="$DEFS -DAX_SCHED_TEST_STALE_INTR"; B=${B0}-neg-staleintr ;;
+  --negative=badfpu)    DEFS="$DEFS -DAX_SCHED_TEST_BAD_FPU_DEFAULT"; B=${B0}-neg-badfpu ;;
   *) echo "usage: $0 [--negative=pending|suspended|nofpu|staleintr|badfpu]" >&2; exit 64 ;;
 esac
-mkdir -p "$B"; rm -f "$B"/kobj/sched/sched_selftest.o "$B"/kobj/sched/sched.o
-make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf"
-KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >/dev/null 2>&1
+mkdir -p "$B" || die "cannot create build dir $B"; rm -f "$B"/kobj/sched/sched_selftest.o "$B"/kobj/sched/sched.o
+make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf" || die "kernel build failed"
+BUILD="$B" KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >"$B/mkiso.log" 2>&1 || { tail -5 "$B/mkiso.log" >&2; die "scripts/mkiso.sh failed (log: $B/mkiso.log)"; }
 rc=0
 ISO="$B/axiovarn.iso" timeout 60 scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?
 grep -a 'AXV-TEST' "$B/serial.log" | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' || true
