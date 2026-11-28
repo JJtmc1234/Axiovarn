@@ -154,9 +154,10 @@ static char big[4 << 20];   /* 4 MiB scratch (bss) */
 
 /* ================= creation: socketpair ================= */
 // AXT-TEST: aa_process_not_dumpable
-// AXT-COVERS: prctl
+// AXT-COVERS: none
 // AXT-EVIDENCE: HOST-ORACLE
 AXT_TEST(aa_process_not_dumpable) {   /* first test: no core file / no coredump notification can come from this process */
+    ignore_sigpipe();   /* process-wide for the whole group: a plain write() to a socket whose peer is gone gives EPIPE and cannot kill the runner */
     AXT_EXPECT_EQ(axt_syscall5(157 /* prctl */, 4 /* PR_SET_DUMPABLE */, 0, 0, 0, 0), 0);
     AXT_EXPECT_EQ(axt_syscall5(157, 3 /* PR_GET_DUMPABLE */, 0, 0, 0, 0), 0);
 }
