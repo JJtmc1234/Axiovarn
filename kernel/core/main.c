@@ -10,10 +10,12 @@
 #ifdef AX_SCHED_BOOT
 #include <ax/sched_boot.h>
 #endif
+#include <ax/klog.h>
 
 void kmain(void)
 {
 	serial_init();
+	klog_init();   /* static ring, no allocator; banner below stays the first line */
 	printk("Axiovarn kernel booted\n");
 	arch_init();                    /* GDT/IDT, mm bring-up (AX_ARCH_ENABLE_MM) */
 	random_boot_init();             /* L16 T020: seed the RNG, before anything needs random bytes */
@@ -24,6 +26,9 @@ void kmain(void)
 	ax_sched_boot_init();
 #endif
 	bootcheck_run();
+#ifdef CONFIG_KLOG_DEBUG
+	klog_dump_json();
+#endif
 	bootcheck_finish();
 	for (;;)
 		__asm__ volatile("hlt");
