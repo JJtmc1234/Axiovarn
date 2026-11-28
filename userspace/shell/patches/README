@@ -1,0 +1,4 @@
+Patches applied by build.sh to the pristine dash 0.5.12 tree (`patch -p1`, in lexical order).
+Currently EMPTY on purpose: dash builds unpatched. The only source changes are done by build.sh itself:
+signames.c is replaced by our original userspace/shell/signames.c and the `signames.c: mksignames` rule is
+removed from src/Makefile.in (so Bash's GPL mksignames is never compiled). Put any future *.patch here.
