@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Axiovarn initramfs builder: manifest -> cpio newc ("070701"). No root needed.
 
 Usage: mkrootfs.py [--manifest M] [--root REPO] [--out FILE] [--allow-missing]

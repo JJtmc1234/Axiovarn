@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Host verification: list + extract the image (as the current user, no root) and
 # compare every regular file to its source. Usage: verify.sh <initramfs.cpio> [repo-root] [manifest]
 set -eu

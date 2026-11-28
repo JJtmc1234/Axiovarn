@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # userspace/tools/build.sh (owner L05-W06): build toybox static against Axiovarn's musl.
 #
 # STATUS: HOST-BUILT 2026-11-28 after Q93 option A (3 builds, identical sha256). NOT QEMU-TESTED.

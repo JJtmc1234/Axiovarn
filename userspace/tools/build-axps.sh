@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Build axps against Axiovarn's musl (static) as build/userspace/tools/ps, and
 # run its host test against a MOCK kernel. Usage: build-axps.sh [--test-only]
 # Needs the musl sysroot (userspace/musl/build.sh). HOST-TESTED against a mock only.

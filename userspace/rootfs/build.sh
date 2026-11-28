@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # userspace/rootfs/build.sh (owner L05-W06): build the initramfs (cpio newc).
 # Called by userspace/Makefile.inc with BUILD and OUT in the environment.
 #   BUILD  build dir (default build). layout.manifest sources "build/..." are

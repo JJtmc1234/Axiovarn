@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Regenerate the notice files in this directory from the REAL upstream tarballs.
 Nothing is retyped: license files are copied byte for byte, and per-file notices are
 the leading comment block of each musl source file, deduplicated by exact text.

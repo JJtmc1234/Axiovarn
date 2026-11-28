@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* axps: list processes through native syscall ax_procinfo (4096). MIT.
  * Original Axiovarn code (L05-W06). Spec: docs/SYSCALL-ABI.md, struct in
  * kernel/include/ax/abi_types.h. The kernel side does not exist yet.
