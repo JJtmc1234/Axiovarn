@@ -37,3 +37,10 @@ W15 standby: integration run when L06 and L08 land (make iso && make run && make
 - build/ holds all output. `make clean` removes only build/. `make distclean` also removes .config (never source files).
 - `make test` passes the delegate's exit code through unchanged (smoke.sh: 0 pass, 1 fail, 2 timeout; axv-test: 0 only if all pass).
 - Variables handed to delegates via env: AXV_ISO, AXV_BUILD, AXV_CONFIG (=$(CONFIG)), plus ISO, KERNEL, BUILD.
+
+## Archie scope additions (2026-11-28)
+- Profiles: configs/qemu_defconfig, configs/vulcanus_defconfig, configs/mother_defconfig (plus x86_64_defconfig). `make <name>_defconfig` selects one. W02 owns them.
+- oldconfig fills missing keys from defconfig and keeps existing values (non-interactive). W03 owns.
+- `make modules` is a STUB: prints that there are no loadable modules yet, exits 0. W06 implements, W08 must say "stub" plainly in docs/build.md.
+- Kconfig tool: small original Python tool (axconfig.py). Any imported tool needs a license check first.
+- Deliver to Archie: the branch plus real output of every target run.
