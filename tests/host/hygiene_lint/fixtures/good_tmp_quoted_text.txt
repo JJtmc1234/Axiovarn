@@ -1,0 +1,4 @@
+#!/bin/sh
+echo "never redirect > /tmp/x or use tee /tmp/y"
+case "$B" in /tmp|/tmp/*) echo refuse;; esac
+check "no /tmp default" 0

@@ -57,19 +57,48 @@ hits=$(for f in $files; do
 		}
 		return trim(out)
 	}
-	function badvars(cut,   n, tk, k, tok, vs, nv, va, first, last, ok, bad) {
+	BEGIN { curown = 0 }
+	function cdscan(str,   t, tg, own) {              # track whether the current directory is one the script made ("cd $mktemp_var")
+		t = str
+		while (match(t, /(^|[;&|( \t])cd[ \t]+[^ \t;&|)]+/)) {
+			tg = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+			sub(/^[;&|( \t]*cd[ \t]+/, "", tg); gsub(/["\x27]/, "", tg)
+			own = (tg ~ /\$/ && tg !~ /\$\(/ && badvars(tg) == "") ? 1 : 0
+			curown = own
+		}
+	}
+	function cmdcut(cmd,   out, i, c, depth) {         # command arguments up to a top-level semicolon, ampersand, pipe, close-paren, quote or newline; spaces inside $( ... ) become \001
+		out = ""; depth = 0
+		for (i = 1; i <= length(cmd); i++) {
+			c = substr(cmd, i, 1)
+			if (c == "(") depth++
+			else if (c == ")") { if (depth == 0) break; depth-- }
+			else if (depth == 0 && (c == ";" || c == "&" || c == "|" || c == "`" || c == "\x27" || c == "\n")) break
+			if (depth > 0 && (c == " " || c == "\t")) c = "\001"
+			out = out c
+		}
+		return out
+	}
+	function tailafter(tok,   i, c, depth) {           # text after the parenthesis that closes the leading $( of tok
+		depth = 0
+		for (i = 2; i <= length(tok); i++) { c = substr(tok, i, 1); if (c == "(") depth++; else if (c == ")") { depth--; if (depth == 0) return substr(tok, i + 1) } }
+		return tok
+	}
+	function badvars(cut,   n, tk, k, tok, vs, nv, va, first, last, ok, bad, tl, vref, rest2) {
 		n = split(cut, tk, /[ \t]+/); bad = ""
 		for (k = 1; k <= n; k++) {
 			tok = tk[k]; if (tok == "" || tok == "--" || tok ~ /^-/) continue
 			gsub(/["\x27]/, "", tok)
 			if (tok ~ /(^|\/)\.\.(\/|$)/) { bad = bad (bad == "" ? "" : ",") ".."; continue }
+			if (tok ~ /^(\.|\.\/|\.\/\*|\*|\.\*|\.\/\.\*|\.\/\.)$/) { if (!curown) bad = bad (bad == "" ? "" : ",") "cwd"; continue }   # rm of the current directory: only after cd into a directory we made
+			if (tok ~ /\$\{[A-Za-z_0-9]+(%|#|\/|:[0-9])/) { bad = bad (bad == "" ? "" : ",") "param-expansion"; continue }   # ${v%/*} ${v#x} ${v/a/b} ${v:1}: a different path than v
 			if (tok !~ /\$/) continue                       # literal path: not a variable
 			vs = varsof(tok); nv = split(vs, va, " ")
 			first = va[1]; last = va[nv]; if (first == "") first = "?"      # $(cmd ...) / unparsable: never provable
-			if (tok ~ /^\$\(mktemp/) continue
+			if (tok ~ /^\$\(mktemp/) { tl = tailafter(tok); if (tl == "" || tl ~ /^\//) continue; bad = bad (bad == "" ? "" : ",") "mktemp-suffix"; continue }
 			ok = 0
 			if (first ~ /^[0-9@*#]+$/ || first == "?") ok = 0
-			else if (prov[first] && !loopv[first]) ok = 1
+			else if (prov[first] && !loopv[first]) { ok = 1; vref = tok; if (match(tok, /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)) { rest2 = substr(tok, RLENGTH + 1); if (rest2 != "" && rest2 !~ /^\//) ok = 0 } else ok = 0 }   # owned var + glued suffix is a SIBLING path
 			else if (uniq[last] && tok !~ /\/$/) ok = 1
 			if (ok && isempty[first] && tok !~ /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/) ok = 0   # may be empty: only the bare variable is safe, not a subpath
 			if (!ok) bad = bad (bad == "" ? "" : ",") first
@@ -145,13 +174,20 @@ hits=$(for f in $files; do
 					print F "\t" i "\tB\t" t "\t" nz(s)
 				}
 			}
-			if (DIS !~ /T/ && s ~ /(^|[^A-Za-z0-9_.\/-])\/tmp(\/|[ \t"\x27;)]|$)/ && s !~ /(never|guard|refus|reject|forbid|not under|die |error|echo|printf|usage)/ && s !~ /case[ \t].* in[ \t]+["]?\/tmp/ && s !~ /\/tmp[^ ]*\)[ \t]*(die|exit|return|echo)/ && s !~ /^[ \t]*(\/tmp|"?\/tmp)[^ ]*\)/) {
+			tred = 0; rr = s; roff = 0
+			while (match(rr, /(>>?|(^|[;&| \t])tee[ \t]+(-a[ \t]+)?)[ \t]*["\x27]?\/tmp(\/|[ \t"\x27;)]|$)/)) {
+				pre = substr(s, 1, roff + RSTART - 1); pq = pre; n1 = gsub(/"/, "", pq); pq = pre; n2 = gsub(/\x27/, "", pq)
+				if (n1 % 2 == 0 && n2 % 2 == 0) { tred = 1; break }
+				roff = roff + RSTART + RLENGTH - 1; rr = substr(rr, RSTART + RLENGTH)
+			}
+			s0 = s; gsub(/"[^"\/]*[A-Za-z][ \t][^"]*\/tmp[^"]*"/, "\"MSG\"", s0)     # prose label such as check "no /tmp default" is text, not a path
+			if (DIS !~ /T/ && (tred || s0 ~ /(^|[^A-Za-z0-9_.\/-])\/tmp(\/|[ \t"\x27;)]|$)/ && s !~ /(never|guard|refus|reject|forbid|not under|die |error|echo|printf|usage)/ && s !~ /case[ \t].* in[ \t]+["]?\/tmp/ && s !~ /\/tmp[^ ]*\)[ \t]*(die|exit|return|echo)/ && s !~ /^[ \t]*(\/tmp|"?\/tmp)[^ ]*\)/)) {
 				t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
 				print F "\t" i "\tT\t" t "\t" nz(s)
 			}
 			if (DIS !~ /A/ && s !~ /^[ \t]*#/) {
 				if (s ~ /(^|[;&|(` \t])find[ \t]/ && (s ~ /[ \t]-delete([ \t;)]|$)/ || s ~ /-exec(dir)?[ \t]+(\/[a-z\/]*\/)?rm[ \t]/)) {
-					fc = s; sub(/^.*find[ \t]+/, "", fc); nfc = split(fc, ft, /[ \t]+/); fp = ""
+					cdscan(substr(s, 1, index(s, "find"))); fc = s; sub(/^.*find[ \t]+/, "", fc); nfc = split(fc, ft, /[ \t]+/); fp = ""
 					for (q = 1; q <= nfc; q++) { if (ft[q] ~ /^[-(!]/) break; fp = fp " " ft[q] }
 					fb = badvars(fp); if (fb != "") print F "\t" i "\tA\tfind:" fb "\t" nz(s)
 				}
@@ -162,14 +198,17 @@ hits=$(for f in $files; do
 			}
 			rest = s; off = 0
 			while (match(rest, /(^|[;&|(`\x27" \t\\])(\/usr\/bin\/|\/bin\/)?rm[ \t]+(-[-A-Za-z]*[rR][-A-Za-z]*|--recursive)([ \t]|$)/)) {
-				cmd = substr(rest, RSTART + RLENGTH); rest = cmd
+				m0 = RSTART; ml = RLENGTH            # cdscan/badvars use match(): keep our own copies
+				cmd = substr(rest, m0 + ml); rest = cmd
+				cdscan(substr(s, 1, off + m0)); off = off + m0 + ml - 1
 				cls = (s ~ /(^|[ \t;&])trap[ \t]/) ? "C" : "A"
 				if (DIS ~ cls) continue
-				cut = cmd; gsub(/\$\(([A-Za-z_][A-Za-z0-9_]*)\)/, "${&}", cut); gsub(/\$\{\$\(/, "${", cut); gsub(/\)\}/, "}", cut); if (match(cut, /[;&|)`\x27]|\n/)) cut = substr(cut, 1, RSTART - 1)
+				cut = cmd; gsub(/\$\(([A-Za-z_][A-Za-z0-9_]*)\)/, "${&}", cut); gsub(/\$\{\$\(/, "${", cut); gsub(/\)\}/, "}", cut); cut = cmdcut(cut)
 				bad = badvars(cut)
 				if (bad != "") { for (fl in okflag) if (!badflag[fl] && flagok(bad, fl) && s ~ ("\\[[ \t]+\"?\\$\\{?" fl "\\}?\"?[ \t]+=[ \t]+\"?1\"?[ \t]+\\]")) bad = "" }
 				if (bad != "") print F "\t" i "\t" cls "\t" bad "\t" nz(s)
 			}
+			cdscan(s)
 		}
 	}' "$f"
 done)

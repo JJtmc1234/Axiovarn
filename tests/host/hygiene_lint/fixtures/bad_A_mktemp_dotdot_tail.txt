@@ -1,0 +1,2 @@
+#!/bin/sh
+rm -rf "$(mktemp -d)/../$1"
