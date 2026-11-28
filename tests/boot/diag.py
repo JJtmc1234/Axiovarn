@@ -16,6 +16,9 @@ shutdown/panic), 125 harness error (QMP unreachable).
 
 QEMU must be started with (W01, run.sh):
   -qmp unix:$AXV_RUN_DIR/qmp.sock,server=on,wait=off
+(if that path is >= 108 bytes QEMU refuses to start: put the socket at a short
+path such as /tmp/axv-<sha1(run-dir)[:12]>.sock and write that path to
+$AXV_RUN_DIR/qmp.path; diag.py reads qmp.path first)
   -no-reboot -d cpu_reset,guest_errors -D $AXV_RUN_DIR/qemu.log
 The -d log lets us tell a triple fault ("Triple fault" line) from a clean
 guest reset; without it a shutdown caused by guest-reset is reported as
@@ -75,6 +78,21 @@ def connect(path, wait=10.0):
             time.sleep(0.1)
 
 
+def sock_path(run_dir, override=None):
+    """QMP socket location: --socket, else the path stored in D/qmp.path
+    (used when D is too deep for the 107-byte sun_path limit), else D/qmp.sock."""
+    if override:
+        return override
+    try:
+        with open(os.path.join(run_dir, "qmp.path")) as f:
+            p = f.read().strip()
+        if p:
+            return p
+    except OSError:
+        pass
+    return os.path.join(run_dir, "qmp.sock")
+
+
 def serial_tail(run_dir, serial, n):
     p = serial or os.path.join(run_dir, "serial.log")
     try:
@@ -109,7 +127,7 @@ def cmd_dump(a):
     write(d, "serial-tail.txt", tail)
     info = {"cmd": "dump", "serial_tail_bytes": len(tail.encode())}
     try:
-        q = connect(os.path.join(d, "qmp.sock"), wait=a.wait)
+        q = connect(sock_path(d, a.socket), wait=a.wait)
     except (OSError, EOFError) as e:
         info.update(verdict="no-qmp", error=str(e))
         write_json(d, info)
@@ -136,12 +154,14 @@ def cmd_dump(a):
 def cmd_watch(a):
     d = a.run_dir
     try:
-        q = connect(os.path.join(d, "qmp.sock"), wait=a.wait)
+        q = connect(sock_path(d, a.socket), wait=a.wait)
     except (OSError, EOFError) as e:
         info = {"cmd": "watch", "verdict": "no-qmp", "error": str(e)}
+        if log_has_triple_fault(d):  # QEMU already exited: post-mortem from qemu.log
+            info.update(verdict="triple-fault", source="qemu.log")
         write_json(d, info)
         print(json.dumps(info))
-        return EXIT_HARNESS
+        return EXIT_CRASH if info["verdict"] == "triple-fault" else EXIT_HARNESS
     resets, verdict, reason = [], "ok", None
     ev = open(os.path.join(d, "events.jsonl"), "a")
     q.s.settimeout(None)
@@ -190,6 +210,7 @@ def main(argv=None):
         s = sub.add_parser(n)
         s.add_argument("--run-dir", required=True)
         s.add_argument("--serial")
+        s.add_argument("--socket", help="QMP socket (default: path in D/qmp.path, else D/qmp.sock)")
         s.add_argument("--wait", type=float, default=10.0, help="seconds to wait for qmp.sock")
         s.set_defaults(fn=fn)
         if n == "dump":
