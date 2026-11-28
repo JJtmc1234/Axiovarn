@@ -1,0 +1,39 @@
+#!/bin/sh
+# QEMU test: timer preemption, sleep, wait queues (T008, L05-W09). Builds into
+# ~/.cache/axiovarn/<id>/ (never /tmp). Needs clang, ld.lld, xorriso, limine, qemu, OVMF, KVM
+# (x2APIC via -cpu host: the xAPIC path needs ax_mmio_map, which does not exist yet).
+#   tests/qemu/preempt.sh            pass = QEMU rc 33 and no AXV-TEST FAIL
+#   tests/qemu/preempt.sh nohook     negative control: hook not installed, MUST fail with rc 35
+# Enabled via CFLAGS=-DAX_PREEMPT_SELFTEST LDFLAGS=--wrap=kmain, kernel/core/main.c untouched.
+# The test does its own LAPIC-only bring-up (arch_init faults in ACPI); if arch_init.c still gets linked it is unused.
+# Needs L04's timer units in the tree (kernel/arch/x86_64/time.c); without them preempt.c is excluded and this fails to link.
+set -eu
+cd "$(dirname "$0")/../.."
+mode=${1:-run}
+B=${BUILD_DIR:-$HOME/.cache/axiovarn/${AGENT_ID:-L05-W09}/preempt-$mode}
+FL="-DAX_PREEMPT_SELFTEST"; [ "$mode" = nohook ] && FL="$FL -DAX_PREEMPT_NOHOOK"
+rm -rf "$B"; mkdir -p "$B"
+# KSRC_EXCLUDE goes through the ENVIRONMENT and is appended to the caller's value: a make
+# command-line variable would override the fragments' own `KSRC_EXCLUDE +=` (kernel/*/Makefile.inc).
+# The normal build objects are used as they are, including *.S (main's Makefile.inc builds isr.S).
+KSRC_EXCLUDE="${KSRC_EXCLUDE:-} ${PREEMPT_EXTRA_EXCLUDE:-}" \
+make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$FL" LDFLAGS=--wrap=kmain "$B/kernel.elf"
+KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >/dev/null 2>&1
+rc=0
+ISO="$B/axiovarn.iso" timeout 60 scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?
+sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$B/serial.log" | grep -a -E 'AXV-TEST|preempt:|booted' || true
+echo "qemu exit code: $rc (33 = pass, 35 = test failed)"
+# A guest that faults or hangs before its END marker dies silently (triple fault = QEMU reset, or timeout).
+# This FAIL line is printed by the runner, it is not in the serial log.
+if ! grep -aq 'AXV-TEST END preempt ' "$B/serial.log"; then
+	echo "AXV-TEST FAIL preempt.no-end-marker (guest died, reset or hung before finishing; rc=$rc)"
+	rm -rf "$B"; exit 1
+fi
+ok=1
+if [ "$mode" = nohook ]; then
+	[ "$rc" = 35 ] && grep -aq 'preempt.watchdog' "$B/serial.log" && ok=0   # expected failure
+	[ "$ok" = 0 ] && echo "negative control OK: failed by watchdog as required"
+	rm -rf "$B"; exit $ok
+fi
+[ "$rc" = 33 ] && ! grep -aq 'AXV-TEST FAIL' "$B/serial.log" && ok=0
+rm -rf "$B"; exit $ok
