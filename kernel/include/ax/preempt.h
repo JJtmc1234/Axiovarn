@@ -27,12 +27,22 @@
  *     the thread is only READY and waits its turn in the run queue behind other threads
  *     (up to a slice each). Measured in QEMU: timeout 10 returned after 30 ticks with two
  *     CPU-bound threads running.
- *   - Wakeups are NOT sticky. A wake with nobody queued is lost, so always recheck the
- *     condition in a loop:   while (!cond) ax_waitq_wait(q, AX_WAIT_FOREVER);
- *     A woken waiter is not guaranteed the condition still holds (another thread may
- *     have consumed it first).
- *   - Enqueue and block happen atomically with IRQs off: a wake from an IRQ handler
- *     cannot slip in between and get lost. IF is restored to its previous value on return.
+ *   - Wakeups are NOT sticky. A wake with nobody queued is lost.
+ *   - LOST-WAKEUP WARNING (correction of an earlier version of this comment):
+ *         while (!cond) ax_waitq_wait(q, AX_WAIT_FOREVER);       <-- NOT SAFE on its own
+ *     is racy. The cond check happens BEFORE the waiter is enqueued; only enqueue+block are
+ *     atomic. If an IRQ handler (or, after a tick preemption, a producer thread) changes the
+ *     state and calls wake_one in that gap, it finds an empty queue, the wake is lost and the
+ *     waiter blocks until its timeout (or forever). It is safe ONLY when the check and the
+ *     wait are one IRQ-off region:   f = ax_sched_irq_save(); while (!cond) ax_waitq_wait(...);
+ *     ax_sched_irq_restore(f);   (ax_waitq_wait keeps IF=0 and the recheck after a wake also
+ *     runs with IF=0). The right API is ax_waitq_wait_cond() below: PLANNED, NOT CODED YET.
+ *     This is argued from the single-CPU IRQ-off rule, it is not covered by a test.
+ *   - A woken waiter is not guaranteed the condition still holds (another thread may
+ *     have consumed it first): always recheck.
+ *   - Enqueue and block happen atomically with IRQs off (no wake can slip in BETWEEN enqueue
+ *     and block). That does not cover the caller's own cond check before the call (see above).
+ *     IF is restored to its previous value on return.
  *   - q may be NULL (pure timed sleep, only the timeout ends it). That is ax_sleep_ticks.
  *   - FIFO: ax_waitq_wake_one wakes the longest waiter.
  *
@@ -42,6 +52,18 @@
  *   - They only make waiters READY. They never switch: the caller keeps the CPU until
  *     its next scheduling point (yield, block, slice end, preempt_enable).
  *   - Wake on an empty queue returns 0 and does nothing.
+ *
+ * PLANNED, NOT CODED (approved design, to be written after the preemption branch is merged):
+ *   int ax_waitq_wait_cond(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t timeout_ticks);
+ *   static inline int ax_wait_until_ms(q, cond, arg, ms);   uint64_t ax_now_ms(void);
+ *   Returns 1 = cond true, 0 = timeout with cond false, later -AX_ERESTARTSYS. IRQs are off for the
+ *   whole call, so check+enqueue+block cannot be split; the deadline is absolute (spurious wakeups
+ *   cannot extend it); cond is tested last on every path and before any interruption.
+ *   COND CONTRACT: thread context only; called with IRQs OFF, possibly several times; short; no
+ *   blocking, allocation, printk or sleeping lock; may read state written by IRQ handlers (volatile).
+ *   PRODUCER CONTRACT: update the state FIRST, then ax_waitq_wake_one/wake_all (any context).
+ *   ax_now_ms() = ax_ticks()*1000/ax_timer_hz(): monotonic uptime, resolution 1000/hz ms. It is only
+ *   valid if nobody calls ax_timer_set_hz() at runtime (ticks are not rescaled): do not call it.
  *
  * ax_preempt_disable / ax_preempt_enable (nestable)
  *   - Only stops INVOLUNTARY switches by the tick. It is not a lock against IRQ handlers
@@ -110,8 +132,9 @@ void ax_waitq_init(struct ax_waitq *q);
 
 /* Block the calling thread on q until woken or until timeout_ticks pass
  * (AX_WAIT_FOREVER = no timeout; 0 = do not block, return -1 at once).
- * Returns 0 if woken, -1 on timeout. Use in a loop that rechecks the condition:
- *     while (!cond) ax_waitq_wait(q, AX_WAIT_FOREVER);
+ * Returns 0 if woken, -1 on timeout. Do NOT use as `while (!cond) ax_waitq_wait(...)`
+ * unless the check and the wait are inside one IRQ-off region (lost wakeup, see the API
+ * CONTRACT at the top of this file). Use ax_waitq_wait_cond() when it exists.
  * Must not be called from the idle thread or from an IRQ handler. */
 int ax_waitq_wait(struct ax_waitq *q, uint64_t timeout_ticks);
 
