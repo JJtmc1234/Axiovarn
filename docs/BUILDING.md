@@ -1,0 +1,28 @@
+<!-- SPDX-License-Identifier: MIT -->
+# Building Axiovarn
+
+Everything runs on the host and boots only in QEMU. Nothing here touches a disk.
+
+## Prerequisites
+
+Run `make doctor`. It lists every missing host tool (clang, ld.lld, xorriso, limine and its data files, QEMU, OVMF, python3, GNU make 4.3 or newer) and exits non-zero if one is missing.
+
+## One command from a clean tree
+
+    make all
+
+If there is no `.config`, this prints
+`make all: no .config, using configs/x86_64_defconfig; run `make menuconfig` to change it`,
+writes one from `configs/x86_64_defconfig`, then builds the ISO (`build/axiovarn.iso`). An existing `.config` is never overwritten. A plain `make` only prints help.
+
+Another profile instead: `make qemu_defconfig` (also `vulcanus_defconfig`, `mother_defconfig`), then `make all`.
+
+Goals that need a config (`iso`, `run`, `debug`, `test`, `test-iso`, the kernel file) fail with exit status 2 and the fix
+(`no .config: run `make all` or `make qemu_defconfig``) when there is none. They create nothing.
+
+## Run and test
+
+    make run     boot the ISO in QEMU, headless; exit status 33 means the guest passed
+    make test    boot tests (axv-test on a boot-test ISO in build/test)
+
+`make help` lists all targets and variables (`BUILD=`, `CONFIG=`, `J=`, `V=1`, ...). `make check-make` tests the build system itself with stub tools.
