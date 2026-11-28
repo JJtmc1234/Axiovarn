@@ -39,6 +39,69 @@ AX_ENV_test = ISO=$(call ax_abs,$(TEST_BUILD)/axiovarn.iso) KERNEL=$(call ax_abs
               BUILD=$(call ax_abs,$(BUILD)) AXV_ISO=$(call ax_abs,$(TEST_BUILD)/axiovarn.iso) \
               AXV_BUILD=$(call ax_abs,$(BUILD)) AXV_CONFIG=$(call ax_abs,$(CONFIG))
 
+# ---- timeouts: digits only, at most 4 ---------------------------------------------------------------
+# A bad SMOKE_TIMEOUT (abc, empty, 1.5) made smoke.sh run with NO timeout (hang); BOOT_TIMEOUT is read by
+# mkiso.sh from the environment. Validate in make, before anything slow runs. Failure: message, exit 1
+# (make exits 2). BOOT_TIMEOUT unset or empty means "keep the config value" (mkiso.sh semantics).
+define ax_check_smoke_timeout
+	@v=$(call ax_sq,$(SMOKE_TIMEOUT)); \
+	case "$$v" in ""|*[!0-9]*) ok=0;; *) if [ "$${#v}" -le 4 ]; then ok=1; else ok=0; fi;; esac; \
+	if [ "$$ok" -ne 1 ]; then \
+		printf 'make test: SMOKE_TIMEOUT must be a non-negative integer of at most 4 digits, got %s\n' $(call ax_sq,$(SMOKE_TIMEOUT)) >&2; exit 1; \
+	fi
+endef
+# $(call ax_check_boot_timeout,<target label>)
+define ax_check_boot_timeout
+	@if [ -n "$${BOOT_TIMEOUT+x}" ]; then v="$$BOOT_TIMEOUT"; \
+		case "$$v" in *[!0-9]*) ok=0;; *) if [ "$${#v}" -le 4 ]; then ok=1; else ok=0; fi;; esac; \
+		if [ "$$ok" -ne 1 ]; then \
+			printf 'make %s: BOOT_TIMEOUT must be digits only (at most 4), got %s\n' $(call ax_sq,$(1)) "'$$v'" >&2; exit 1; \
+		fi; \
+	fi
+endef
+.PHONY: ax-check-smoke-timeout
+ax-check-smoke-timeout:
+	$(call ax_check_smoke_timeout)
+
+# ---- flags stamps: CFLAGS/TEST_CFLAGS/BOOT_TIMEOUT changes must rebuild ------------------------------
+# Small files in $(BUILD) holding the effective values; rewritten ONLY when the content changes (so mtimes
+# stay put and nothing rebuilds needlessly). Contents are deterministic (no time, no host data).
+#  .cflags.stamp  CC LD CFLAGS ASFLAGS LDFLAGS -> kernel objects and the kernel depend on it
+#  .isoflags.stamp BOOT_TIMEOUT (env, unset vs value) LIMINE_DIR LIMINE_CONF -> the ISO depends on it
+# (For `make test-iso` the sub-make has its own BUILD, so TEST_CFLAGS changes show up in CFLAGS there.)
+AX_CFLAGS_STAMP  = $(BUILD)/.cflags.stamp
+AX_ISOFLAGS_STAMP = $(BUILD)/.isoflags.stamp
+.PHONY: ax-stamp-force
+ax-stamp-force:
+
+$(AX_CFLAGS_STAMP): ax-stamp-force
+	@mkdir -p $(call ax_sq,$(BUILD)) && \
+	printf '%s\n' 'CC=$(subst ','\'',$(CC))' 'LD=$(subst ','\'',$(LD))' 'CFLAGS=$(subst ','\'',$(CFLAGS))' \
+		'ASFLAGS=$(subst ','\'',$(ASFLAGS))' 'LDFLAGS=$(subst ','\'',$(LDFLAGS))' > $(call ax_sq,$@.new) && \
+	if cmp -s $(call ax_sq,$@.new) $(call ax_sq,$@); then rm -f $(call ax_sq,$@.new); else mv -f $(call ax_sq,$@.new) $(call ax_sq,$@); fi
+
+$(AX_ISOFLAGS_STAMP): ax-stamp-force
+	@mkdir -p $(call ax_sq,$(BUILD)) && \
+	printf '%s\n' "BOOT_TIMEOUT=$${BOOT_TIMEOUT-<unset>}" 'LIMINE_DIR=$(subst ','\'',$(LIMINE_DIR))' 'LIMINE_CONF=$(subst ','\'',$(LIMINE_CONF))' > $(call ax_sq,$@.new) && \
+	if cmp -s $(call ax_sq,$@.new) $(call ax_sq,$@); then rm -f $(call ax_sq,$@.new); else mv -f $(call ax_sq,$@.new) $(call ax_sq,$@); fi
+
+# Kernel objects and the kernel itself are rebuilt when the compile/link flags change. (KOBJ comes from
+# kernel/Makefile.inc; absent => nothing to attach to, and the kernel rule stub reports "not yet available".)
+$(KERNEL) $(KOBJ): $(AX_CFLAGS_STAMP)
+
+# ---- ISO overrides outside BUILD are never rebuilt ---------------------------------------------------
+# `make run ISO=/some/other.iso` used to rebuild that file from the normal kernel and overwrite it. Rule:
+# an ISO that lies OUTSIDE $(BUILD) and already exists is used AS-IS: run/debug/test(smoke) do not depend on
+# `iso` for it, and `make iso` refuses to rebuild it (an ISO that does not exist yet is built as usual).
+ax_isodir        := $(abspath $(BUILD))/
+ax_iso_external  := $(if $(filter $(ax_isodir)%,$(abspath $(ISO))),,yes)
+ax_iso_asis      := $(and $(ax_iso_external),$(wildcard $(ISO)))
+AX_ISO_DEP        = $(if $(ax_iso_asis),,iso)
+# $(call ax_note_iso_asis,<target>): one stdout line when the ISO is used as-is.
+define ax_note_iso_asis
+	$(if $(ax_iso_asis),@printf 'make %s: using existing ISO %s as-is (outside BUILD=%s, not rebuilt)\n' $(call ax_sq,$(1)) $(call ax_sq,$(abspath $(ISO))) $(call ax_sq,$(BUILD)))
+endef
+
 # $(call ax_check_script,<target>,<script>,<owner>): fail fast with "not yet available" if missing.
 define ax_check_script
 	@if [ ! -e $(call ax_sq,$(2)) ]; then \
@@ -55,6 +118,7 @@ endef
 # delegate's code (make exits 2); the real code is on the "exited with status N" line.
 # Optional 5th arg: a status treated as success with "guest reported pass (isa-debug-exit N)".
 # Used for run/debug only (run-qemu.sh documents 33 = guest pass); never for test.
+# Optional 6th arg: env set name (AX_ENV_<name>). Optional 7th arg: a line printed LAST (stdout), pass or fail.
 define ax_delegate
 	@if [ ! -e $(call ax_sq,$(2)) ]; then \
 		printf 'make %s: not yet available: %s does not exist (owner %s)\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) $(call ax_sq,$(3)) >&2; exit $(AX_MISSING_RC); \
@@ -66,6 +130,7 @@ define ax_delegate
 		printf 'guest reported pass (isa-debug-exit %s)\n' $(call ax_sq,$(5)); exit 0; \
 	fi; \
 	if [ "$$rc" -ne 0 ]; then printf 'make %s: %s exited with status %s\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) "$$rc" >&2; fi; \
+	$(if $(7),printf '%s\n' $(call ax_sq,$(7));) \
 	exit "$$rc"
 endef
 
@@ -73,7 +138,9 @@ endef
 
 # $(KERNEL) is built by L06's kernel/Makefile.inc (via the top Makefile). If no rule exists
 # yet, make stops with "No rule to make target": a clear failure, never a fake kernel.
-$(ISO): $(KERNEL) $(wildcard boot/limine.conf)
+$(ISO): $(KERNEL) $(wildcard boot/limine.conf) $(AX_ISOFLAGS_STAMP)
+	$(if $(ax_iso_asis),@printf 'make iso: refusing to rebuild existing ISO %s: it is outside BUILD=%s (delete it yourself to rebuild)\n' $(call ax_sq,$(abspath $(ISO))) $(call ax_sq,$(BUILD)) >&2; exit 1)
+	$(call ax_check_boot_timeout,iso)
 	$(call ax_delegate,iso,$(MKISO_SH),$(MKISO_OWNER),)
 
 iso: $(ISO)
@@ -83,10 +150,12 @@ iso: $(ISO)
 # Agents never open GUI windows: run/debug ALWAYS pass --headless (no option to turn it off here; a human
 # can run scripts/run-qemu.sh directly). Without a guest debug-exit, a headless run ends with run-qemu.sh's
 # own timeout, status 124: that is a FAILURE here and is never mapped to success.
-run: iso
+run: $(AX_ISO_DEP)
+	$(call ax_note_iso_asis,run)
 	$(call ax_delegate,run,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_abs,$(ISO)) --headless,33)
 
-debug: iso
+debug: $(AX_ISO_DEP)
+	$(call ax_note_iso_asis,debug)
 	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_abs,$(ISO)) --debug --headless,33)
 
 # test-iso: sub-make builds the boot-test kernel+ISO in TEST_BUILD (own objects, same .config) and runs
@@ -99,6 +168,7 @@ ax-axv-test-ready:
 	$(call ax_check_script,test,$(AXV_TEST),$(AXV_OWNER))
 
 test-iso: $(if $(filter test,$(MAKECMDGOALS)),ax-axv-test-ready)
+	$(call ax_check_boot_timeout,test-iso)
 	@BOOT_TIMEOUT="$${BOOT_TIMEOUT-0}" $(MAKE) BUILD=$(call ax_sq,$(TEST_BUILD)) KERNEL=$(call ax_sq,$(TEST_BUILD)/kernel.elf) \
 		ISO=$(call ax_sq,$(TEST_BUILD)/axiovarn.iso) CFLAGS=$(call ax_sq,$(CFLAGS) $(TEST_CFLAGS)) iso; rc=$$?; \
 	if [ "$$rc" -ne 0 ]; then \
@@ -112,11 +182,14 @@ SMOKE_SH    ?= tests/boot/smoke.sh
 SMOKE_OWNER ?= L06
 SMOKE_TIMEOUT ?= 60
 ifeq ($(wildcard $(AXV_TEST)),)
-test: iso
+AX_SMOKE_ONLY_MSG = make test: SMOKE ONLY (banner check, axv-test missing)
+test: ax-check-smoke-timeout $(AX_ISO_DEP)
 	$(call ax_check_script,test,$(SMOKE_SH),$(SMOKE_OWNER))
+	$(call ax_check_boot_timeout,test)
 	@mkdir -p $(call ax_abs,$(BUILD)/test-run)
 	@echo "make test: axv-test not available, using smoke.sh (banner check only)"
-	$(call ax_delegate,test,$(SMOKE_SH),$(SMOKE_OWNER),-i $(call ax_abs,$(ISO)) -t $(call ax_sq,$(SMOKE_TIMEOUT)) -l $(call ax_abs,$(BUILD)/test-run/smoke.log),,smoke)
+	$(call ax_note_iso_asis,test)
+	$(call ax_delegate,test,$(SMOKE_SH),$(SMOKE_OWNER),-i $(call ax_abs,$(ISO)) -t $(call ax_sq,$(SMOKE_TIMEOUT)) -l $(call ax_abs,$(BUILD)/test-run/smoke.log),,smoke,$(AX_SMOKE_ONLY_MSG))
 else
 # `make test` (axv-test present) = fail-fast check of axv-test, then test-iso, then axv-test.
 test: ax-axv-test-ready test-iso
