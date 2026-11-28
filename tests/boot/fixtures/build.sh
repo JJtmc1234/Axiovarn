@@ -25,5 +25,7 @@ build 7 partial
 build 8 badcount
 build 9 exit-ok
 build 10 exit-fail
+build 11 panic-exit
+build 12 hello-exit
 set -- "$out"/*.img
 echo "built $# fixtures in $out"

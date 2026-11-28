@@ -39,8 +39,12 @@ _start:
         movb    $0x03, %al
         outb    %al, %dx
 
+.if CASE >= 11
+        # CASE 11/12 print no AXV-TEST BEGIN; they are not suite fixtures
+.else
         movw    $s_begin, %si
         call    puts
+.endif
 
 .if CASE == 1
         movw    $s_pass_a, %si
@@ -116,8 +120,24 @@ _start:
         movb    $0x11, %al
         outb    %al, %dx
         jmp     halt
+.elseif CASE == 11
+        # panic-exit: a kernel panic line with no AXV-TEST markers, then exit 35
+        movw    $s_panic, %si
+        call    puts
+        movw    $0xF4, %dx
+        movb    $0x11, %al
+        outb    %al, %dx
+        jmp     halt
+.elseif CASE == 12
+        # hello-exit: a banner with no AXV-TEST markers, then exit 33
+        movw    $s_hello, %si
+        call    puts
+        movw    $0xF4, %dx
+        movb    $0x10, %al
+        outb    %al, %dx
+        jmp     halt
 .else
-        .error "set --defsym CASE=1..10"
+        .error "set --defsym CASE=1..12"
 .endif
 
 halt:   cli
@@ -149,6 +169,8 @@ s_pass_a:    .asciz "AXV-TEST PASS fx.a\n"
 s_pass_b:    .asciz "AXV-TEST PASS fx.b\n"
 s_fail_b:    .asciz "AXV-TEST FAIL fx.b expected_1_got_2\n"
 s_skip_b:    .asciz "AXV-TEST SKIP fx.b no_device\n"
+s_panic:     .asciz "AXIOVARN PANIC: userspace: /init not found in initramfs\n"
+s_hello:     .asciz "init: hello\n"
 s_cut:       .asciz "AXV-TEST PA"
 s_end_2_0_0: .asciz "AXV-TEST END fx pass=2 fail=0 skip=0\n"
 s_end_1_1_0: .asciz "AXV-TEST END fx pass=1 fail=1 skip=0\n"

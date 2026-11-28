@@ -1,0 +1,12 @@
+# Harness self-check for expect_exit=debug (not in the default set).
+# Build first: tests/boot/fixtures/build.sh. hello-exit prints a banner (no AXV-TEST
+# lines) and leaves through isa-debug-exit with QEMU status 33; the case passes only then.
+name=fixture-exit-debug
+image=../../fixtures/out/hello-exit.img
+timeout=30
+expect_banner=init: hello
+expect_exit=debug
+accel=tcg
+firmware=bios
+memory=64M
+smp=1

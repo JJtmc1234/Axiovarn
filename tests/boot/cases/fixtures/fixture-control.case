@@ -1,0 +1,14 @@
+# Harness self-check for a negative control (not in the default set).
+# panic-exit prints a panic line (no AXV-TEST lines) and exits with QEMU status 35.
+# The case PASSES because the guest really failed (exit 35) and fail_marker is on serial;
+# a timeout, crash, missing image or exit 33 would make it FAIL/TIMEOUT instead.
+name=fixture-control
+image=../../fixtures/out/panic-exit.img
+timeout=30
+expect_exit=debug
+expect_result=fail
+fail_marker=userspace: /init not found
+accel=tcg
+firmware=bios
+memory=64M
+smp=1
