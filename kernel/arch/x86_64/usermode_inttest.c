@@ -78,10 +78,17 @@ __asm__(
 	"	cmpq $0x7777, %r8\n	jne 9f\n	cmpq $0x8888, %r9\n	jne 9f\n	cmpq $0x9999, %r10\n	jne 9f\n"
 	"	subq $1, (%rsp)\n	jnz 3b\n"
 	"	movl $43, %eax\n	syscall\n"                                    /* phase 3: kernel resumes us via ax_enter_user_frame */
+	/* phase 4: the handler (nr 46) writes IOPL/NT/RF/VM/AC/VIF/VIP/ID into user_flags; report what ring 3 really has (nr 47) */
+	"	movl $46, %eax\n	syscall\n"
+	"	pushfq\n	popq %rdi\n	movl %cs, %esi\n	movl %ss, %edx\n	movl $47, %eax\n	syscall\n"
+	/* phase 5: the handler (nr 48) sets a NON-CANONICAL user_ip: the kernel must not fault in ring 0; ring 3 takes #GP and the
+	 * hook resumes us at axui_rec */
+	"	movl $48, %eax\n	syscall\n	ud2\n"
+	"axui_rec:	movl $49, %eax\n	syscall\n"
 	"	movl $60, %eax\n	xorl %edi, %edi\n	syscall\n	ud2\n"
 	"9:	movl $60, %eax\n	movl $2, %edi\n	syscall\n	ud2\n"
 	"axui_end:\n.popsection\n");
-extern const uint8_t axui_start[], axui_end[];
+extern const uint8_t axui_start[], axui_end[], axui_rec[];
 
 static inline void outb_(uint16_t p, uint8_t v) { __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(p)); }
 static inline uint64_t rdmsr_(uint32_t m) { uint32_t lo, hi; __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(m)); return ((uint64_t)hi << 32) | lo; }
@@ -102,7 +109,8 @@ static uint64_t v2p(uint64_t va)
 
 static volatile uint64_t expected_gs;            /* the per-CPU block, read from KERNEL_GS_BASE before entering ring 3 */
 static volatile uint32_t ticks_total, ticks_r3, ticks_k, bad_cs, bad_ss, bad_if, bad_gs;
-static volatile uint32_t rounds_seen, sys_gs_bad, ss_reads, ss_bad, ph2_calls, bad_gs_k, bad_krsp, db_steps, db_bad, db_bad_if, ph3_enter, ph3_bad, ph3_bad_if, ph3_on;
+static volatile uint32_t rounds_seen, sys_gs_bad, ss_reads, ss_bad, ph2_calls, bad_gs_k, bad_krsp, db_steps, db_bad, db_bad_if, ph3_enter, ph3_bad, ph3_bad_if, ph3_on, ph4_reports, ph4_bad, ph5_armed, ph5_gp, ph5_kgp, ph5_rec;
+static volatile uint64_t ph5_vec, ph4_flags, ph4_cs, ph4_ss, ph5_rip, ph5_err, ph5_rfl, ph5_cs;
 
 /* Tick hook: runs in the IRQ path with IF=0, must not printk (serial is not reentrant). */
 static struct ax_regs *tick_hook(struct ax_regs *f)
@@ -126,8 +134,26 @@ static struct ax_regs *tick_hook(struct ax_regs *f)
 }
 
 /* Diagnostic only: dump the iretq frame of a kernel #GP (the frame at r->rsp is what iretq was about to pop). */
+/* Phase 5: the process takes a fault in ring 3 at the safe rip (the kernel survived to get here); resume it at axui_rec. */
+static int ph5_fault(struct ax_regs *r)
+{
+	ph5_gp++; ph5_vec = r->vector; ph5_rip = r->rip; ph5_err = r->error_code; ph5_rfl = r->rflags; ph5_cs = r->cs;
+	r->rip = UCODE_VA + (uint64_t)(axui_rec - axui_start);
+	return 1;
+}
+static int pf_hook(struct ax_regs *r)
+{
+	if (ph5_armed && (r->cs & 3) == 3) return ph5_fault(r);
+	return 0;
+}
+
 static int gp_hook(struct ax_regs *r)
 {
+	if (ph5_armed && (r->cs & 3) == 3) return ph5_fault(r);
+	if (ph5_armed) {   /* a #GP in RING 0 during phase 5: the kernel faulted on the bad frame. Verdict, not a panic. */
+		printk("AXV-TEST FAIL usermode_int.kernel_gp_on_noncanonical_rip rip=0x%lx err=0x%lx\n", r->rip, r->error_code);
+		outb_(0xf4, 0x11);
+	}
 	const uint64_t *q = (const uint64_t *)(uintptr_t)r->rsp;
 	printk("AXV-TEST gp: err=0x%lx rip=0x%lx cs=0x%lx rsp=0x%lx\n", r->error_code, r->rip, r->cs, r->rsp);
 	printk("AXV-TEST gp: iretq frame rip=0x%lx cs=0x%lx rflags=0x%lx rsp=0x%lx ss=0x%lx\n", q[0], q[1], q[2], q[3], q[4]);
@@ -177,6 +203,22 @@ static ax_sysret_t sys_hook(ax_syscall_frame_t *f)
 		__asm__ volatile("sti\n\tpushfq\n\torq $0x100, (%%rsp)\n\tpopfq" : : : "memory", "cc");
 		ax_enter_user_frame(&child, f->user_sp);    /* never returns; rax = 0 in the user program */
 	}
+	if (f->nr == 46) {   /* every privileged rflags bit a handler could write: IOPL NT RF VM AC VIF VIP ID */
+		f->user_flags |= 0x3000ULL | 0x4000ULL | 0x10000ULL | 0x20000ULL | 0x40000ULL | 0x80000ULL | 0x100000ULL | 0x200000ULL;
+		return 0;
+	}
+	if (f->nr == 47) {
+		ph4_reports++; ph4_flags = f->arg[0]; ph4_cs = f->arg[1]; ph4_ss = f->arg[2];
+		if ((f->arg[0] & ~(AX_USER_RFLAGS_KEEP | AX_USER_RFLAGS)) || !(f->arg[0] & 0x200) || f->arg[1] != AX_SEL_UCODE || f->arg[2] != AX_SEL_UDATA) ph4_bad++;
+		return 0;
+	}
+	if (f->nr == 48) {
+		f->user_ip = 0x0000800000000000ULL;   /* first non-canonical address */
+		f->user_flags |= 0x40000ULL;          /* and a dirty flag: the iretq slow path must not trust it either */
+		ph5_armed = 1;
+		return 0;
+	}
+	if (f->nr == 49) { ph5_rec++; ph5_armed = 0; return 0; }
 	if (f->nr == 39) {
 		rounds_seen++;
 		printk("AXV-TEST round left=%lu ticks=%u ring3_ticks=%u\n", f->arg[0], ticks_total, ticks_r3);
@@ -184,9 +226,14 @@ static ax_sysret_t sys_hook(ax_syscall_frame_t *f)
 	}
 	if (f->nr == 60) {
 		int ok = f->arg[0] == 0 && rounds_seen == ROUNDS && ticks_r3 >= MIN_RING3_TICKS && ph2_calls == NSYS && ticks_k > 0 && !bad_gs_k && !bad_krsp && db_steps > 0 && db_bad > 0 && !db_bad_if && ph3_enter == 1 && ph3_bad > 0 && !ph3_bad_if &&
+		         ph4_reports == 1 && !ph4_bad && ph5_gp == 1 && !ph5_kgp && ph5_rec == 1 && ph5_rip == AX_USER_SAFE_RIP &&
 		         !bad_cs && !bad_ss && !bad_if && !bad_gs && !sys_gs_bad && ss_reads == 2 && !ss_bad;
 		printk("AXV-TEST usermode_int exit=%lu rounds=%u ticks=%u ring3=%u kernel=%u bad_cs=%u bad_ss=%u bad_if=%u bad_gs=%u sys_gs_bad=%u ss_reads=%u ss_bad=%u ph2=%u bad_gs_k=%u bad_krsp=%u db_steps=%u db_bad=%u db_bad_if=%u ph3=%u ph3_bad=%u ph3_bad_if=%u\n",
 		       f->arg[0], rounds_seen, ticks_total, ticks_r3, ticks_k, bad_cs, bad_ss, bad_if, bad_gs, sys_gs_bad, ss_reads, ss_bad, ph2_calls, bad_gs_k, bad_krsp, db_steps, db_bad, db_bad_if, ph3_enter, ph3_bad, ph3_bad_if);
+		printk("AXV-TEST sanitise: user flags=0x%lx cs=0x%lx ss=0x%lx bad=%u | noncanonical rip: ring-3 fault vec=%lu n=%u rip=0x%lx err=0x%lx cs=0x%lx frame rflags=0x%lx recovered=%u kernel_gp=%u\n",
+		       ph4_flags, ph4_cs, ph4_ss, ph4_bad, ph5_vec, ph5_gp, ph5_rip, ph5_err, ph5_cs, ph5_rfl, ph5_rec, ph5_kgp);
+		if (ph4_bad) printk("AXV-TEST FAIL usermode_int.rflags_not_sanitised flags=0x%lx cs=0x%lx ss=0x%lx\n", ph4_flags, ph4_cs, ph4_ss);
+		if (ph5_gp != 1 || ph5_rip != AX_USER_SAFE_RIP) printk("AXV-TEST FAIL usermode_int.noncanonical_rip_not_replaced n=%u rip=0x%lx vec=%lu\n", ph5_gp, ph5_rip, ph5_vec);
 		printk("AXV-TEST %s usermode_int.ring3_timer_interrupts\n", ok ? "PASS" : "FAIL");
 		printk("AXV-TEST END usermode_int\n");
 		outb_(0xf4, ok ? 0x10 : 0x11);
@@ -208,6 +255,7 @@ void __wrap_kmain(void)
 	ax_timer_set_tick_hook(tick_hook);
 	ax_exception_set_hook(13, gp_hook);
 	ax_exception_set_hook(1, db_hook);
+	ax_exception_set_hook(14, pf_hook);
 
 	hhdm = limine_hhdm_request.response->offset;
 	uint64_t *cur = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
