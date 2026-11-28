@@ -24,7 +24,7 @@
 #define AX_PERCPU_ONLINE       56   /* u32  enum ax_cpu_state */
 #define AX_PERCPU_FLAGS        60   /* u32  reserved, 0 */
 
-/* cache line 1: scheduler per-CPU state (L05 placeholder names) */
+/* cache line 1: scheduler per-CPU state (L05-W08 final list) */
 #define AX_PERCPU_SCHED          64
 #define AX_PERCPU_IDLE           64 /* ptr  idle thread */
 #define AX_PERCPU_SLICE_LEFT     72 /* u64 */
@@ -32,14 +32,18 @@
 #define AX_PERCPU_TOTAL_SWITCHES 88 /* u64 */
 #define AX_PERCPU_PENDING_UNLOCK 96 /* ptr  lock handed across ax_ctx_switch; the new context releases it with ax_spin_unlock */
 #define AX_PERCPU_SAVED_IRQ_FLAGS 104 /* u64 saved rflags/irq state for that hand-off */
-#define AX_PERCPU_SCHED_SIZE     64 /* the whole line; bytes 112..127 are reserved for L05 */
+#define AX_PERCPU_SWITCH_PREV    112 /* ptr  struct ax_thread * (zombie hand-off) */
+#define AX_PERCPU_IDLE_SLEEPING  120 /* u8 */
+#define AX_PERCPU_SCHED_SIZE     64 /* the whole line; bytes 121..127 are reserved */
 
 /* cache line 2: run queue on its own line (unused while W08 keeps one global queue) */
 #define AX_PERCPU_RQ           128
 #define AX_PERCPU_RQ_HEAD      128  /* ptr */
 #define AX_PERCPU_RQ_TAIL      136  /* ptr */
 #define AX_PERCPU_RQ_READY_N   144  /* u64 */
-#define AX_PERCPU_RQ_LOCK      152  /* u32 lock word, 0 = free */
+#define AX_PERCPU_RQ_LOCK      152  /* 16 bytes: room for struct ax_spinlock (8 B, 16 B with AX_SPIN_DEBUG); the sched side
+                                     * asserts sizeof(struct ax_spinlock) <= AX_PERCPU_RQ_LOCK_SIZE where it sees both */
+#define AX_PERCPU_RQ_LOCK_SIZE 16   /* 168..191 reserved */
 #define AX_PERCPU_RQ_SIZE      64
 
 /* cache line 3: TLB shootdown + room to grow */

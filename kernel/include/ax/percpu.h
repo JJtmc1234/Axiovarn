@@ -81,16 +81,17 @@ struct ax_percpu {
 	uint64_t slice_left;
 	uint64_t last_switches;
 	uint64_t total_switches;
-	void    *pending_unlock;
+	void    *pending_unlock;      /* struct ax_spinlock * */
 	uint64_t saved_irq_flags;
-	uint8_t  sched_reserved[16];
+	struct ax_thread *switch_prev;
+	uint8_t  idle_sleeping;
+	uint8_t  sched_reserved[7];
 	/* line 2 */
-	void    *rq_head;
-	void    *rq_tail;
+	struct ax_thread *rq_head;
+	struct ax_thread *rq_tail;
 	uint64_t rq_ready_n;
-	uint32_t rq_lock;
-	uint32_t pad1;
-	uint8_t  rq_reserved[32];
+	uint64_t rq_lock[AX_PERCPU_RQ_LOCK_SIZE / 8];   /* opaque storage for struct ax_spinlock */
+	uint8_t  rq_reserved[24];
 	/* line 3 */
 	uint32_t tlb_pending;
 	uint32_t tlb_ack;
@@ -129,8 +130,10 @@ AX_PERCPU_PIN(tlb_root, AX_PERCPU_TLB_ROOT);
 AX_PERCPU_PIN(reserved1, AX_PERCPU_RESERVED1);
 AX_PERCPU_PIN(pending_unlock, AX_PERCPU_PENDING_UNLOCK);
 AX_PERCPU_PIN(saved_irq_flags, AX_PERCPU_SAVED_IRQ_FLAGS);
-AX_PERCPU_PIN(sched_reserved, AX_PERCPU_SCHED + 48);
-AX_PERCPU_PIN(rq_reserved, AX_PERCPU_RQ + 32);
+AX_PERCPU_PIN(switch_prev, AX_PERCPU_SWITCH_PREV);
+AX_PERCPU_PIN(idle_sleeping, AX_PERCPU_IDLE_SLEEPING);
+AX_PERCPU_PIN(sched_reserved, AX_PERCPU_IDLE_SLEEPING + 1);
+AX_PERCPU_PIN(rq_reserved, AX_PERCPU_RQ_LOCK + AX_PERCPU_RQ_LOCK_SIZE);
 _Static_assert(AX_PERCPU_SCHED == AX_PERCPU_IDLE && AX_PERCPU_RQ == AX_PERCPU_RQ_HEAD, "line starts");
 _Static_assert(AX_PERCPU_SCHED_SIZE == 64 && AX_PERCPU_RQ_SIZE == 64 && AX_PERCPU_RQ - AX_PERCPU_SCHED == AX_PERCPU_SCHED_SIZE, "sched/rq lines");
 _Static_assert(sizeof(struct ax_percpu) == AX_PERCPU_SIZE, "struct ax_percpu size changed");
