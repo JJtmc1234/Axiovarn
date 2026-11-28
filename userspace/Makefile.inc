@@ -19,7 +19,9 @@ $(AX_MUSL_LIBC): userspace/musl/build.sh
 	@CC='$(if $(filter default,$(origin CC)),clang,$(CC))' BUILD='$(BUILD)' J='$(AX_USER_J)' userspace/musl/build.sh
 
 # Grows as W04-W07 land init/shell/tools/tests; each adds its prerequisite here.
-userspace: $(AX_MUSL_LIBC)
+# init (L05-W08): freestanding, needs no musl. Its rules live in userspace/init/Makefile.inc.
+-include userspace/init/Makefile.inc
+userspace: $(AX_MUSL_LIBC) $(BUILD)/userspace/init/init
 
 # W06 owns userspace/rootfs/build.sh. Missing script fails loudly, never a fake image.
 rootfs: userspace
