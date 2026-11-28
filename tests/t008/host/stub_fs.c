@@ -29,3 +29,6 @@ WEAK int ax_fd_get_flags(const ax_fdtable *t, int fd) { (void)t; (void)fd; retur
 WEAK int ax_fd_set_flags(ax_fdtable *t, int fd, uint32_t flags) { (void)t; (void)fd; (void)flags; return -AX_EBADF; }
 WEAK void ax_cred_init_root(ax_cred *c) { for (unsigned i = 0; i < sizeof *c; i++) ((char *)c)[i] = 0; c->caps = ~0u; /* all capabilities (AX_CAP_ALL is not defined by every tip's perm.h) */ }
 WEAK int ax_cred_has_cap(const ax_cred *c, uint32_t cap) { return c->uid == 0 || (c->caps & cap) == cap; }
+
+/* proc.c exit path (signals branch): the real hook closes every fd; the procinfo suite never holds fds. */
+WEAK void ax_fd_exit(ax_fdtable *t) { (void)t; }
