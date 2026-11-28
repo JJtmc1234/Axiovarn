@@ -14,7 +14,7 @@ Same as Linux x86-64, so unmodified musl `syscall_arch.h` applies.
 ## Number space
 | Range | Use |
 |---|---|
-| 0..511 | Linux-compatible. Same numbers and semantics as Linux x86-64. Only the subset in `AX_LINUX_SYSCALLS` may be implemented (107 now). |
+| 0..511 | Linux-compatible. Same numbers and semantics as Linux x86-64. Only the subset in `AX_LINUX_SYSCALLS` may be implemented (109 now; 107 before tkill and tgkill were added). |
 | 512..4095 | Reserved for future Linux numbers. Always ENOSYS. |
 | 4096..8191 | Axiovarn native. Empty. New native numbers are appended, never reused. |
 | above 8191 | Reserved. ENOSYS. |
@@ -59,12 +59,12 @@ Motivation: toybox `ps` needs process information and there is no procfs yet. Th
 Verified by `userspace/tests/abi-check/layout-check.sh`: static asserts on sizeof, member offsets and member sizes (and constant values) against the host's Linux uapi headers; `--negative` mutates a copy of the header and requires the check to fail. Not verifiable on this host: `AX_NSIG` (64; the uapi `NSIG` is the legacy 32); `ax_dirent64` is compared with glibc's `struct dirent64` (no kernel uapi header exists); `ax_siginfo` is compared for size and the first three fields only; struct `ax_procinfo` (draft) has no Linux counterpart. HOST-TESTED only.
 
 ## reboot(2)
-`reboot` (169) is in the subset so init can end a QEMU test run. Args: magic1, magic2, cmd, arg. Wrong magic1 or magic2 (`AX_REBOOT_MAGIC2`, `2A`, `2B`, `2C` accepted) returns -AX_EINVAL; caller without privilege returns -AX_EPERM. Implemented commands: `AX_REBOOT_CMD_POWER_OFF`, `_HALT`, `_RESTART`. All others (CAD_ON/OFF, RESTART2, SW_SUSPEND, KEXEC) return -AX_EINVAL. Constants are in `abi_types.h`, checked against `<linux/reboot.h>`.
+`reboot` (169) is in the subset so init can end a QEMU test run. Args: magic1, magic2, cmd, arg. Wrong magic1 or magic2 (`AX_REBOOT_MAGIC2`, `2A`, `2B`, `2C` accepted) returns -AX_EINVAL; the order is: the capability check first (Linux order), then magic1/magic2/cmd -> -AX_EINVAL. **EPERM is not implemented yet: main has no credentials; it is implemented when L07's perm/cred layer lands.** Until then a wrong magic or cmd returns -AX_EINVAL and there is no EPERM path. Implemented commands: `AX_REBOOT_CMD_POWER_OFF`, `_HALT`, `_RESTART`. All others (CAD_ON/OFF, RESTART2, SW_SUSPEND, KEXEC) return -AX_EINVAL. Constants are in `abi_types.h`, checked against `<linux/reboot.h>`.
 
 ## Rulings recorded from L05 (Archie's rulings via W14 test findings)
 - `ax_procinfo` lists all processes not yet reaped, zombies included.
 - `ax_procinfo` EFAULT: the range is checked against the user limit first; a fault while copying may leave a partial write, with -EFAULT returned. Same rule for other copy-out handlers.
-- `writev` with a total length over INT64_MAX returns -AX_EFAULT in Axiovarn (Linux returns -EINVAL). This is a deliberate deviation, ruled by L05; callers must not depend on either.
+- `writev`/`readv` iovec lengths: a single `iov_len` of 2^63 or more (negative when read as `ssize_t`) returns -AX_EINVAL (the first-iovec case, as Linux's `import_iovec` does); this is what W10's handlers do, probed by the host tests `writev_single_len_2p63_einval`, `writev_single_len_u64max_einval`, `writev_sum_overflow_first_iov_efault_not_einval` and `writev_huge_lengths_efault_no_overflow` (W10, branch agent/L05-W10-ioctl, not yet merged when this was written). A true overflow of the summed length cannot be reached: a huge first iovec fails the user-range check first with -AX_EFAULT. CORRECTION: an earlier version of this document recorded a deviation "total over INT64_MAX returns -EFAULT (Linux returns -EINVAL)"; that was wrong and is withdrawn (W10's code never did it). Whether Linux clamps the total transfer to its `MAX_RW_COUNT` is believed, unverified here; nothing in this ABI depends on it.
 - Registering a syscall number twice returns -AX_EEXIST (W10's dispatcher).
 
 ## dev_t, mode bits, errno aliases
@@ -105,3 +105,34 @@ Verified: kernel uapi headers (`asm/poll.h`, `linux/posix_types.h`, `linux/resou
 `AX_MADV_*` (NORMAL 0, RANDOM 1, SEQUENTIAL 2, WILLNEED 3, DONTNEED 4, FREE 8, REMOVE 9, DONTFORK 10, DOFORK 11, MERGEABLE 12, UNMERGEABLE 13, HUGEPAGE 14, NOHUGEPAGE 15, DONTDUMP 16, DODUMP 17, WIPEONFORK 18, KEEPONFORK 19). Newer advice (COLD, PAGEOUT, POPULATE_*, DONTNEED_LOCKED, COLLAPSE, GUARD_*) and the testing-only HWPOISON/SOFT_OFFLINE are NOT defined; an unknown advice value must return -AX_EINVAL. `AX_MREMAP_MAYMOVE` 1, `AX_MREMAP_FIXED` 2, `AX_MREMAP_DONTUNMAP` 4.
 **Naming trap:** the msync flags are `AX_MSYNC_ASYNC` 1, `AX_MSYNC_INVALIDATE` 2, `AX_MSYNC_SYNC` 4, NOT `AX_MS_*`. `AX_MS_*` is the mount-flag prefix (`AX_MS_RDONLY` is also 1). The names `AX_MS_ASYNC/INVALIDATE/SYNC` do not exist, and `abi-check` and `layout-check` fail if they appear.
 Verified against the kernel uapi (`asm-generic/mman-common.h`, `linux/mman.h`), glibc (`sys/mman.h`) and by name against the header text; negative controls per class, plus one for the prefix confusion.
+
+## FIONBIO, FIOCLEX, FIONCLEX, termios2 (TCGETS2 family)
+`AX_FIONBIO` 0x5421, `AX_FIONCLEX` 0x5450, `AX_FIOCLEX` 0x5451 (`AX_FIONREAD` 0x541B already existed). `struct ax_termios2` (44 bytes: `struct ax_termios` plus `c_ispeed`, `c_ospeed`) with `AX_TCGETS2` 0x802C542A (`_IOR('T',0x2A,termios2)`), `AX_TCSETS2` 0x402C542B, `AX_TCSETSW2` 0x402C542C, `AX_TCSETSF2` 0x402C542D; the size 0x2c is part of each request number.
+Verified: FIONBIO/FIOCLEX/FIONCLEX against the kernel uapi `asm-generic/ioctls.h`, glibc `<sys/ioctl.h>` and by name. The TCGETS2 family and `ax_termios2` against the kernel uapi (`struct termios2`: size and every field offset and size; the request values, which the host header computes from `_IOR`/`_IOW`) and an independent recomputation in `abi-check.py`; NOT against glibc (glibc exposes the macros but leaves `struct termios2` incomplete), so those have two sources, not three.
+Which of these a user program passes: dash on the host issued only `TIOCGPGRP` (0x540f) and `TIOCSPGRP` (0x5410), as raw values via strace of W05's static dash (HOST-TESTED, one interactive run: job control `sleep 1 &; kill %1; wait`); W05's earlier trace saw TCGETS2 from busybox, not dash. `TIOCSCTTY`, `TIOCGSID`, `TIOCNOTTY` were not issued by dash in that run, so they are verified against the headers only.
+
+## tkill, tgkill (contract for the single-threaded first version)
+`tkill` (200) and `tgkill` (234) are in the subset (Linux numbers, checked against the host `asm/unistd_64.h`; `gettid` 186 was already numbered). musl 1.2.6 uses them for `raise`, `abort` and `pthread_kill` (per L10's scan, not observed in W07's traces). No handlers exist yet: until W10/W11 add them they return -AX_ENOSYS.
+Contract (from W11) for the first, single-threaded version:
+- `tkill(tid, sig)`: `tid <= 0` or `sig` outside 0..64 -> -AX_EINVAL; no live process with `pid == tid` -> -AX_ESRCH; permission as for `kill` (caller uid equals target uid, or caller uid 0) else -AX_EPERM; `sig == 0` is an existence/permission probe and delivers nothing.
+- `tgkill(tgid, tid, sig)`: `tgid <= 0` or `tid <= 0` -> -AX_EINVAL; -AX_ESRCH unless a live process has `pid == tid` and `tgid == tid`; then as `tkill`. Real thread ids (CLONE_THREAD) are a later phase.
+
+## *at flags and d_type
+`AX_AT_SYMLINK_NOFOLLOW` 0x100, `AX_AT_EACCESS` 0x200, `AX_AT_REMOVEDIR` 0x200, `AX_AT_SYMLINK_FOLLOW` 0x400, `AX_AT_NO_AUTOMOUNT` 0x800, `AX_AT_EMPTY_PATH` 0x1000 (`AX_AT_FDCWD` -100 already existed). EACCESS and REMOVEDIR share 0x200 on purpose (faccessat vs unlinkat). The auxv types `AX_AT_PHDR`.. share the `AX_AT_` prefix but are a separate value space. statx sync flags, `AT_RECURSIVE`, renameat2 and handle flags are NOT defined (no such syscall in the subset). W10's `#ifndef` fallbacks in `syscall_dispatch.h` for `AX_AT_SYMLINK_NOFOLLOW`, `AX_AT_NO_AUTOMOUNT` and `AX_AT_EMPTY_PATH` are now superseded: abi_types.h owns those three names.
+`AX_DT_UNKNOWN` 0, `FIFO` 1, `CHR` 2, `DIR` 4, `BLK` 6, `REG` 8, `LNK` 10, `SOCK` 12, `WHT` 14. `struct ax_dirent64` offsets 0/8/16/18/19 are asserted as literals as well as against glibc.
+Verified: AT_* against `linux/fcntl.h` (kernel uapi text, by name) and glibc `<fcntl.h>`; DT_* against glibc `<dirent.h>` (no kernel uapi header defines them, so two sources: glibc compile and the text parse); dirent layout against glibc plus literals.
+
+## getdents (78): permanently ENOSYS by policy
+`getdents` (78) stays numbered (reserved, so the number is never reused for something else) but is **permanently -AX_ENOSYS by policy**: musl uses `getdents64` (217) only, and no `struct linux_dirent` (the old 32-bit-offset record) is defined. Use `struct ax_dirent64`.
+
+## futex, arch_prctl, flock, sigaltstack, rlimit, and the T014 test-wave constants
+Numbered in the subset (so these constants apply): `futex` 202, `arch_prctl` 158, `flock` 73, `sigaltstack` 131, `getrlimit` 97, `setrlimit` 160, `prlimit64` 302, `times` 100, `clone` 56, `fcntl` 72, `access` 21, `wait4` 61, `clock_nanosleep` 230. Handlers are W10's business; the constants do not promise an implementation.
+- `AX_FUTEX_WAIT` 0, `WAKE` 1, `PRIVATE_FLAG` 128, `CLOCK_REALTIME` 256. Nothing else (REQUEUE, PI, BITSET, WAKE_OP) is defined.
+- `AX_ARCH_SET_GS` 0x1001, `SET_FS` 0x1002, `GET_FS` 0x1003, `GET_GS` 0x1004.
+- `AX_LOCK_SH` 1, `EX` 2, `NB` 4, `UN` 8.
+- `AX_SS_ONSTACK` 1, `AX_SS_DISABLE` 2, `AX_MINSIGSTKSZ` 2048 (the kernel uapi value; glibc 2.42 turns `MINSIGSTKSZ` into a runtime `sysconf` value, so do not compare the two), `struct ax_stack_t` (24 bytes, offsets 0/8/16, padding member `ss_pad`).
+- `AX_RLIMIT_*`: all 16 x86-64 numbers (CPU 0 .. RTTIME 15), `AX_RLIM_NLIMITS` 16, `AX_RLIM_INFINITY` `~0ULL`, `struct ax_rlimit` (16 bytes, `rlim_cur`, `rlim_max`; the same layout serves prlimit64).
+- `AX_TIMER_ABSTIME` 1; `AX_MAP_GROWSDOWN` 0x100, `NORESERVE` 0x4000, `POPULATE` 0x8000, `STACK` 0x20000; `AX_F_DUPFD` 0, `GETFD` 1, `SETFD` 2, `GETFL` 3, `SETFL` 4, `F_DUPFD_CLOEXEC` 1030, `AX_FD_CLOEXEC` 1; `AX_F_OK` 0, `R_OK` 4, `W_OK` 2, `X_OK` 1.
+- `AX_CLONE_VM` 0x100, `FS` 0x200, `FILES` 0x400, `SIGHAND` 0x800, `THREAD` 0x10000, `SETTLS` 0x80000, `PARENT_SETTID` 0x100000, `CHILD_CLEARTID` 0x200000, `CHILD_SETTID` 0x1000000. Values only: which combinations clone accepts is the handler's decision (the first version is single-threaded, see tkill).
+- `AX_WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG`, `WIFSTOPPED`, `WSTOPSIG`, `WCOREDUMP`: function-like macros over the wait4 status word (arguments evaluated more than once); `struct ax_tms` (32 bytes, four int64 clock ticks).
+Verification sources: kernel uapi text and compile for all of futex, arch_prctl, sigaltstack (`SS_*`, `MINSIGSTKSZ`), rlimit, clone, tms, MAP_*, F_*, TIMER_ABSTIME. glibc is a second source for flock, `SS_*`, rlimit (the numbers, `RLIM_INFINITY`, struct layout), MAP_*, F_*, `*_OK`, `TIMER_ABSTIME` and `tms`; the wait macros are compared with glibc over all 65536 16-bit status values. ONE SOURCE ONLY (kernel uapi, no glibc counterpart): `FUTEX_*`, `ARCH_*`, `CLONE_*` (glibc exposes them only under `_GNU_SOURCE <sched.h>`), `MINSIGSTKSZ`. ONE SOURCE ONLY (glibc, no kernel uapi counterpart): `R_OK`/`W_OK`/`X_OK`/`F_OK` and the `AX_W*` status macros.

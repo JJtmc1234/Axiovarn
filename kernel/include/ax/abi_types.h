@@ -518,4 +518,157 @@ struct ax_timezone { int32_t tz_minuteswest; int32_t tz_dsttime; };
 #define AX_MSYNC_INVALIDATE 2
 #define AX_MSYNC_SYNC 4
 
+/* More ioctls. FIONBIO/FIOCLEX/FIONCLEX take their argument per Linux (FIONBIO: pointer to int). */
+#define AX_FIONBIO  0x5421
+#define AX_FIONCLEX 0x5450
+#define AX_FIOCLEX  0x5451
+
+/* termios2 (TCGETS2 family): kernel struct termios2, 44 bytes = struct ax_termios plus two speed words.
+ * Request numbers are _IOR/_IOW('T', 0x2A..0x2D, struct termios2), so they encode the size 44 (0x2c). */
+struct ax_termios2 {
+    uint32_t c_iflag, c_oflag, c_cflag, c_lflag;
+    uint8_t  c_line;
+    uint8_t  c_cc[AX_NCCS];
+    uint32_t c_ispeed;
+    uint32_t c_ospeed;
+};
+#define AX_TCGETS2 0x802C542A
+#define AX_TCSETS2 0x402C542B
+#define AX_TCSETSW2 0x402C542C
+#define AX_TCSETSF2 0x402C542D
+
+/* *at() syscall flags (fstatat/newfstatat, openat family, unlinkat, faccessat, linkat). Linux values.
+ * AX_AT_FDCWD is above. NOTE: the auxv types above also use the AX_AT_ prefix (AX_AT_PHDR...): they are a
+ * different namespace of values, used only in the auxiliary vector. AX_AT_EACCESS and AX_AT_REMOVEDIR are both
+ * 0x200 on purpose (faccessat vs unlinkat). statx, renameat2, handle and AT_RECURSIVE flags are NOT defined
+ * (no such syscall is in the subset). */
+#define AX_AT_SYMLINK_NOFOLLOW 0x100
+#define AX_AT_SYMLINK_FOLLOW 0x400
+#define AX_AT_NO_AUTOMOUNT 0x800
+#define AX_AT_EMPTY_PATH 0x1000
+#define AX_AT_EACCESS 0x200
+#define AX_AT_REMOVEDIR 0x200
+
+/* getdents64 d_type values. */
+#define AX_DT_UNKNOWN 0
+#define AX_DT_FIFO 1
+#define AX_DT_CHR 2
+#define AX_DT_DIR 4
+#define AX_DT_BLK 6
+#define AX_DT_REG 8
+#define AX_DT_LNK 10
+#define AX_DT_SOCK 12
+#define AX_DT_WHT 14
+
+/* futex(2) op codes and flags. Only WAIT, WAKE and the two modifier flags are defined (what the T014 tests and a
+ * minimal pthread need); REQUEUE, *_PI, *_BITSET, WAKE_OP etc. are NOT defined (no handler planned yet). The op word
+ * is (cmd | flags); cmd is the low 7 bits. */
+#define AX_FUTEX_WAIT 0
+#define AX_FUTEX_WAKE 1
+#define AX_FUTEX_PRIVATE_FLAG 128
+#define AX_FUTEX_CLOCK_REALTIME 256
+
+/* arch_prctl(2) codes (x86-64). Only the FS/GS base codes; CPUID, XCOMP, tagged-address and shadow-stack codes are not defined. */
+#define AX_ARCH_SET_GS 0x1001
+#define AX_ARCH_SET_FS 0x1002
+#define AX_ARCH_GET_FS 0x1003
+#define AX_ARCH_GET_GS 0x1004
+
+/* flock(2) operations. LOCK_MAND/READ/WRITE/RW (obsolete mandatory locks) are not defined. */
+#define AX_LOCK_SH 1
+#define AX_LOCK_EX 2
+#define AX_LOCK_NB 4
+#define AX_LOCK_UN 8
+
+/* sigaltstack(2): kernel stack_t on x86-64, 24 bytes (pointer, int + 4 bytes padding, size). SS_AUTODISARM is not defined.
+ * AX_SIGSTKSZ is not defined: glibc makes it a runtime value, the kernel header's 8192 is the legacy constant. */
+#define AX_SS_ONSTACK 1
+#define AX_SS_DISABLE 2
+#define AX_MINSIGSTKSZ 2048
+struct ax_stack_t {
+    uint64_t ss_sp;
+    int32_t  ss_flags;
+    int32_t  ss_pad;
+    uint64_t ss_size;
+};
+
+/* getrlimit/setrlimit/prlimit64: resource numbers (x86-64 / generic), struct rlimit (kernel: two unsigned longs = 16 bytes,
+ * same layout as struct rlimit64) and the unlimited value. */
+#define AX_RLIMIT_CPU 0
+#define AX_RLIMIT_FSIZE 1
+#define AX_RLIMIT_DATA 2
+#define AX_RLIMIT_STACK 3
+#define AX_RLIMIT_CORE 4
+#define AX_RLIMIT_RSS 5
+#define AX_RLIMIT_NPROC 6
+#define AX_RLIMIT_NOFILE 7
+#define AX_RLIMIT_MEMLOCK 8
+#define AX_RLIMIT_AS 9
+#define AX_RLIMIT_LOCKS 10
+#define AX_RLIMIT_SIGPENDING 11
+#define AX_RLIMIT_MSGQUEUE 12
+#define AX_RLIMIT_NICE 13
+#define AX_RLIMIT_RTPRIO 14
+#define AX_RLIMIT_RTTIME 15
+#define AX_RLIM_NLIMITS 16
+#define AX_RLIM_INFINITY (~0ULL)
+struct ax_rlimit {
+    uint64_t rlim_cur;
+    uint64_t rlim_max;
+};
+
+/* clock_nanosleep flag. */
+#define AX_TIMER_ABSTIME 1
+
+/* wait4 status word decoding (the layout the kernel stores: low 7 bits termination signal, 0x7f = stopped,
+ * bit 7 core dump, bits 8..15 exit code or stop signal). The status argument is evaluated more than once. */
+#define AX_WIFEXITED(s)   (((s) & 0x7f) == 0)
+#define AX_WEXITSTATUS(s) (((s) >> 8) & 0xff)
+#define AX_WIFSIGNALED(s) (((s) & 0x7f) != 0 && ((s) & 0x7f) != 0x7f)
+#define AX_WTERMSIG(s)    ((s) & 0x7f)
+#define AX_WIFSTOPPED(s)  (((s) & 0xff) == 0x7f)
+#define AX_WSTOPSIG(s)    (((s) >> 8) & 0xff)
+#define AX_WCOREDUMP(s)   ((s) & 0x80)
+
+/* More mmap flags (Linux x86-64 values; MAP_HUGETLB, MAP_LOCKED, MAP_NONBLOCK etc. are not defined). */
+#define AX_MAP_GROWSDOWN 0x0100
+#define AX_MAP_NORESERVE 0x4000
+#define AX_MAP_POPULATE 0x8000
+#define AX_MAP_STACK 0x20000
+
+/* fcntl(2) commands (the common set; locking, lease, notify and pipe-size commands are not defined). */
+#define AX_F_DUPFD 0
+#define AX_F_GETFD 1
+#define AX_F_SETFD 2
+#define AX_F_GETFL 3
+#define AX_F_SETFL 4
+#define AX_F_DUPFD_CLOEXEC 1030
+#define AX_FD_CLOEXEC 1
+
+/* access(2)/faccessat(2) modes. */
+#define AX_F_OK 0
+#define AX_R_OK 4
+#define AX_W_OK 2
+#define AX_X_OK 1
+
+/* clone(2) flags (Linux values). Only the flags a minimal fork/thread implementation looks at are defined; the
+ * semantics of which combinations are accepted are NOT specified here (the clone handler decides). */
+#define AX_CLONE_VM 0x00000100
+#define AX_CLONE_FS 0x00000200
+#define AX_CLONE_FILES 0x00000400
+#define AX_CLONE_SIGHAND 0x00000800
+#define AX_CLONE_THREAD 0x00010000
+#define AX_CLONE_SETTLS 0x00080000
+#define AX_CLONE_PARENT_SETTID 0x00100000
+#define AX_CLONE_CHILD_CLEARTID 0x00200000
+#define AX_CLONE_CHILD_SETTID 0x01000000
+
+/* times(2): struct tms, four clock_t (long) values in clock ticks, 32 bytes. */
+struct ax_tms {
+    int64_t tms_utime;
+    int64_t tms_stime;
+    int64_t tms_cutime;
+    int64_t tms_cstime;
+};
+
 #endif /* AX_ABI_TYPES_H */

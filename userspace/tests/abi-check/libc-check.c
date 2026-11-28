@@ -17,6 +17,10 @@
 #include <time.h>
 #include <sys/random.h>
 #include <sys/mman.h>
+#include <dirent.h>
+#include <sys/file.h>
+#include <sys/wait.h>
+#include <sys/times.h>
 #include <termios.h>
 #include <sys/ioctl.h>
 #include <signal.h>
@@ -269,6 +273,63 @@ _Static_assert(AX_MSYNC_ASYNC == MS_ASYNC, "AX_MSYNC_ASYNC vs glibc");
 _Static_assert(AX_MSYNC_INVALIDATE == MS_INVALIDATE, "AX_MSYNC_INVALIDATE vs glibc");
 _Static_assert(AX_MSYNC_SYNC == MS_SYNC, "AX_MSYNC_SYNC vs glibc");
 
+/* FIONBIO/FIOCLEX/FIONCLEX vs glibc <sys/ioctl.h>. The TCGETS2 family is NOT compared with glibc: glibc exposes the
+ * macros but leaves struct termios2 incomplete (it lives only in the kernel's asm/termbits.h, which clashes with
+ * <termios.h>), so those are verified against the kernel uapi and an independent recomputation instead. */
+_Static_assert(AX_FIONBIO == FIONBIO && AX_FIOCLEX == FIOCLEX && AX_FIONCLEX == FIONCLEX, "AX_FIO ioctls vs glibc");
+
+/* *at flags and dirent d_type vs glibc <fcntl.h>/<dirent.h> */
+_Static_assert(AX_AT_SYMLINK_NOFOLLOW == AT_SYMLINK_NOFOLLOW, "AX_AT_SYMLINK_NOFOLLOW vs glibc");
+_Static_assert(AX_AT_SYMLINK_FOLLOW == AT_SYMLINK_FOLLOW, "AX_AT_SYMLINK_FOLLOW vs glibc");
+_Static_assert(AX_AT_NO_AUTOMOUNT == AT_NO_AUTOMOUNT, "AX_AT_NO_AUTOMOUNT vs glibc");
+_Static_assert(AX_AT_EMPTY_PATH == AT_EMPTY_PATH, "AX_AT_EMPTY_PATH vs glibc");
+_Static_assert(AX_AT_EACCESS == AT_EACCESS, "AX_AT_EACCESS vs glibc");
+_Static_assert(AX_AT_REMOVEDIR == AT_REMOVEDIR, "AX_AT_REMOVEDIR vs glibc");
+_Static_assert(AX_DT_UNKNOWN == DT_UNKNOWN, "AX_DT_UNKNOWN vs glibc");
+_Static_assert(AX_DT_FIFO == DT_FIFO, "AX_DT_FIFO vs glibc");
+_Static_assert(AX_DT_CHR == DT_CHR, "AX_DT_CHR vs glibc");
+_Static_assert(AX_DT_DIR == DT_DIR, "AX_DT_DIR vs glibc");
+_Static_assert(AX_DT_BLK == DT_BLK, "AX_DT_BLK vs glibc");
+_Static_assert(AX_DT_REG == DT_REG, "AX_DT_REG vs glibc");
+_Static_assert(AX_DT_LNK == DT_LNK, "AX_DT_LNK vs glibc");
+_Static_assert(AX_DT_SOCK == DT_SOCK, "AX_DT_SOCK vs glibc");
+_Static_assert(AX_DT_WHT == DT_WHT, "AX_DT_WHT vs glibc");
+
+/* flock, sigaltstack, rlimit vs glibc. FUTEX_* and ARCH_* have no glibc header (kernel uapi only), and MINSIGSTKSZ is a
+ * runtime sysconf value in this glibc, so those are verified against the kernel uapi and the text parse only. */
+_Static_assert(AX_LOCK_SH == LOCK_SH && AX_LOCK_EX == LOCK_EX && AX_LOCK_NB == LOCK_NB && AX_LOCK_UN == LOCK_UN, "AX_LOCK vs glibc");
+_Static_assert(AX_SS_ONSTACK == SS_ONSTACK && AX_SS_DISABLE == SS_DISABLE, "AX_SS vs glibc");
+_Static_assert(sizeof(struct ax_stack_t) == sizeof(stack_t), "ax_stack_t size vs glibc");
+_Static_assert(offsetof(struct ax_stack_t, ss_flags) == offsetof(stack_t, ss_flags) && offsetof(struct ax_stack_t, ss_size) == offsetof(stack_t, ss_size), "ax_stack_t offsets vs glibc");
+_Static_assert(AX_RLIMIT_CPU == (int)RLIMIT_CPU, "AX_RLIMIT_CPU vs glibc");
+_Static_assert(AX_RLIMIT_FSIZE == (int)RLIMIT_FSIZE, "AX_RLIMIT_FSIZE vs glibc");
+_Static_assert(AX_RLIMIT_DATA == (int)RLIMIT_DATA, "AX_RLIMIT_DATA vs glibc");
+_Static_assert(AX_RLIMIT_STACK == (int)RLIMIT_STACK, "AX_RLIMIT_STACK vs glibc");
+_Static_assert(AX_RLIMIT_CORE == (int)RLIMIT_CORE, "AX_RLIMIT_CORE vs glibc");
+_Static_assert(AX_RLIMIT_NPROC == (int)RLIMIT_NPROC, "AX_RLIMIT_NPROC vs glibc");
+_Static_assert(AX_RLIMIT_NOFILE == (int)RLIMIT_NOFILE, "AX_RLIMIT_NOFILE vs glibc");
+_Static_assert(AX_RLIMIT_MEMLOCK == (int)RLIMIT_MEMLOCK, "AX_RLIMIT_MEMLOCK vs glibc");
+_Static_assert(AX_RLIMIT_AS == (int)RLIMIT_AS, "AX_RLIMIT_AS vs glibc");
+_Static_assert(AX_RLIMIT_LOCKS == (int)RLIMIT_LOCKS, "AX_RLIMIT_LOCKS vs glibc");
+_Static_assert(AX_RLIMIT_SIGPENDING == (int)RLIMIT_SIGPENDING, "AX_RLIMIT_SIGPENDING vs glibc");
+_Static_assert(AX_RLIMIT_MSGQUEUE == (int)RLIMIT_MSGQUEUE, "AX_RLIMIT_MSGQUEUE vs glibc");
+_Static_assert(AX_RLIMIT_NICE == (int)RLIMIT_NICE, "AX_RLIMIT_NICE vs glibc");
+_Static_assert(AX_RLIMIT_RTPRIO == (int)RLIMIT_RTPRIO, "AX_RLIMIT_RTPRIO vs glibc");
+_Static_assert(AX_RLIMIT_RTTIME == (int)RLIMIT_RTTIME, "AX_RLIMIT_RTTIME vs glibc");
+_Static_assert(AX_RLIMIT_RSS == (int)RLIMIT_RSS, "AX_RLIMIT_RSS vs glibc");
+_Static_assert(AX_RLIM_NLIMITS == RLIM_NLIMITS, "AX_RLIM_NLIMITS vs glibc");
+_Static_assert(AX_RLIM_INFINITY == (unsigned long long)RLIM_INFINITY, "AX_RLIM_INFINITY vs glibc");
+_Static_assert(sizeof(struct ax_rlimit) == sizeof(struct rlimit) && offsetof(struct ax_rlimit, rlim_max) == offsetof(struct rlimit, rlim_max), "ax_rlimit vs glibc");
+
+/* TIMER_ABSTIME, mmap flags, fcntl commands, access modes, tms vs glibc. CLONE_* are not compared (glibc needs _GNU_SOURCE
+ * <sched.h> and then also matches the kernel uapi; the kernel uapi check is the one that counts). */
+_Static_assert(AX_TIMER_ABSTIME == TIMER_ABSTIME, "AX_TIMER_ABSTIME vs glibc");
+_Static_assert(AX_MAP_GROWSDOWN == MAP_GROWSDOWN && AX_MAP_NORESERVE == MAP_NORESERVE && AX_MAP_POPULATE == MAP_POPULATE && AX_MAP_STACK == MAP_STACK, "AX_MAP_* more flags vs glibc");
+_Static_assert(AX_F_DUPFD == F_DUPFD && AX_F_GETFD == F_GETFD && AX_F_SETFD == F_SETFD && AX_F_GETFL == F_GETFL && AX_F_SETFL == F_SETFL, "AX_F_* vs glibc");
+_Static_assert(AX_F_DUPFD_CLOEXEC == F_DUPFD_CLOEXEC && AX_FD_CLOEXEC == FD_CLOEXEC, "AX_F_DUPFD_CLOEXEC vs glibc");
+_Static_assert(AX_F_OK == F_OK && AX_R_OK == R_OK && AX_W_OK == W_OK && AX_X_OK == X_OK, "AX_x_OK vs glibc");
+_Static_assert(sizeof(struct ax_tms) == sizeof(struct tms) && offsetof(struct ax_tms, tms_cstime) == offsetof(struct tms, tms_cstime), "ax_tms vs glibc");
+
 static int pass, fail;
 static void t(const char *n, int ok) { printf("AXV-TEST %s abi_libc.%s\n", ok ? "PASS" : "FAIL", n); ok ? pass++ : fail++; }
 
@@ -291,6 +352,23 @@ int main(void) {
     t("mkdev_roundtrip_small", AX_MAJOR(AX_MKDEV(8, 1)) == 8 && AX_MINOR(AX_MKDEV(8, 1)) == 1);
     t("enotsup_alias", AX_ENOTSUP == ENOTSUP && AX_ENOTSUP == 95 && AX_ENOTSUP == AX_EOPNOTSUPP);
     t("edeadlk_enolck_euclean", AX_EDEADLK == EDEADLK && AX_ENOLCK == ENOLCK && AX_EUCLEAN == EUCLEAN);
+    {   /* wait status macros vs glibc over every 16-bit status, plus the named samples (clean exit, SIGABRT, SIGABRT+core, stopped) */
+        int ok = 1;
+        static const int samples[] = {0x0000, 0x0006, 0x0086, 0x137f, 0x0100, 0x7f00, 0x0009};
+        for (unsigned i = 0; i < sizeof samples / sizeof *samples; i++) {
+            int w = samples[i];
+            if (AX_WIFEXITED(w) != !!WIFEXITED(w) || AX_WIFSIGNALED(w) != !!WIFSIGNALED(w) || AX_WIFSTOPPED(w) != !!WIFSTOPPED(w)) ok = 0;
+        }
+        for (int w = 0; w <= 0xffff; w++) {
+            if (!AX_WIFEXITED(w) != !WIFEXITED(w) || !AX_WIFSIGNALED(w) != !WIFSIGNALED(w) || !AX_WIFSTOPPED(w) != !WIFSTOPPED(w)) ok = 0;
+            if (!AX_WCOREDUMP(w) != !WCOREDUMP(w)) ok = 0;
+            if (WIFEXITED(w) && AX_WEXITSTATUS(w) != WEXITSTATUS(w)) ok = 0;
+            if (WIFSIGNALED(w) && AX_WTERMSIG(w) != WTERMSIG(w)) ok = 0;
+            if (WIFSTOPPED(w) && AX_WSTOPSIG(w) != WSTOPSIG(w)) ok = 0;
+        }
+        ok = ok && AX_WTERMSIG(0x0086) == 6 && AX_WCOREDUMP(0x0086) && !AX_WCOREDUMP(0x0006) && AX_WSTOPSIG(0x137f) == 0x13 && AX_WEXITSTATUS(0x0100) == 1;
+        t("wait_macros_match_glibc", ok);
+    }
     printf("AXV-TEST END abi_libc pass=%d fail=%d skip=0\n", pass, fail);
     return fail ? 1 : 0;
 }

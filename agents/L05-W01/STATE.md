@@ -9,4 +9,8 @@
 - merge7: FAT attr and FS_IOC flag ioctls (stacked on merge6).
 - merge8: poll/select/rusage/timezone/clock/grnd/MAP_FIXED_NOREPLACE types (stacked on merge7 41a9cd01).
 - merge9: madvise/mremap/msync (AX_MSYNC_*) constants (stacked on merge8 19d7fb08).
+- merge10: FIONBIO/FIOCLEX/FIONCLEX, termios2 + TCGETS2 family (stacked on merge9 3ad3851f).
+- merge11: tkill 200, tgkill 234 (109 entries); D1 writev correction (stacked on merge10 e8ef78fb).
+- merge12: AX_AT_* flags, AX_DT_* d_type, dirent64 literal offsets (stacked on merge11 7ad3d834).
+- merge13: futex/arch_prctl/flock/sigaltstack/rlimit + L10 test-wave constants (wait macros, MAP_*, F_*, CLONE_*, tms); getdents and reboot doc (stacked on merge12 abdb1da5).
 - Scratch: ~/.cache/axiovarn/ only.
