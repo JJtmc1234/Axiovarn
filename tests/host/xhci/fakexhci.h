@@ -134,6 +134,10 @@ struct fx_cfg {
 	int      legacy_handoff;      /* add a USB Legacy Support xECP at HCCPARAMS1.xECP; BIOS semaphore set at start */
 	uint32_t bios_release_us;     /* BIOS drops its semaphore after this long once the OS sets its own; 0xFFFFFFFF never */
 	uint64_t max_accesses;        /* runaway guard, default 5,000,000 */
+	int      port_events;         /* post Port Status Change events (default 1) */
+	uint32_t pagesize;            /* PAGESIZE register (bit n = 2^(12+n) bytes); default 1 = 4 KiB. 0 or 2 = no 4K support */
+	int      hch_stuck;           /* fault: HCH never sets after R/S is cleared */
+	int      xecp_mode;           /* 0 normal; 1 endless xECP chain (no terminator); 2 xECP pointer beyond the MMIO window */
 };
 void fx_cfg_default(struct fx_cfg *c);
 

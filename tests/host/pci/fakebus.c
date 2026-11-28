@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /* MOCK: fake PCI bus model. See fakebus.h. Not hardware. Owner: L01-W08. */
 #include "fakebus.h"
+
+#include "../xhci/nodump.h"
 #include <stdlib.h>
 #include <string.h>
 
