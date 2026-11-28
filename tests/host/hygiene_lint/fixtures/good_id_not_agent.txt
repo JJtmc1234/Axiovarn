@@ -1,0 +1,4 @@
+#!/bin/sh
+ID=build1
+WORKER=$1
+echo "ID=L16-W05 is an example" | cat >/dev/null

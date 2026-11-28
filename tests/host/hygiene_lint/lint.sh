@@ -175,7 +175,7 @@ hits=$(for f in $files; do
 			s = line[i]
 			if (s ~ /^[ \t]*#/) continue
 			if (DIS !~ /B/) {
-				if (s ~ /AGENT_ID/ || s ~ /\.cache\/axiovarn\/L[0-9][0-9]([-\/ "\x27]|$)/ || s ~ /\.cache\/axiovarn\/\$\{?AGENT/ || s ~ /:-L[0-9][0-9]-W[0-9][0-9]/ || s ~ /axiovarn\/L[0-9][0-9]-W[0-9][0-9]/) {
+				if (s ~ /AGENT_ID/ || s ~ /\.cache\/axiovarn\/L[0-9][0-9]([-\/ "\x27]|$)/ || s ~ /\.cache\/axiovarn\/\$\{?AGENT/ || s ~ /:-L[0-9][0-9]-W[0-9][0-9]/ || s ~ /axiovarn\/L[0-9][0-9]-W[0-9][0-9]/ || s ~ /(^|[;& \t])(ID|AGENT|WID|WORKER|AGENT_NAME)=["\x27]?L[0-9][0-9]-W[0-9][0-9]/) {
 					t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
 					print F "\t" i "\tB\t" t "\t" nz(s)
 				}
