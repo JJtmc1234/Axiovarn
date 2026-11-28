@@ -35,14 +35,26 @@ LDFLAGS ?=
 
 KSRC := $(shell find $(KERNEL_DIR) -name '*.c' 2>/dev/null | sort)
 KSRC := $(filter-out $(KSRC_EXCLUDE),$(KSRC))
-KOBJ := $(patsubst $(KERNEL_DIR)/%.c,$(BUILD)/kobj/%.o,$(KSRC))
+# Assembly (*.S, run through the C preprocessor). Objects are named foo.S.o so that
+# foo.c and foo.S cannot collide. KSRC_EXCLUDE applies to them too.
+KASM := $(shell find $(KERNEL_DIR) -name '*.S' 2>/dev/null | sort)
+KASM := $(filter-out $(KSRC_EXCLUDE),$(KASM))
+KOBJ := $(patsubst $(KERNEL_DIR)/%.c,$(BUILD)/kobj/%.o,$(KSRC)) \
+        $(patsubst $(KERNEL_DIR)/%.S,$(BUILD)/kobj/%.S.o,$(KASM))
+KASFLAGS_BASE := --target=$(KTARGET) -x assembler-with-cpp -D__ASSEMBLY__ -ffreestanding \
+    -fno-pic -fno-pie -g -MMD -MP -I$(KERNEL_DIR)/include
+ASFLAGS ?=
 
 $(BUILD)/kobj/%.o: $(KERNEL_DIR)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(KCFLAGS_BASE) $(CFLAGS) $(AX_CONFIG_CFLAGS) -c $< -o $@
 
+$(BUILD)/kobj/%.S.o: $(KERNEL_DIR)/%.S
+	@mkdir -p $(dir $@)
+	$(CC) $(KASFLAGS_BASE) $(ASFLAGS) $(AX_CONFIG_CFLAGS) -c $< -o $@
+
 $(KERNEL): $(KOBJ) $(KLINKER)
-	@test -n "$(KOBJ)" || { echo "error: no .c files under $(KERNEL_DIR)/" >&2; exit 1; }
+	@test -n "$(KOBJ)" || { echo "error: no .c or .S files under $(KERNEL_DIR)/" >&2; exit 1; }
 	@mkdir -p $(dir $@)
 	$(LD) $(KLDFLAGS_BASE) $(LDFLAGS) $(KOBJ) -o $@
 
