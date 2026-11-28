@@ -104,7 +104,7 @@ class Cli(unittest.TestCase):
 
     def test_cli_check_fails_closed(self):
         import tempfile
-        root = os.path.expanduser("~/.cache/axiovarn/L09-W05"); os.makedirs(root, exist_ok=True)
+        root = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")); os.makedirs(root, exist_ok=True)
         with tempfile.NamedTemporaryFile("w", dir=root, delete=True) as f:
             f.write("OTHER\n"); f.flush()
             self.assertEqual(self.run_check("--protected-serials", f.name), 0)
@@ -116,7 +116,7 @@ class Cli(unittest.TestCase):
 class ListFile(unittest.TestCase):
     def load(self, text):
         import tempfile
-        root = os.path.expanduser("~/.cache/axiovarn/L09-W05"); os.makedirs(root, exist_ok=True)
+        root = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")); os.makedirs(root, exist_ok=True)
         with tempfile.NamedTemporaryFile("w", dir=root) as f:
             f.write(text); f.flush()
             return plan.load_protected_file(f.name)
@@ -258,7 +258,7 @@ class PtbackupPlanOp(unittest.TestCase):
     """Host-tested: W12's ptbackup.plan_op output on a real fake image must pass plan.py."""
     def test_plan_op_accepted_subset_and_shrunk_refused(self):
         import importlib.util, tempfile
-        root = os.path.expanduser("~/.cache/axiovarn/L09-W05"); os.makedirs(root, exist_ok=True)
+        root = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")); os.makedirs(root, exist_ok=True)
         d = tempfile.mkdtemp(dir=root)
         try:
             run = lambda *a: subprocess.run([sys.executable, "-I", MKFAKEDISK_PATH, *a], check=True, capture_output=True, text=True).stdout
@@ -287,7 +287,7 @@ class FeedGuard(unittest.TestCase):
     """Host-tested: build W08's guard as a shared lib in scratch and feed it write_ranges()."""
     def test_plan_ranges_accepted_by_guard(self):
         import ctypes, tempfile
-        root = os.path.expanduser("~/.cache/axiovarn/L09-W05"); os.makedirs(root, exist_ok=True)
+        root = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")); os.makedirs(root, exist_ok=True)
         d = tempfile.mkdtemp(dir=root)
         try:
             so = os.path.join(d, "libwg.so")
@@ -326,7 +326,7 @@ class ConverterOnRealFakeImage(unittest.TestCase):
     """Host-tested: runs W02's mkfakedisk on a generated sparse image in a scratch dir."""
     def test_inspect_to_plan_roundtrip(self):
         import json, shutil, subprocess, tempfile
-        root = os.path.expanduser("~/.cache/axiovarn/L09-W05"); os.makedirs(root, exist_ok=True)
+        root = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")); os.makedirs(root, exist_ok=True)
         d = tempfile.mkdtemp(dir=root)
         try:
             run = lambda *a: subprocess.run([sys.executable, "-I", MKFAKEDISK, *a], check=True, capture_output=True, text=True).stdout

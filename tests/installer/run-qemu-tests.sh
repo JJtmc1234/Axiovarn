@@ -37,7 +37,7 @@ MKFAKEDISK=${MKFAKEDISK:-tools/installer/mkfakedisk}
 SCRATCH_CAP_MB=${SCRATCH_CAP_MB:-1024}
 OVMF_CODE=${OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.4m.fd}
 OVMF_VARS=${OVMF_VARS:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}
-ROOT=$HOME/.cache/axiovarn/L09-W09
+ROOT=${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}
 
 pass=0 fail=0 skip=0
 res() { # label status name detail

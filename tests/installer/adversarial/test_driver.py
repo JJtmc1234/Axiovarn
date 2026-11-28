@@ -20,7 +20,7 @@ DRIVER = os.path.join(DRIVER_DIR, "apply_driver.py")
 MKF = os.path.join(DRIVER_DIR, "mkfakedisk")
 HAVE = os.path.exists(DRIVER) and os.path.exists(MKF) and R.plan is not None and R.auth is not None
 MiB = 1 << 20
-CACHE = os.path.expanduser("~/.cache/axiovarn/L09-W11")
+CACHE = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
 
 def sha(p):
     with open(p, "rb") as f:

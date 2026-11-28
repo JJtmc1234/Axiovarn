@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Consume the shared protected-list vectors (tests/installer/vectors/protected-list.json, from W05)
 with W04's code: authparse.protected_set / check_typed and apply_driver.read_protected_list.
-HOST-TESTED, temp files under ~/.cache/axiovarn/L09-W04/."""
+HOST-TESTED, temp files under ~/.cache/axiovarn/scratch/."""
 import importlib.util, json, os, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,7 +31,7 @@ def expand(c):
 
 class T(unittest.TestCase):
     def test_file_vectors_through_driver(self):
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W04"); os.makedirs(base, exist_ok=True)
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")); os.makedirs(base, exist_ok=True)
         d = tempfile.mkdtemp(prefix="vec-", dir=base); self.addCleanup(shutil.rmtree, d, True)
         for v in V["file_vectors"]:
             path = os.path.join(d, "list")

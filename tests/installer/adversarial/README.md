@@ -2,7 +2,7 @@
 # Installer adversarial tests (T015, L09-W11)
 
 Image files only; never a real block device. Run: `python3 test_adversarial.py`.
-Scratch: `~/.cache/axiovarn/L09-W11/`, removed after each test.
+Scratch: `~/.cache/axiovarn/scratch/`, removed after each test.
 
 Oracle: SHA-256 of every fake image before/after. A refusal that changed any
 byte is a failure, regardless of what the installer reports.

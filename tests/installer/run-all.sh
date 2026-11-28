@@ -40,7 +40,7 @@ ulimit -c 0 2>/dev/null
 export ASAN_OPTIONS="${ASAN_OPTIONS:-disable_coredump=1:abort_on_error=0}"
 START_TS=$(date '+%Y-%m-%d %H:%M:%S')
 
-BASE="$HOME/.cache/axiovarn/L09-W10"
+BASE="${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}"
 mkdir -p "$BASE" || exit 2
 SCR=$(mktemp -d -p "$BASE" runall.XXXXXX) || exit 2
 trap 'rm -rf "$SCR"' EXIT INT TERM

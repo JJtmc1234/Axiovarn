@@ -304,7 +304,7 @@ class ScannerControls(unittest.TestCase):
     def test_117_scan_covers_nested_dirs_and_all_extensions(self):
         """TST-117: scanner walks subdirectories and all extensions it claims to"""
         import tempfile
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W10")
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(base, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=base) as d:
             for rel in ("tools/installer/a/b/x.py", "tools/installer/y.c", "tests/installer/z.sh", "tests/installer/h.h"):

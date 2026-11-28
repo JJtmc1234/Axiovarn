@@ -24,7 +24,7 @@ class TestFakeDiskIntegration(unittest.TestCase):
     open = R.TestWguard.open
     prep = R.TestWguard.prep
     def setUp(self):
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W11")
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         self.d = tempfile.mkdtemp(prefix="fd-", dir=base)
         self.addCleanup(shutil.rmtree, self.d, True)
         self.logp = os.path.join(self.d, "audit.log")

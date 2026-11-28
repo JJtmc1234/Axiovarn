@@ -20,9 +20,9 @@ def find(rel):
     raise FileNotFoundError(f"{rel} not found in {DIRS}")
 
 
-# Scratch lives under ~/.cache/axiovarn/L09-W10, never /tmp (Archie rule). Also no core dumps.
+# Scratch lives under ~/.cache/axiovarn/scratch, never /tmp (Archie rule). Also no core dumps.
 import resource, tempfile
-_scratch = os.path.expanduser("~/.cache/axiovarn/L09-W10")
+_scratch = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
 os.makedirs(_scratch, exist_ok=True)
 tempfile.tempdir = _scratch
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))

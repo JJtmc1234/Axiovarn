@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """TST-170s.. no: TST-200..TST-209 tests for tools/installer/mkfakedisk (W02). Host-tested.
-Scratch under ~/.cache/axiovarn/L09-W10, removed afterwards. Never opens a real device."""
+Scratch under ~/.cache/axiovarn/scratch, removed afterwards. Never opens a real device."""
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, unittest
 import _paths
 import test_gpt as G
@@ -22,7 +22,7 @@ def cli(*a):
 
 class MkFake(unittest.TestCase):
     def setUp(self):
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W10")
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(base, exist_ok=True)
         self.tmp = tempfile.mkdtemp(dir=base)
         self.addCleanup(shutil.rmtree, self.tmp, True)

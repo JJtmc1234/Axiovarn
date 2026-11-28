@@ -370,7 +370,7 @@ def run(args):
 
 
 def _scratch_base():
-    b = os.path.expanduser("~/.cache/axiovarn/L09-W04")
+    b = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
     os.makedirs(b, exist_ok=True)
     return b
 

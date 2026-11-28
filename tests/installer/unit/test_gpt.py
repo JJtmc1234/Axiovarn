@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """TST-195..TST-199. Independent GPT reader (struct + zlib.crc32, written from the
 UEFI spec, not from mkfakedisk) used to check W02's fake disks, W02's `inspect` output, and the
-hand-off into W05's plan engine. Image files only, scratch under ~/.cache/axiovarn/L09-W10.
+hand-off into W05's plan engine. Image files only, scratch under ~/.cache/axiovarn/scratch.
 Host-tested. Env: AXIOVARN_INSTALLER_TOOLS=<dir of sibling tools/installer>."""
 import importlib.machinery, importlib.util, json, os, shutil, struct, subprocess, sys, tempfile, unittest, zlib
 import _paths
@@ -82,7 +82,7 @@ class Reader(unittest.TestCase):
     """Controls for the reader itself, so a pass on W02's images means something."""
 
     def setUp(self):
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W10")
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(base, exist_ok=True)
         self.tmp = tempfile.mkdtemp(dir=base)
         self.addCleanup(shutil.rmtree, self.tmp, True)
@@ -117,7 +117,7 @@ class Reader(unittest.TestCase):
 class Presets(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W10")
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(base, exist_ok=True)
         cls.tmp = tempfile.mkdtemp(dir=base)
         cls.mk = load_mk()

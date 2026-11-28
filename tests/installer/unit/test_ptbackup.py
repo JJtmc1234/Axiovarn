@@ -7,7 +7,7 @@ import importlib.util, json, hashlib, os, shutil, struct, subprocess, sys, tempf
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLDIR = os.path.join(HERE, "..", "..", "..", "tools", "installer")
 TOOL = os.path.join(TOOLDIR, "ptbackup.py")
-SCRATCH = os.path.expanduser('~/.cache/axiovarn/L09-W12')
+SCRATCH = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
 S = 512
 BYID, SER, PH = "fake-disk-SER1", "SER1", "a" * 64
 

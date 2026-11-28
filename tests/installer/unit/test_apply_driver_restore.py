@@ -16,8 +16,8 @@ def load(name):
 auth, plan_mod, pt = load("authparse"), load("plan"), load("ptbackup")
 
 
-_CACHE = tempfile.mkdtemp(prefix="gc-", dir=(os.makedirs(os.path.expanduser("~/.cache/axiovarn/L09-W04"), exist_ok=True)
-                                              or os.path.expanduser("~/.cache/axiovarn/L09-W04")))
+_CACHE = tempfile.mkdtemp(prefix="gc-", dir=(os.makedirs(os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")), exist_ok=True)
+                                              or os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))))
 os.environ["APPLY_DRIVER_GUARD_CACHE"] = _CACHE
 import atexit; atexit.register(shutil.rmtree, _CACHE, True)
 
@@ -36,7 +36,7 @@ def sha(p):
 
 class R(unittest.TestCase):
     def setUp(self):
-        base = os.path.expanduser("~/.cache/axiovarn/L09-W04"); os.makedirs(base, exist_ok=True)
+        base = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch")); os.makedirs(base, exist_ok=True)
         self.d = tempfile.mkdtemp(prefix="drvr-", dir=base); self.addCleanup(shutil.rmtree, self.d, True)
         self.byid = os.path.join(self.d, "by-id")
         subprocess.run([sys.executable, "-I", MKF, "create", "--preset", "win-linux-esp", "--out", self.d,

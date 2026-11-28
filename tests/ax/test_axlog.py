@@ -106,7 +106,7 @@ class AxlogToolTests(unittest.TestCase):
     """Tests of axlog.py as reconciled with LOGGING.md draft 1 (W12 424e210d)."""
 
     def setUp(self):
-        cache = os.path.expanduser("~/.cache/axiovarn/L12-W14")
+        cache = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(cache, exist_ok=True)
         self._tmp = tempfile.TemporaryDirectory(dir=cache)
         self.addCleanup(self._tmp.cleanup)

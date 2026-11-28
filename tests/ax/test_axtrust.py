@@ -5,7 +5,7 @@ Evidence label: host-tested against tests/ax/axtrust_ref.py, a reference
 implementation written from the spec (no shipped ax tool verifies .sig files
 yet). These tests prove the spec'd flow and openssl behaviour, and give W11/W04
 a conformance suite; they do not test a production verifier.
-Throwaway keys are generated per test run under ~/.cache/axiovarn/L12-W14.
+Throwaway keys are generated per test run under ~/.cache/axiovarn/scratch.
 Run: python3 -m unittest tests/ax/test_axtrust.py
 """
 import base64
@@ -23,7 +23,7 @@ import axtrust_ref as T  # noqa: E402
 class TrustTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cache = os.path.expanduser("~/.cache/axiovarn/L12-W14")
+        cache = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
         os.makedirs(cache, exist_ok=True)
         cls._td = tempfile.TemporaryDirectory(dir=cache)
         d = cls.d = cls._td.name
