@@ -14,7 +14,7 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T012 | P2 | REVIEW | L12 | Package manager design and logging, stable and dev channels |
 | T013 | P2 | CLAIMED | L14 | Architecture isolation layer for x86-64, AArch64 and i686 |
 | T014 | P2 | CLAIMED | L10 | Linux syscall compatibility plan with executable tests |
-| T015 | P2 | CLAIMED | L09 | Installer design: partitioning, multiboot safety, never erase without authorization |
+| T015 | P2 | REVIEW | L09 | Installer design: partitioning, multiboot safety, never erase without authorization |
 | T017 | P3 | CLAIMED | L14 | Review the new docs (ARCHITECTURE, TARGET, PHILOSOPHY) and propose corrections to Archie |
 | T020 | P1 | REVIEW | L16 | Kernel random number generator and entropy source, needed for AT_RANDOM and stack protection (requested by L05-W13) |
 | T021 | P1 | CLAIMED | L07 | tty layer: struct tty, termios, winsize, line discipline, pty pair, console binding (needs T007) |
