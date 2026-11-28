@@ -10,3 +10,5 @@
 - Makefile written; negative proof done. No sibling code committed yet (only agent files); selftest.sh (W07) missing -> selftest exits 2.
 - 2026-11-28: Archie installed shellcheck/pyflakes system-wide; venv dropped, Makefile uses system tools. Integration check = git archive of all agent/L08-W* tests/ into scratchpad int/ then make check.
 - Reviewed W08 (name sanitization bug), W09 (relative argv + cwd bug, unused import, duplicate run-dir allocator vs W08), W14 docs (run dir default mismatch), W01 run.sh and W11 firmware.sh shellcheck findings.
+- 2026-11-28: real-QEMU selftest 0/8 on scratch integration: QMP socket path >108 bytes (W01/W13 fixing), W09 swapped new_run_dir args (fixed 505e55d/cbabc68). Stray dirs bad/fail/fast/j0/j1 = same swapped-args bug; clean git status after full unit suite on agent/L08 @ cbabc68 (verified in a throwaway worktree). make check still red only on SC2012 (W06 build.sh).
+- TODO: rerun make selftest on fresh agent/L08 once W01 pushes QMP fix.
