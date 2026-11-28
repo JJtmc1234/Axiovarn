@@ -59,6 +59,10 @@ failed device not counted|s/failed += enumerate_one(x, i);/(void)enumerate_one(x
 empty port counted as failure|s/return rc > 0 ? 0 : 1;/return 1;/
 scan continues after a wedged ring|s/if (g_wedged || !ctrl_alive(x, "scanning the port"))/if (!ctrl_alive(x, "scanning the port"))/
 scan continues after a command timeout|s/\t\tg_wedged = true;   \/\* per W06/\t\t\/* per W06/
+contexts allocated without AX_DMA_32BIT|s/x->ac64 ? 0u : AX_DMA_32BIT/0u/
+no CCS settle wait|s/^\txhci_delay_us(x, CCS_SETTLE_MS \* 1000u);.*$/\t(void)0;/
+CCS settle too short|s/#define CCS_SETTLE_MS     100u/#define CCS_SETTLE_MS     50u/
+DCBAA cleared before Disable Slot|s/^\t\tif (!ctrl_dead(x))$/\t\tx->dcbaa[slot] = 0; if (!ctrl_dead(x))/
 dev_info returns -2 for no device|s/!out || !g_port\[n\].info.valid)/!out) return -1; if (!g_port[n].info.valid) return -2; if (0)/
 LIST
 echo "mutants: killed=$killed killed_by_crash=$crashed survived_known=$known missed=$missed bad=$bad"

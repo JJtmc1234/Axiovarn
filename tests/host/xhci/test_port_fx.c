@@ -72,10 +72,12 @@ void xhci_ports_free(struct ax_xhci *x);
 static struct ax_xhci X; static struct ax_xhci_hw HW, HW_ORIG;
 /* Fault trigger on the register interface: after the Nth write to doorbell 0 (command) or to any slot doorbell has
  * been forwarded to the fake (the command/transfer then completes normally), set Host System Error. */
+static uint64_t dcbaa1_at_db0;   /* DCBAA[1] at the last doorbell-0 write */
 static int trig_db0_n, trig_slot_n, seen_db0, seen_slot;
 static void hw_write(void *ctx, uint32_t off, uint8_t w, uint64_t val)
 {
 	HW_ORIG.write(ctx, off, w, val);
+	if (X.db_off && off == X.db_off && X.dcbaa) dcbaa1_at_db0 = X.dcbaa[1];
 	if (X.db_off && off == X.db_off) { seen_db0++; if (trig_db0_n && seen_db0 == trig_db0_n) fx_fault(FX_CUR, FX_F_HSE, 0, 0); }
 	else if (X.db_off && off > X.db_off && off < X.db_off + 4u * 256) { seen_slot++; if (trig_slot_n && seen_slot == trig_slot_n) fx_fault(FX_CUR, FX_F_HSE, 0, 0); }
 } static struct fx_cfg CFG; static int up;
@@ -411,6 +413,20 @@ static void t_dma32_and_late_ccs(void)
 	}
 }
 
+static void t_dcbaa_order(void)
+{
+	uint8_t desc[18];
+	printf("MOCK TEST DCBAA[slot] is cleared only after Disable Slot has been sent (fake xHCI model, not hardware)\n");
+	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+	fx_script_cmd(FX_CUR, FX_TRB_CMD_ADDRESS_DEVICE, FX_CC_USB_TRANSACTION, 1);
+	dcbaa1_at_db0 = 0;
+	er = xhci_enumerate_ports(&X); CHECK_EQ(er, 1);
+	CHECK(dcbaa1_at_db0 != 0);                    /* the last doorbell 0 was Disable Slot: the entry was still set then */
+	CHECK_EQ((uint64_t)X.dcbaa[1], 0);            /* and it is cleared afterwards */
+	clean(); done(); CHECK_EQ(live, 0);
+}
+
 static void t_count(void)
 {
 	uint8_t desc[18]; int k;
@@ -455,6 +471,6 @@ int main(void)
 	arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	CHECK(arena != MAP_FAILED);
 	t_no_device(); t_good(0); t_good(1); t_reset(); t_reset_timing_and_speed(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults(); t_hse();
-	t_mps_update(); t_dma32_and_late_ccs(); t_count(); t_wedged(); t_multi();
+	t_mps_update(); t_dma32_and_late_ccs(); t_dcbaa_order(); t_count(); t_wedged(); t_multi();
 	return FBT_END();
 }
