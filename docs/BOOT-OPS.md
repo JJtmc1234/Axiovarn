@@ -39,4 +39,11 @@ in main; the host test then fails until the expected count is updated, on purpos
 - Host: `tests/host/syscall/boot_ops_test.c` (run by `tests/host/syscall/run.sh`): the six slots are the real symbols (five without console); no
   other slot is non-NULL (struct scan); absent backends answer -ENOSYS/-EBADF; getrandom through THIS table reaches the real
   RNG. Mutation `BOOT_OPS_CFLAGS='-DAX_TEST_BUILD -DAX_NEG_BOOT_NO_RANDOM'` (random_fill left NULL) makes it fail.
-- QEMU: see section below (added with the QEMU commit).
+- QEMU ring 3 (`tests/qemu/syscall-ring3/run.sh`, `EXTRA_CFLAGS=-DAX_SYSCALL_BOOT`, optionally `-DAX_RNG_BOOT_INIT`): the selftest kmain
+  keeps its own PML4 and user page but installs the table with `ax_syscall_boot_init()`, so ring 3 hits the REAL boot table (arch
+  copy, console_write over serial, random_fill = ax_rng_getrandom). Test builds (`-DAX_TEST_BUILD`) add the test-only `shutdown`
+  slot (7 slots instead of 6) so the guest can end the QEMU run through reboot(2); a normal kernel has no shutdown slot. The guest
+  checks: getrandom(INSECURE)=16 non-zero (NOT secure bytes when unseeded), RANDOM|INSECURE=-EINVAL, NONBLOCK = 16 (seeded) or
+  -EAGAIN (unseeded; printed which), getpid=-ENOSYS (no proc backend), write(7)=-EBADF, console write works; it prints
+  `AXV-TEST PASS syscall.boot_ops_ring3`, rc 33. Negative control `-DAX_NEG_BOOT_NO_RANDOM` (random_fill left NULL, 6 slots):
+  getrandom is -ENOSYS, rc 35. The real kmain proof stops at `syscall: boot ops installed, N slots` (flag on).
