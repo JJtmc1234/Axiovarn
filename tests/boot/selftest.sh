@@ -14,7 +14,17 @@ AXV_TEST=${AXV_TEST:-./axv-test}
 FIXDIR=${FIXDIR:-./fixtures/out}
 FIXEXT=${FIXEXT:-.img}
 TMO=${SELFTEST_TIMEOUT:-20}
-OUT=${SELFTEST_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/axv-selftest.XXXXXX")}
+# Artifacts live under the cache dir (not /tmp) and are removed at the end
+# unless SELFTEST_KEEP=1.
+if [ -n "${SELFTEST_OUT:-}" ]; then
+  OUT=$SELFTEST_OUT
+  mkdir -p "$OUT"
+else
+  CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/axiovarn/L08-W07
+  mkdir -p "$CACHE"
+  OUT=$(mktemp -d "$CACHE/selftest.XXXXXX")
+  [ -n "${SELFTEST_KEEP:-}" ] || trap 'rm -rf -- "$OUT"' EXIT
+fi
 mkdir -p "$OUT"
 
 # fixture : expected outcome : expected axv-test exit code
@@ -31,6 +41,11 @@ TABLE=(
   "hang:timeout:2"
 )
 
+# Build the fixtures into their default dir so this works on a clean tree.
+if [ -z "${SELFTEST_NESTED:-}" ] && [ "$FIXDIR" = ./fixtures/out ]; then
+  ./fixtures/build.sh >"$OUT/build.log" 2>&1 || { cat "$OUT/build.log" >&2; echo "selftest: fixtures/build.sh failed" >&2; exit 2; }
+fi
+
 [ -x "$AXV_TEST" ] || { echo "selftest: $AXV_TEST missing or not executable" >&2; exit 2; }
 
 nfail=0 npass=0
@@ -42,7 +57,7 @@ for row in "${TABLE[@]}"; do
   fi
   json="$OUT/$name.json"
   "$AXV_TEST" --json --image "$img" --name "$name" --timeout "$TMO" \
-      --firmware bios --accel auto --run-dir "$OUT/run-$name" >"$json" 2>"$OUT/$name.stderr"
+      --firmware bios --expect-suite fx --accel auto --run-dir "$OUT/run-$name" >"$json" 2>"$OUT/$name.stderr"
   rc=$?
   got=$(python3 -I -c '
 import json,sys
@@ -58,7 +73,7 @@ print(c[0]["outcome"] if len(c)==1 else "bad-case-count:%d" % len(c))
   fi
 done
 
-echo "selftest: $npass ok, $nfail failed (artifacts in $OUT)"
+echo "selftest: $npass ok, $nfail failed (artifacts: $OUT, removed unless SELFTEST_KEEP=1)"
 
 # Negative proof of the selftest itself: against a broken "axv-test" that
 # reports pass and exits 0 for everything, this script must fail. Skipped in
