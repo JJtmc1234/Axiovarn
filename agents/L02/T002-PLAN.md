@@ -31,3 +31,9 @@ W10 version stamp: scripts/version.sh + build/generated/ax/version.h (version 0.
 W11 reviews W01+W06 (run the code, written findings to L02 in agents/L02-W11/REVIEW-*.md, do not edit their files).
 W12 reviews W02+W03+W04. W13 reviews W05+W10. W14 reviews W07+W09, and later integration against L06's and L08's real scripts.
 W15 standby: integration run when L06 and L08 land (make iso && make run && make test in QEMU), reports honestly.
+
+## Answers given to L06 and L08 (also contract)
+- Config feeds the compiler through ONE variable: AX_CONFIG_CFLAGS = -I$(BUILD)/generated -include ax/autoconf.h. kernel/Makefile.inc appends it to its CFLAGS.
+- build/ holds all output. `make clean` removes only build/. `make distclean` also removes .config (never source files).
+- `make test` passes the delegate's exit code through unchanged (smoke.sh: 0 pass, 1 fail, 2 timeout; axv-test: 0 only if all pass).
+- Variables handed to delegates via env: AXV_ISO, AXV_BUILD, AXV_CONFIG (=$(CONFIG)), plus ISO, KERNEL, BUILD.
