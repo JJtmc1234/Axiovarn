@@ -2,6 +2,7 @@
 # tests/boot/run.sh - build and exec the QEMU command line for the Axiovarn boot tests.
 # Owner: L08-W01. See agents/L08/T004-PLAN.md.
 #
+# Note: runs qemu as a child (not exec) so the QMP socket dir can be cleaned; signals are forwarded.
 # usage: run.sh (--iso FILE | --kernel FILE) [options] [-- extra qemu args]
 #   --iso FILE        boot FILE as a read-only cdrom (UEFI via OVMF)
 #   --kernel FILE     pass FILE to qemu -kernel (read-only by nature)
@@ -21,7 +22,7 @@
 #   AXV_SERIAL_LOG    serial output file (default $AXV_RUN_DIR/serial.log)
 #   AXV_OVMF_CODE / AXV_OVMF_VARS   override firmware discovery (both, see firmware.sh)
 #   AXV_QEMU          qemu binary (default qemu-system-x86_64)
-# shellcheck disable=SC2054  # commas are QEMU option syntax, not array separators
+# shellcheck disable=SC2054,SC2329  # SC2054: commas are QEMU option syntax; SC2329: functions are used via trap
 set -euo pipefail
 
 die() { echo "run.sh: $*" >&2; exit 125; }
@@ -82,6 +83,13 @@ if [ "$fwtype" = uefi ]; then
   vars=$AXV_OVMF_VARS
 fi
 
+# --- QMP socket: unix socket paths are limited to 107 bytes, run dirs can be longer,
+# so the socket lives in a short private dir; its path is recorded in $AXV_RUN_DIR/qmp.path
+qmpdir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/axv.XXXXXX")
+chmod 700 "$qmpdir"
+[ "${#qmpdir}" -lt 90 ] || { rm -rf -- "$qmpdir"; die "QMP socket dir path too long (${#qmpdir} bytes): $qmpdir (set XDG_RUNTIME_DIR or TMPDIR shorter)"; }
+[ "$dry" = 1 ] || printf '%s\n' "$qmpdir/qmp.sock" > "$AXV_RUN_DIR/qmp.path"
+
 # --- assemble
 qemu=${AXV_QEMU:-qemu-system-x86_64}
 cmd=("$qemu" -machine "q35,accel=$accel" -m "$mem" -smp "$smp")
@@ -94,7 +102,7 @@ cmd+=(
   -display none -monitor none -no-reboot
   -serial "file:$AXV_SERIAL_LOG"
   -nic none
-  -qmp "unix:$AXV_RUN_DIR/qmp.sock,server=on,wait=off"
+  -qmp "unix:$qmpdir/qmp.sock,server=on,wait=off"
   -d cpu_reset,guest_errors -D "$AXV_RUN_DIR/qemu.log"
 )
 if [ -n "$iso" ]; then
@@ -115,6 +123,24 @@ cmd+=("${extra[@]}")
 [ -f "$here/guard.py" ] || die "missing $here/guard.py, refusing to run unguarded"
 python3 -I "$here/guard.py" -- "${cmd[@]}" || die "guard.py rejected the command line"
 
-if [ "$dry" = 1 ]; then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
+if [ "$dry" = 1 ]; then printf '%q ' "${cmd[@]}"; echo; rm -rf -- "$qmpdir"; exit 0; fi
 printf '%q ' "${cmd[@]}" > "$AXV_RUN_DIR/qemu.cmdline"; echo >> "$AXV_RUN_DIR/qemu.cmdline"
-exec "${cmd[@]}"
+
+# Not exec: we must remove $qmpdir afterwards. Signals are forwarded to qemu, and the
+# exit status is qemu's.
+qpid=''
+cleanup() { rm -rf -- "$qmpdir"; }
+fwd() { [ -n "$qpid" ] && kill -"$1" "$qpid" 2>/dev/null; }
+trap cleanup EXIT
+trap 'fwd TERM' TERM
+trap 'fwd INT' INT
+trap 'fwd HUP' HUP
+"${cmd[@]}" &
+qpid=$!
+rc=0
+while :; do
+  wait "$qpid" && rc=0 || rc=$?
+  # wait returns >128 when interrupted by a trapped signal; loop until qemu is really gone
+  kill -0 "$qpid" 2>/dev/null || break
+done
+exit "$rc"
