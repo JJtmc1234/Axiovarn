@@ -17,23 +17,15 @@ tests/ax/test_axtrust.py:B:ef23ed1f5f:KNOWN:L12:2026-12-31:per-agent path (class
 tests/ax/test_axtrust.py:B:fb0fb4fda8:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~26
 tests/ax/test_axtrust_real.py:B:66d3e6d9b3:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~4
 tests/ax/test_axtrust_real.py:B:fb0fb4fda8:KNOWN:L12:2026-12-31:per-agent path (class B, python) ~37
-tests/boot/entropy_hw/run.sh:B:dc9307f3f4:KNOWN:L16:2026-12-31:fix pending ~21
-tests/boot/entropy_hw/run.sh:C:1312aa2e8c:KNOWN:L16:2026-12-31:fix pending ~23
-tests/boot/random_judge_test.sh:B:6152984e53:KNOWN:L16:2026-12-31:fix pending ~7
-tests/boot/random_judge_test.sh:B:8c3a6e4737:KNOWN:L16:2026-12-31:fix pending ~6
 tests/boot/selftest.sh:B:2aba7c0ae7:KNOWN:L08:2026-12-31:per-agent path (class B, shell) ~24
 tests/boot/selftest.sh:C:6456bcce96:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie ~27
 tests/boot/test_axv_case_qemu.py:B:55c0ea61d4:KNOWN:L08:2026-12-31:per-agent path (class B, python) ~36
 tests/boot/test_axv_case_qemu.py:B:75b4a3e884:KNOWN:L08:2026-12-31:per-agent path (class B, python) ~7
 tests/fs/perm/Makefile:A:25f9804ffe:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~33
 tests/host/acpi/run.sh:B:4dc8db7594:KNOWN:L01:2026-12-31:fix pending ~6
-tests/host/entropy_hw/run.sh:B:4b2bf725b3:KNOWN:L16:2026-12-31:fix pending ~15
-tests/host/entropy_hw/run.sh:B:e5144b2d34:KNOWN:L16:2026-12-31:fix pending ~14
 tests/host/hygiene/run.sh:A:5a562bc3cf:SAFE:L05-W08:-:NEG control removes only caller-$s, a directory this script mkdir -p created itself ~15
 tests/host/qemu_runners/mutate.sh:C:080c087731:SAFE:L05-W08:-:removes only its own mktemp dir and the stale-mode dirs it created itself (refuses to run if they pre-exist) ~31
 tests/host/qemu_runners/run.sh:A:b51665cc37:SAFE:L05-W08:-:removes only axv-relbuild.<pid>, checked absent before every runner and created only by a mutated runner ~39
-tests/host/random/check_lock_default.sh:B:6fa81270bd:KNOWN:L16:2026-12-31:fix pending ~14
-tests/host/random/run.sh:B:6fa81270bd:KNOWN:L16:2026-12-31:fix pending ~16
 tests/host/run-all.sh:A:5dd0c4310a:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~80
 tests/host/string/run.sh:B:bdac5bdcce:KNOWN:L06:2026-12-31:fix pending ~9
 tests/installer/adversarial/test_adversarial.py:B:6191ca518b:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~27
