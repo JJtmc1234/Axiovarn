@@ -9,6 +9,7 @@ command -v rg >/dev/null 2>&1 || { echo "rg missing"; exit 77; }
 A=$(cd "$AX_TMP" && pwd -P); L=tests/host/hygiene_lint; fx=$L/fixtures; fail=0
 ok() { echo "AXV-TEST PASS hygiene_lint.$1"; }
 no() { echo "AXV-TEST FAIL hygiene_lint.$1"; fail=1; }
+if [ -z "${AXV_LINT_ONLY_MINI:-}" ]; then   # (nested runs of the git-isolation test below only need the mini-repo part)
 # each bad fixture must FAIL with its class; each good one must pass
 for f in $fx/bad_*.txt; do
 	n=$(basename "$f" .txt); c=$(echo "$n" | cut -d_ -f2)
@@ -22,10 +23,19 @@ for f in $fx/good_*.txt; do
 	n=$(basename "$f" .txt); out=$(TMPDIR="$A" sh $L/lint.sh --scan "$f" 2>&1); rc=$?
 	if [ "$rc" = 0 ]; then ok "$n-passes"; else no "$n-passes (rc=$rc: $out)"; fi
 done
+fi
 # allowlist semantics on a scratch mini repo (lint.sh resolves its repo root from its own location, so copy it there)
 M=$(mktemp -d "$A/mini.XXXXXX") || exit 2; mkdir -p "$M/$L" "$M/t"; cp $L/lint.sh "$M/$L/"; : > "$M/$L/allowlist.txt"
 printf '#!/bin/sh\nrm -rf "$BUILD"\n' > "$M/t/s.sh"
-mini() { (cd "$M" && git ls-files >/dev/null 2>&1 || git init -q . ; git add -A; TMPDIR="$A" sh $L/lint.sh "$@" 2>&1); }
+# The mini repo must be a repo of its own: every git call is `git -C "$M"` with the inherited GIT_* variables removed, so a mini
+# dir that lives INSIDE another work tree (AX_TMP in a worktree) can never stage files in that outer repo's index.
+gitm() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$M" "$@"; }
+if [ "${AXV_LINT_UNSAFE_MINI:-0}" = 1 ]; then      # test hook for the mutation proof: the OLD, unsafe form (cwd-relative git, no init when an outer repo answers)
+	mini() { (cd "$M" && git ls-files >/dev/null 2>&1 || git init -q . ; git add -A; TMPDIR="$A" sh $L/lint.sh "$@" 2>&1); }
+else
+	gitm init -q
+	mini() { gitm add -A; (cd "$M" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE TMPDIR="$A" sh $L/lint.sh "$@" 2>&1); }
+fi
 out=$(mini); rc=$?; [ "$rc" != 0 ] && echo "$out" | rg -q 'NEW' && ok mini-unlisted-hit-fails || no "mini-unlisted-hit-fails (rc=$rc)"
 mini --regen >/dev/null; rc=0; mini >/dev/null || rc=$?; [ "$rc" != 0 ] && ok mini-regen-marks-new-and-still-fails || no mini-regen-marks-new-and-still-fails
 sed -i 's/:NEW:unassigned:[^:]*:unreviewed/:KNOWN:T:2999-01-01:test/' "$M/$L/allowlist.txt"
@@ -38,6 +48,18 @@ printf '#!/bin/sh\necho fixed\n' > "$M/t/s.sh"
 out=$(mini); rc=$?; [ "$rc" = 0 ] && echo "$out" | rg -q '^WARN .*FIXED' && ok mini-fixed-entry-is-warn-not-fail || no "mini-fixed-entry (rc=$rc: $out)"
 mini --regen >/dev/null; ! rg -q 't/s.sh' "$M/$L/allowlist.txt" && ok mini-regen-drops-fixed-entry || no mini-regen-drops-fixed-entry
 rm -rf -- "$M"      # our own mktemp dir
+[ -n "${AXV_LINT_ONLY_MINI:-}" ] && exit $fail
+# the suite must never touch a repo index it does not own: run the mini-repo part with AX_TMP INSIDE a scratch outer repo and compare
+# the outer repo's index and status before/after; the unsafe form (AXV_LINT_UNSAFE_MINI=1) must be DETECTED (index changed)
+O=$(mktemp -d "$A/outer.XXXXXX") || exit 2
+gito() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$O" "$@"; }
+gito init -q; : > "$O/f"; gito add f; gito -c user.name=scratch -c user.email=scratch@example.invalid commit -qm scratch; mkdir -p "$O/_ax"
+snap() { { gito status --porcelain; gito ls-files --stage; } | md5sum; }
+b=$(snap); env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE AXV_LINT_ONLY_MINI=1 AX_TMP="$O/_ax" sh "$0" >"$A/outer-safe.out" 2>&1; rcs=$?; a=$(snap)
+if [ "$b" = "$a" ] && [ "$rcs" = 0 ]; then ok outer-repo-index-unchanged-by-suite; else no "outer-repo-index-unchanged-by-suite (rc=$rcs)"; fi
+b=$(snap); env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE AXV_LINT_UNSAFE_MINI=1 AXV_LINT_ONLY_MINI=1 AX_TMP="$O/_ax" sh "$0" >"$A/outer-unsafe.out" 2>&1; a=$(snap)
+if [ "$b" != "$a" ]; then ok mutation-unsafe-git-form-touches-outer-index-is-detected; else no mutation-unsafe-git-form-touches-outer-index-is-detected; fi
+rm -rf -- "$O"      # our own mktemp dir
 # python files are scanned for class B only: the bad_B_py_* fixtures copied to *.py must FAIL, the good python one must pass
 PY=$(mktemp -d "$A/py.XXXXXX") || exit 2
 for f in $fx/bad_B_py_*.txt $fx/bad_B_xdg_form.txt; do

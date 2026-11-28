@@ -19,6 +19,7 @@
 # Output lines: "HIT|WARN file:line class var-or-text status"; exit 1 on any NEW / EXPIRED hit. Env AXV_LINT_DISABLE=A|B|C switches a class off (used only by the mutation proof in run.sh).
 # Allowlist: tests/host/hygiene_lint/allowlist.txt (keyed by path:class:hash of the matched line, see below).
 set -u
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE      # never act on a repo chosen by the caller environment: the repo is the one this script lives in
 here=$(cd "$(dirname "$0")" && pwd -P)
 ROOT=$(cd "$here/../../.." && pwd -P)
 cd "$ROOT" || exit 2
