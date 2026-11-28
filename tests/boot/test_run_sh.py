@@ -90,6 +90,32 @@ class RunShDryRun(unittest.TestCase):
         r = self.run_sh("--iso", self.iso, "--accel", "kvm", "--irqchip", "bogus")
         self.assertEqual(r.returncode, 125)
 
+    def qmp_arg(self, r):
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [w for w in r.stdout.split() if "qmp.sock" in w][0]
+
+    def test_qmp_dir_never_tmp_without_xdg_runtime_dir(self):
+        self.env.pop("XDG_RUNTIME_DIR", None)
+        self.env["TMPDIR"] = "/tmp"
+        r = self.run_sh("--iso", self.iso)
+        arg = self.qmp_arg(r)
+        self.assertNotIn("/tmp", arg)
+        self.assertIn("/axiovarn/axv.", arg)
+        self.assertLess(len(arg), 120)
+
+    def test_qmp_dir_refuses_tmp_runtime_dir(self):
+        self.env["XDG_RUNTIME_DIR"] = "/tmp"
+        r = self.run_sh("--iso", self.iso)
+        # /tmp must not be used: falls back to the cache dir
+        self.assertNotIn("/tmp/axv.", self.qmp_arg(r))
+
+    def test_qmp_dir_uses_xdg_runtime_dir_when_usable(self):
+        rd = os.path.join(self.tmp, "rt")
+        os.mkdir(rd)
+        self.env["XDG_RUNTIME_DIR"] = rd
+        r = self.run_sh("--iso", self.iso)
+        self.assertIn(rd + "/axv.", self.qmp_arg(r))
+
 
 if __name__ == "__main__":
     unittest.main()

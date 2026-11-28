@@ -102,9 +102,17 @@ fi
 
 # --- QMP socket: unix socket paths are limited to 107 bytes, run dirs can be longer,
 # so the socket lives in a short private dir; its path is recorded in $AXV_RUN_DIR/qmp.path
-qmpdir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/axv.XXXXXX")
+# Never /tmp (RAM-backed on Mother): XDG_RUNTIME_DIR if usable, else a short dir in the user cache.
+qmpbase=${XDG_RUNTIME_DIR:-}
+case "$qmpbase" in /tmp|/tmp/*) qmpbase="";; esac
+if [ -z "$qmpbase" ] || [ ! -d "$qmpbase" ] || [ ! -w "$qmpbase" ]; then
+  qmpbase=${XDG_CACHE_HOME:-$HOME/.cache}/axiovarn
+  mkdir -p -- "$qmpbase" || die "cannot create $qmpbase for the QMP socket"
+fi
+case "$qmpbase" in /tmp|/tmp/*) die "QMP socket dir must not be under /tmp (RAM-backed): $qmpbase";; esac  # e.g. XDG_CACHE_HOME=/tmp/x
+qmpdir=$(mktemp -d "$qmpbase/axv.XXXXXX")
 chmod 700 "$qmpdir"
-[ "${#qmpdir}" -lt 90 ] || { rm -rf -- "$qmpdir"; die "QMP socket dir path too long (${#qmpdir} bytes): $qmpdir (set XDG_RUNTIME_DIR or TMPDIR shorter)"; }
+[ "${#qmpdir}" -lt 90 ] || { rm -rf -- "$qmpdir"; die "QMP socket dir path too long (${#qmpdir} bytes): $qmpdir (set XDG_RUNTIME_DIR or XDG_CACHE_HOME shorter)"; }
 [ "$dry" = 1 ] || printf '%s\n' "$qmpdir/qmp.sock" > "$AXV_RUN_DIR/qmp.path"
 
 # --- assemble
