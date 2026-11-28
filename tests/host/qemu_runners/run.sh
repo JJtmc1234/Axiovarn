@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # tests/host/run-all.sh entry: the QEMU runners (sched.sh, sched-user.sh, sched-boot.sh) must fail LOUDLY, never silently:
 # rc 70 (harness error; 33 = pass and 35 = test failure are reserved) AND the specific message, for each of their 5 die
-# sites: absolute-BUILD, BUILD-parent, mkdir, kernel build (make), mkiso. 3 runners x 5 = 15 sites.
+# sites: absolute-BUILD (single- and multi-component relative name), BUILD-parent (missing; and a regular file), mkdir, kernel build, mkiso: 7 per runner x 3 runners = 21 checks, each mutated in mutate.sh.
 # No QEMU and no real build ever starts: AXV_MAKE / AXV_MKISO are replaced by shims in every case, so even a MUTATED runner
 # (see mutate.sh) cannot run a real build. Writes only under $AX_TMP; the relative-BUILD case needs a relative path, which the
 # runners resolve against the repo root, so it uses a unique name that must not exist beforehand and is removed afterwards.
@@ -32,7 +32,9 @@ run() {
 for r in sched sched-user sched-boot; do
 	[ ! -e "$ROOT/$rel" ] || { echo "AXV-TEST FAIL qemu_runners.stale-dir ($ROOT/$rel exists before the test)"; exit 1; }
 	run "$r" absolute-build "BUILD must be an absolute path" "$rel" "$A/shim/make-fail"
+	run "$r" absolute-build-multi "BUILD must be an absolute path" "$rel/sub" "$A/shim/make-fail"      # multi-component relative name
 	run "$r" build-parent   "parent of BUILD does not exist" "$A/no-such-parent-$r/dir" "$A/shim/make-fail"
+	run "$r" build-parent-is-file "parent of BUILD does not exist" "$A/afile/sub" "$A/shim/make-fail"   # the parent exists but is a regular FILE
 	run "$r" mkdir          "cannot create build dir" "$A/afile" "$A/shim/make-fail"
 	run "$r" make-fails     "kernel build failed" "$A/b-$r-make" "$A/shim/make-fail"
 	run "$r" mkiso-fails    "scripts/mkiso.sh failed" "$A/b-$r-mkiso" "$A/shim/make-ok"

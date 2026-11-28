@@ -35,6 +35,8 @@ fi
 for r in sched sched-user sched-boot; do
 	mut $r absolute-build '/BUILD must be an absolute path/d'
 	mut $r build-parent   '/parent of BUILD does not exist/d'
+	mut $r absolute-build-multi 's#in /\*) ;; \*) die#in /*) ;; */*) ;; *) die#'      # only single-component relative names rejected
+	mut $r build-parent-is-file 's#-d "\$(dirname "\$BUILD")"#-e "$(dirname "$BUILD")"#'      # a regular file accepted as the parent
 	mut $r mkdir          's/ || die "cannot create build dir \$B"//'
 	mut $r make-fails     's/ || die "kernel build failed"/ || true/'
 	mut $r mkiso-fails    's/die "scripts\/mkiso.sh failed (log: \$B\/mkiso.log)"/true/'
