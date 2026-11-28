@@ -47,7 +47,7 @@ has_banner() { grep -aqF -- "$BANNER" "$1"; }
 verdict() {
   local f=$1
   if ! has_banner "$f"; then echo "smoke: FAIL banner '$BANNER' not in serial log"; return 1; fi
-  if grep -aq '^AXV-TEST ' "$f"; then
+  if grep -aqF 'AXV-TEST ' "$f"; then
     if [ -r "$AXV_PARSE" ]; then
       if ! python3 -I "$AXV_PARSE" "$f"; then echo "smoke: FAIL AXV-TEST markers rejected by axv_parse.py"; return 1; fi
     else
