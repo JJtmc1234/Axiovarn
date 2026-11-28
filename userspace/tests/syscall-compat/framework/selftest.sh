@@ -3,7 +3,7 @@
 # Framework self-test. Evidence: HOST-TOOL (tests the framework itself on the host; not an oracle for
 # Linux behaviour, not QEMU).
 # 1) selftest/pass.c: all ok, exit 0.  2) selftest/neg.c: failures MUST be detected
-# (fail=7 pass=2 skip=1, exit 1), and neither run may be killed by a signal / dump core.
+# (fail=8 pass=2 skip=1, exit 1), and neither run may be killed by a signal / dump core.
 set -u
 . "$(dirname "$0")/common.sh"
 W=$(mktemp -d -p "$AXT_CACHE" selftest.XXXXXX 2>/dev/null || { mkdir -p "$AXT_CACHE" && mktemp -d -p "$AXT_CACHE" selftest.XXXXXX; }) || exit 70
@@ -43,14 +43,15 @@ $AXT_CC $AXT_CFLAGS -Werror -DAXT_NO_SCRATCH "$FW_DIR/selftest/noscratch.c" -o "
 chk "noscratch: exit 0, pass=2 skip=1" '[ "$(cat $W/nosc.rc)" = 0 ] && grep -qx "SUMMARY pass=2 fail=0 skip=1" $W/nosc.out'
 chk "noscratch: skip reason" 'grep -q "# SKIP needs scratch fs" $W/nosc.out'
 chk "neg: exit 1 (not a signal)" '[ "$(cat $W/neg.rc)" = 1 ]'
-chk "neg: SUMMARY pass=2 fail=7 skip=1" 'grep -qx "SUMMARY pass=2 fail=7 skip=1" $W/neg.out'
-chk "neg: not ok lines present" '[ "$(grep -c "^not ok" $W/neg.out)" = 8 ]'
+chk "neg: SUMMARY pass=2 fail=8 skip=1" 'grep -qx "SUMMARY pass=2 fail=8 skip=1" $W/neg.out'
+chk "neg: not ok lines present" '[ "$(grep -c "^not ok" $W/neg.out)" = 9 ]'
 chk "neg: leak detected" 'grep -q "^not ok 5 leaves_file_in_scratch # .*left files" $W/neg.out'
 chk "neg: assert returns early" '! grep -q "not reached" $W/neg.out'
 chk "neg: multiple failures counted" 'grep -q "multiple_failures # .*\[+1 more\]" $W/neg.out'
 chk "neg: empty test reported" 'grep -q "^not ok 6 empty_test_no_assertions # no assertions" $W/neg.out'
 chk "neg: failing fork child detected" 'grep -q "^not ok 7 spawn_child_failure_detected" $W/neg.out && grep -q "# child failure: .*1 == 2" $W/neg.out'
-chk "neg: stray child reported and killed" 'grep -q "^not ok 10 stray_child_returns_into_runner # forked child returned" $W/neg.out'
+chk "neg: leaked child detected" 'grep -q "^not ok 8 leaked_zombie_child # .*leaked child" $W/neg.out'
+chk "neg: stray child reported and killed" 'grep -q "^not ok 11 stray_child_returns_into_runner # forked child returned" $W/neg.out'
 chk "neg: no path leak (-ffile-prefix-map)" '! grep -q "$ROOT" $W/neg.out'
 # The exit-code checks above are the real "no crash" proof (a signal death would give exit >128 and no
 # SUMMARY line). A core-file check is meaningless under ulimit -c 0, so it is not done.

@@ -28,7 +28,7 @@
  * Exit via exit_group: 0 only if fail=0, else 1. Skipped tests do not fail the run.
  *
  * Independence: every test gets its own empty directory `axt_dir` (a path string) below
- * the scratch root. Scratch root = argv[1] if given (must exist or be creatable), else
+ * the scratch root. Scratch root = argv[1] if given (its parent must exist: the runner makes the root with one non-recursive mkdir and removes it at the end; an existing root is reused, not removed), else
  * /tmp/axt.<pid>. After the test the runner rmdir()s axt_dir; if that fails because the
  * test left files behind, the test is reported FAILED ("left files in axt_dir").
  * Use axt_path(buf, size, "name") to build paths inside axt_dir.
@@ -47,6 +47,7 @@
  *     AXT_ASSERT_EQ / _TRUE / _GE / _ERRNO   same, but `return` on failure
  *     AXT_SKIP(reason)                   mark skipped and return (feature not in the subset)
  *     AXT_FAIL(msg)                      unconditional failure
+ *   A test that leaves a child process (zombie or running) behind fails ("leaked child").
  *   A test with zero assertions and no skip is reported "not ok ... # no assertions".
  *   Fork tests: never fork by hand and return in the child. Use axt_spawn(fn) / AXT_EXPECT_CHILD_OK(pid)
  *   below: the child runs fn, never returns into the runner, and exits via exit_group.
@@ -222,6 +223,20 @@ static inline long axt_wait(long pid, int *status) {
     long axt_w = axt_p > 0 ? axt_wait(axt_p, &axt_st) : axt_p; \
     if (axt_w != axt_p || axt_st != 0) axt_record_fail(__FILE__, __LINE__, "child did not exit 0 (got=wait4 result, status in want)", axt_w, axt_st, 1); } while (0)
 
+
+/* After each test: any child left behind (zombie or still running) is a leak and fails the test.
+ * wait4(-1, WNOHANG): -ECHILD = clean; >0 = zombie (reaped here); 0 = live child (cannot reap). ENOSYS = ignored. */
+static inline void axt_leak_check(void) {
+    for (;;) {
+        int st;
+        long w = axt_syscall4(AX_SYS_wait4, -1, (long)&st, 1 /* WNOHANG */, 0);
+        if (w == -AX_ECHILD || w == -AX_ENOSYS) return;
+        if (w > 0) { axt_record_fail(__FILE__, __LINE__, "leaked child (zombie reaped by the runner)", w, 0, 1); continue; }
+        if (w == 0) { axt_record_fail(__FILE__, __LINE__, "leaked child (still running)", 0, 0, 0); return; }
+        return;
+    }
+}
+
 /* ---- compiler-required mem functions (no loop->memcpy rewriting inside them) ---- */
 #define AXT_NOPAT __attribute__((used, optimize("no-tree-loop-distribute-patterns")))
 AXT_NOPAT void *memcpy(void *d, const void *s, axt_size_t n) {
@@ -303,6 +318,7 @@ __attribute__((used)) void axt_start(long *sp) {
 #ifdef AXT_NO_SCRATCH
         axt_dir = 0;
         c->fn();
+        axt_leak_check();
         if (axt_syscall0(AX_SYS_getpid) != axt_runner_pid) {   /* a forked child returned from the test body */
             struct axt_buf e = { .n = 0 };
             axt_bputs(&e, "not ok "); axt_bputl(&e, num); axt_bputs(&e, " "); axt_bputs(&e, c->name);
@@ -320,6 +336,7 @@ __attribute__((used)) void axt_start(long *sp) {
         if (r != 0) axt_record_fail(__FILE__, __LINE__, "runner cannot create axt_dir", r, 0, 1);
         else {
             c->fn();
+            axt_leak_check();
             if (axt_syscall0(AX_SYS_getpid) != axt_runner_pid) {   /* a forked child returned from the test body */
                 struct axt_buf e = { .n = 0 };
                 axt_bputs(&e, "not ok "); axt_bputl(&e, num); axt_bputs(&e, " "); axt_bputs(&e, c->name);

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Negative framework self-test: every test here MUST be reported "not ok" (selftest.sh
- * checks exactly fail=8 pass=1 skip=1 and exit status 1). Order matters: tests after the
+ * checks exactly fail=8 pass=2 skip=1 and exit status 1). Order matters: tests after the
  * stray-child test never run (the runner exits 1), so it is last. */
 #include "axt.h"
 
@@ -16,6 +16,9 @@ AXT_TEST(leaves_file_in_scratch) {
 AXT_TEST(empty_test_no_assertions) { }
 static int child_fails(void) { AXT_EXPECT_EQ(1, 2); return 0; }
 AXT_TEST(spawn_child_failure_detected) { long pid = axt_spawn(child_fails); AXT_ASSERT_GE(pid, 1); AXT_EXPECT_CHILD_OK(pid); }
+static int child_quick(void) { return 0; }
+AXT_TEST(leaked_zombie_child) { long pid = axt_spawn(child_quick); AXT_ASSERT_GE(pid, 1); /* never waited */
+    struct ax_timespec ts = { 0, 50000000 }; axt_syscall2(AX_SYS_nanosleep, (long)&ts, 0); AXT_EXPECT_TRUE(1); }
 AXT_TEST(control_passes) { AXT_EXPECT_EQ(2, 2); }
 AXT_TEST(control_skips) { AXT_SKIP("control"); }
 AXT_TEST(stray_child_returns_into_runner) {   /* LAST: the runner must kill the child and exit 1 */
