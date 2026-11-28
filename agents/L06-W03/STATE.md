@@ -8,3 +8,21 @@
 - Org: 16 leads x 7 workers (W01-W07) per JJ. CLAUDE.md and ORGANIZATION.md still say 240 workers / 15 per lead (stale), flagged to L06.
 - Current task: none
 - Blockers: none
+
+## Hold (from L06, 2026-11-28)
+No Makefile code until L06 confirms (T002/T005 claimed by L06, TODO.md not yet updated).
+Planned job: T002 iso, run, debug targets (QEMU/OVMF).
+
+### Findings (read-only survey)
+- ISOs: never download. ~/ISOs holds distro ISOs; none needed, we build our own ISO.
+- qemu-system-x86_64 11.1.2 at /usr/bin; qemu-img present; /dev/kvm rw (crw-rw-rw-).
+- OVMF: /usr/share/edk2/x64/OVMF_CODE.4m.fd + OVMF_VARS.4m.fd (also /usr/share/edk2/OVMF_CODE_4M.fd, /usr/share/ovmf/). Secboot variant exists, not needed.
+- ISO tools: xorriso at /usr/bin; no mkisofs, no grub-mkrescue.
+- Limine: /usr/bin/limine, files in /usr/share/limine (BOOTX64.EFI, limine-bios-cd.bin, limine-uefi-cd.bin, limine-bios.sys).
+
+### Plan (no code yet)
+- iso: stage iso_root/ with kernel, limine.conf, limine-bios*.bin, EFI/BOOT/BOOTX64.EFI; xorriso -as mkisofs hybrid BIOS+UEFI; limine bios-install on the ISO.
+- run: qemu-system-x86_64 -enable-kvm -M q35 -m 512M, OVMF_CODE as readonly pflash + per-build copy of OVMF_VARS in build/, -cdrom, -serial stdio, -display none option. Never touch physical disks.
+- debug: same plus -s -S (gdb on :1234), -no-reboot -no-shutdown.
+- Paths overridable via make vars (OVMF_CODE, OVMF_VARS, QEMU); fail with a clear message if missing; fall back to TCG if /dev/kvm is unusable.
+- Depends on T001 (kernel + limine.conf) for a real boot; coordinate with whoever does T001 via L06.
