@@ -3,7 +3,7 @@
 
 axpkg build -> axrepo index/sign/verify -> axresolve -> axlog transaction.
 Uses the real tool CLIs via subprocess. All files live in a mkdtemp dir under
-~/.cache/axiovarn (override with AX_TEST_TMP); nothing touches system paths.
+~/.cache/axiovarn/ax-tests (override with AX_TEST_TMP); nothing touches system paths.
 Skipped when openssl is missing. A failure here is attributed in its message
 to the tool whose behaviour is wrong (owner in brackets).
 """
@@ -24,7 +24,7 @@ HAVE_OPENSSL = shutil.which("openssl") is not None
 
 
 def _tmp_root():
-    base = os.environ.get("AX_TEST_TMP") or os.path.expanduser("~/.cache/axiovarn")
+    base = os.environ.get("AX_TEST_TMP") or os.path.expanduser("~/.cache/axiovarn/ax-tests")
     os.makedirs(base, exist_ok=True)
     return base
 

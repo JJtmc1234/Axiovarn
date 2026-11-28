@@ -55,15 +55,32 @@ def _verify(msg):
 
 # ---------- low level ----------
 
+DEFAULT_SCRATCH = "~/.cache/axiovarn/ax-tests"
+
+
+def scratch_base():
+    """Base directory for private scratch dirs. Never the system temp dir:
+    $AX_TMPDIR if set (must exist), else ~/.cache/axiovarn/ax-tests (created
+    0700 if missing)."""
+    base = os.environ.get("AX_TMPDIR")
+    if base:
+        if not os.path.isdir(base):
+            raise TrustError("E_VERIFY", "AX_TMPDIR is not a directory")
+        return base
+    base = os.path.expanduser(DEFAULT_SCRATCH)
+    try:
+        os.makedirs(base, mode=0o700, exist_ok=True)
+    except OSError as ex:
+        raise TrustError("E_VERIFY", "cannot create scratch dir %s: %s" % (base, ex.strerror))
+    return base
+
+
 def _scratch():
     """Private scratch dir for openssl input/output files (statement, signature
-    bytes, key copies). Base dir: AX_TMPDIR if set, else the system temp dir.
-    Mode 0700, removed on every path including errors. Use as a context manager.
-    Private keys are never copied here; openssl reads them from their own path."""
-    base = os.environ.get("AX_TMPDIR") or None
-    if base and not os.path.isdir(base):
-        raise TrustError("E_VERIFY", "AX_TMPDIR is not a directory")
-    td = tempfile.TemporaryDirectory(prefix="axtrust-", dir=base)
+    bytes, key copies) under scratch_base(). Mode 0700, removed on every path
+    including errors. Use as a context manager. Private keys are never copied
+    here; openssl reads them from their own path. Nothing is written to /tmp."""
+    td = tempfile.TemporaryDirectory(prefix="axtrust-", dir=scratch_base())
     os.chmod(td.name, 0o700)
     return td
 

@@ -32,7 +32,7 @@ Pins come from `/etc/ax/pins.conf`; the caller passes `{name: [pin, ...]}`. Seve
 | `repo=NAME` | only records from that repo |
 | `channel=NAME` | only records from that channel |
 - A pin applies to every way a package can enter the plan: as a request, as a dependency, as a provider of a virtual name.
-- A pinned installed package is never displaced by a conflict.
+- A pin filters the candidates of its own package, so a range or `=V` pin lets an installed package move to the newest version that satisfies it (never past it), and `hold` leaves only the installed version. A pinned installed package is never displaced by a conflict with a *different* package (E_PIN).
 - If an installed package already violates its pin (the version vanished, or the pin was edited), it is left alone and a warning is returned. Nothing is removed.
 - A pin wins over priority and over channel contents (REPOSITORY.md 8). An explicit `channel=NAME` or `=V` pin makes that package reachable from any channel even when the `channels` filter excludes it (`channel=dev` finds dev builds with `channels=("stable",)`). `hold`, `repo=` and range pins do not bypass the filter.
 - `ignore_pins` (from `ax install --ignore-pin`) drops the pins of the named packages for one resolution; the pin file is not touched.

@@ -226,16 +226,22 @@ def resolve(requests, available, installed=(), pins=None, channels=("stable",), 
                 any_cand = True
                 n, v = _key(c)
                 clash = [p for p in selected.values() if _conflict(c, p)]
-                # base packages may be displaced unless pinned; packages chosen
-                # during this resolution cannot be displaced.
-                blocked = [p for p in clash if base.get(_get(p, "name", None)) is not p or pinned(_get(p, "name", None))]
+                # An installed package may be displaced: same name means an upgrade
+                # or downgrade to c, which already passed c's own pins (candidates
+                # are pin-filtered, so `hold` leaves nothing to displace). A
+                # different installed package that is pinned is never displaced,
+                # and neither is anything chosen earlier in this resolution.
+                blocked = [p for p in clash
+                           if base.get(_get(p, "name", None)) is not p
+                           or (pinned(_get(p, "name", None)) and _get(p, "name", None) != n)]
                 if blocked:
                     b = blocked[0]
-                    if pinned(_get(b, "name", None)):
-                        errors.append(("E_PIN", "pin", "%s-%s conflicts with %s-%s, which is pinned (%s)" % (
-                            n, v, _get(b, "name", None), _get(b, "version", None), _get(b, "name", None) + "  " + parsed[_get(b, "name", None)][0][0])))
+                    bn = _get(b, "name", None)
+                    if pinned(bn) and base.get(bn) is b:
+                        errors.append(("E_PIN", "pin", "%s-%s conflicts with %s-%s, which is pinned (%s  %s)" % (
+                            n, v, bn, _get(b, "version", None), bn, parsed[bn][0][0])))
                     else:
-                        errors.append(("E_RESOLVE", "conflict", "%s-%s conflicts with %s-%s" % (n, v, _get(b, "name", None), _get(b, "version", None))))
+                        errors.append(("E_RESOLVE", "conflict", "%s-%s conflicts with %s-%s" % (n, v, bn, _get(b, "version", None))))
                     continue
                 new = {k: p for k, p in selected.items() if p not in clash}
                 new[n] = c

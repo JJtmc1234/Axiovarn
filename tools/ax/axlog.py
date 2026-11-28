@@ -65,18 +65,21 @@ KNOWN_EVENTS = frozenset((
     "txn.begin", "txn.plan", "txn.phase", "txn.commit", "txn.end",
     "pkg.download", "pkg.verify", "pkg.install", "pkg.remove", "script.run",
     "config.keep", "config.merge", "config.replace", "config.axnew_written",
-    "snapshot.create", "snapshot.prune", "snapshot.restore", "service.restart",
+    "snapshot.create", "snapshot.skip", "snapshot.prune", "snapshot.restore", "service.restart",
     "pending.set", "pending.clear", "rollback.begin", "rollback.end", "repo.sync",
     "pin.set", "pin.clear", "pin.skip", "pin.override", "log.rotate", "log.recover",
     "key.import", "key.revoke", "key.unrevoke", "trust.change", "trust.override",
-    "repo.add", "repo.remove", "repo.mirror_fail", "repo.serial_reset"))
+    "repo.add", "repo.remove", "repo.mirror_fail", "repo.serial_reset", "test.hook",
+    "repo.fetch", "repo.fetch.fail", "repo.refresh"))
 ERROR_CODES = ("E_LOCK", "E_NETWORK", "E_VERIFY", "E_RESOLVE", "E_DISK", "E_SCRIPT",
                "E_CONFLICT", "E_PIN", "E_TRUST", "E_SNAPSHOT", "E_CONFIG", "E_ROLLBACK", "E_INTERNAL")
 TRUST_LEVELS = ("strict", "signed", "hash-only")
 FSYNC_EVENTS = ("txn.begin", "txn.commit", "txn.end")
 _TS_RE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_CRED_RE = re.compile(r"(://)[^/\s:@]+:[^/\s@]*@")
+# user:pass@ credentials, with or without a scheme: after "//", or at the start of a
+# token (start of string or after whitespace/quote/bracket/separator). Removes "user:pass@".
+_CRED_RE = re.compile(r"(?:(?<=//)|(?<![^\s\"'(\[{<=,;]))[^\s/:@\"'<>]+:[^\s/@\"'<>]*@")
 _KNOWN_OPT = ("txn", "pkg", "ver", "repo", "channel", "msg", "pid", "user")
 
 
@@ -99,7 +102,7 @@ def default_log_path():
 
 def _scrub(v):
     if isinstance(v, str):
-        return _CRED_RE.sub(r"\1", v)
+        return _CRED_RE.sub("", v)
     if isinstance(v, list):
         return [_scrub(x) for x in v]
     if isinstance(v, dict):
@@ -336,7 +339,7 @@ def validate_record(rec):
         p.append("ts not RFC 3339 UTC ms")
     if isinstance(rec.get("level"), str) and rec["level"] not in _RANK:
         p.append("bad level %r" % rec["level"])
-    if "://" in json.dumps(rec) and _CRED_RE.search(json.dumps(rec)):
+    if _CRED_RE.search(json.dumps(rec, ensure_ascii=False)):
         p.append("credentials in line")
     ev = rec.get("event")
     # LOGGING.md draft 5: each manifest field is valid only on its own event(s)
