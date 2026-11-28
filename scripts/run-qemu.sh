@@ -23,8 +23,15 @@ Environment overrides (defaults in brackets):
   MEM [256M]   SMP [1]   GDB_PORT [1234]   QEMU_EXTRA (extra args, same checks as --)
 
 Exit status: QEMU's own. The guest writes value N to I/O port 0xf4 (isa-debug-exit)
-and QEMU exits with (N << 1) | 1, so a guest "pass" of 0x10 gives 33. Plain exit 0
-means QEMU quit normally (eg. killed by timeout gives 124/143 from the caller).
+and QEMU exits with (N << 1) | 1:
+  33  guest pass  (N = 0x10, AX_EXIT_PASS)
+  35  guest fail  (N = 0x11, AX_EXIT_FAIL)
+  1   guest wrote 0. NOT a pass.
+Confirmed on a real boot for 0x10 -> 33 and 0x00 -> 1. 35 follows the same formula
+and is not yet run. Plain exit 0 means QEMU quit normally (eg. killed by timeout
+gives 124/143 from the caller).
+The port 0xf4 write only works under QEMU with the isa-debug-exit device; the
+kernel cannot tell QEMU from hardware, so only test builds should use it.
 Script errors exit 64 (usage) or 66 (missing input file).
 USAGE
 }
