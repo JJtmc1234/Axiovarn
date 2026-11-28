@@ -41,7 +41,12 @@ apm_tables.h~root prefix~body[n++] = 0x5C;~body[n++] = 0x5B;
 apm_tables.h~string decoy~body[n++] = 0x0D; memcpy(body + n, "_S5_", 4);~body[n++] = 0x08; memcpy(body + n, "_S5_", 4);
 apm_tables.h~reserved elements~el[el_len++] = 0x00;\n	el[el_len++] = 0x00;~el[el_len++] = 0x00;\n	el[el_len++] = 0x01;
 apm_tables.h~bad checksum knob~t[APM_CSUM_OFF] ^= 0xFF;~t[APM_CSUM_OFF] ^= 0x00;
-apm_tables.h~RESET_REG_SUP bit~(1u << 10)~(1u << 11)
+apm_tables.h~q35 reset value~c.reset_value = 0x0f;~c.reset_value = 0x06;
+apm_tables.h~q35 flags~c.flags = 0x84a5;~c.flags = 0x84a1;
+apm_tables.h~q35 enable/disable~c.acpi_enable = 0x02;~c.acpi_enable = 0xf1;
+apm_tables.h~pc PM1a control~c.pm1a_cnt = 0xb004;~c.pm1a_cnt = 0xb008;
+apm_tables.h~pc keeps reset bit~c.flags = 0x80a5;~c.flags = 0x84a5;
+apm_tables.h~observed S5 values~struct apm_dsdt_cfg c = { APM_S5_OK, APM_ENC_ZEROONE, 0, 0, 0 };~struct apm_dsdt_cfg c = { APM_S5_OK, APM_ENC_ZEROONE, 0, 1, 0 };
 apm_ports.h~write width mask~val &= apm_mask(width);\n	apm_ports_log(port, width, 1, val);~apm_ports_log(port, width, 1, val);
 apm_ports.h~drop counter~apm_ports.dropped++;~(void)0;
 apm_ports.h~default value~.dflt = 0xFFFFFFFFu~.dflt = 0

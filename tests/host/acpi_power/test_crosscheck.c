@@ -74,35 +74,64 @@ static void cross_fadt(void)
 	struct apm_fadt_cfg c = apm_fadt_default();
 	size_t n;
 
-	fadt_ok("default q35-like", &c, 0x604, 0x600, 0x7ffe0000u);
+	fadt_ok("default (= q35 observed)", &c, 0x604, 0x600, 0x1fe67000u);
+
+	c = apm_fadt_pc_observed();
+	fadt_ok("pc observed (rev 1, 116 bytes)", &c, 0xb004, 0xb000, 0x1fe67000u);
+	{
+		struct ax_fadt_info pi;
+
+		n = apm_build_fadt(buf, sizeof buf, &c);
+		if (parse(buf, n, &pi) || pi.reset_supported)
+			DISAGREE("pc observed: parser reports a reset register, QEMU pc has none");
+		c = apm_fadt_q35_observed();
+		n = apm_build_fadt(buf, sizeof buf, &c);
+		if (parse(buf, n, &pi) || !pi.reset_supported || pi.reset_value != 0x0f || pi.reset_reg.address != 0xcf9)
+			DISAGREE("q35 observed: reset register (supported=%d value 0x%x)", pi.reset_supported, pi.reset_value);
+	}
+	/* the observed _S5_ bytes: typ 0/0 must be FOUND, a parser must not treat 0 as "absent" */
+	{
+		struct apm_dsdt_cfg dq = apm_dsdt_q35_observed();
+		struct apm_expect x;
+		uint8_t a = 0xEE, b = 0xEE;
+		size_t dn = apm_build_dsdt(buf, sizeof buf, &dq, &x);
+		uint8_t *cp = apm_exact_copy(buf, dn);
+		int r = ax_aml_find_s5(cp, (u32)dn, &a, &b);
+
+		free(cp);
+		if (r != 0 || a != 0 || b != 0)
+			DISAGREE("observed _S5_ (0/0): parser rc %d a=%u b=%u, must be found with 0/0", r, a, b);
+		else
+			apm_pass++;
+	}
 
 	c = apm_fadt_default(); c.pm1b_cnt = 0x608; c.pm1b_evt = 0x60c;
-	fadt_ok("PM1b present", &c, 0x604, 0x600, 0x7ffe0000u);
+	fadt_ok("PM1b present", &c, 0x604, 0x600, 0x1fe67000u);
 
 	c = apm_fadt_default(); c.with_x = 0;
-	fadt_ok("no X_ fields", &c, 0x604, 0x600, 0x7ffe0000u);    /* X_DSDT absent -> legacy DSDT pointer (spec: X_DSDT is used when non-zero) */
+	fadt_ok("no X_ fields", &c, 0x604, 0x600, 0x1fe67000u);    /* X_DSDT absent -> legacy DSDT pointer (spec: X_DSDT is used when non-zero) */
 
 	c = apm_fadt_default(); c.len = 116; c.rev = 1; c.with_x = 0;
-	fadt_ok("ACPI 1.0 116 bytes", &c, 0x604, 0x600, 0x7ffe0000u);
+	fadt_ok("ACPI 1.0 116 bytes", &c, 0x604, 0x600, 0x1fe67000u);
 
 	c = apm_fadt_default(); c.len = 300;
-	fadt_ok("oversized, zero padded", &c, 0x604, 0x600, 0x7ffe0000u);
+	fadt_ok("oversized, zero padded", &c, 0x604, 0x600, 0x1fe67000u);
 
 	c = apm_fadt_default(); c.x_dsdt = 0x123456789ull;
 	fadt_ok("X_DSDT wins over DSDT", &c, 0x604, 0x600, 0x123456789ull);
 
 	c = apm_fadt_default(); c.x_dsdt = 0;
-	fadt_ok("X_DSDT zero -> DSDT", &c, 0x604, 0x600, 0x7ffe0000u);
+	fadt_ok("X_DSDT zero -> DSDT", &c, 0x604, 0x600, 0x1fe67000u);
 
 	c = apm_fadt_default(); c.x_pm1a_cnt = 0x704;
-	fadt_ok("X_ I/O PM1a_CNT differs from legacy", &c, 0x704, 0x600, 0x7ffe0000u);
+	fadt_ok("X_ I/O PM1a_CNT differs from legacy", &c, 0x704, 0x600, 0x1fe67000u);
 
 	c = apm_fadt_default(); c.x_pm1a_cnt = 0x704; c.x_space = APM_GAS_MEM;
-	fadt_ok("X_ in memory space is not a port", &c, 0x604, 0x600, 0x7ffe0000u);
+	fadt_ok("X_ in memory space is not a port", &c, 0x604, 0x600, 0x1fe67000u);
 
 	c = apm_fadt_default(); c.flags |= APM_FADT_F_HW_REDUCED; c.pm1a_evt = 0; c.pm1a_cnt = 0; c.smi_cmd = 0;
 	c.pm1_evt_len = 0; c.pm1_cnt_len = 0; c.with_x = 0;
-	fadt_ok("hw-reduced, no PM1 ports", &c, 0, 0, 0x7ffe0000u);
+	fadt_ok("hw-reduced, no PM1 ports", &c, 0, 0, 0x1fe67000u);
 
 	/* reset register: supported only with the flag, an I/O or memory GAS, 8 bits, nonzero address */
 	{
@@ -110,7 +139,7 @@ static void cross_fadt(void)
 
 		c = apm_fadt_default();
 		n = apm_build_fadt(buf, sizeof buf, &c);
-		if (parse(buf, n, &i) || !i.reset_supported || i.reset_reg.address != 0xcf9 || i.reset_value != 0x06 || i.reset_reg.space_id != 1)
+		if (parse(buf, n, &i) || !i.reset_supported || i.reset_reg.address != 0xcf9 || i.reset_value != 0x0f || i.reset_reg.space_id != 1)
 			DISAGREE("reset reg: default (supported=%d addr=0x%llx val=0x%x)", i.reset_supported, (unsigned long long)i.reset_reg.address, i.reset_value);
 		c.flags = 0;
 		n = apm_build_fadt(buf, sizeof buf, &c);

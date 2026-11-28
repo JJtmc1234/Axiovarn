@@ -38,23 +38,23 @@ int main(void)
 	CHECK_EQ(rd32(buf + 4), 244);
 	CHECK_EQ(buf[8], 3);
 	CHECK_EQ(apm_sum8(buf, n), 0);
-	CHECK_EQ(rd32(buf + 40), 0x7ffe0000u);          /* DSDT */
+	CHECK_EQ(rd32(buf + 40), 0x1fe67000u);          /* DSDT */
 	CHECK_EQ(rd16(buf + 46), 9);                    /* SCI_INT */
 	CHECK_EQ(rd32(buf + 48), 0xb2);                 /* SMI_CMD */
-	CHECK_EQ(buf[52], 0xf1);                        /* ACPI_ENABLE */
-	CHECK_EQ(buf[53], 0xf0);                        /* ACPI_DISABLE */
+	CHECK_EQ(buf[52], 0x02);                        /* ACPI_ENABLE (QEMU q35) */
+	CHECK_EQ(buf[53], 0x03);                        /* ACPI_DISABLE (QEMU q35) */
 	CHECK_EQ(rd32(buf + 56), 0x600);                /* PM1a_EVT_BLK */
 	CHECK_EQ(rd32(buf + 60), 0);                    /* PM1b_EVT_BLK */
 	CHECK_EQ(rd32(buf + 64), 0x604);                /* PM1a_CNT_BLK */
 	CHECK_EQ(rd32(buf + 68), 0);                    /* PM1b_CNT_BLK */
 	CHECK_EQ(buf[88], 4);                           /* PM1_EVT_LEN */
 	CHECK_EQ(buf[89], 2);                           /* PM1_CNT_LEN */
-	CHECK_EQ(rd32(buf + 112), 1u << 10);            /* FLAGS: RESET_REG_SUP */
+	CHECK_EQ(rd32(buf + 112), 0x84a5);              /* FLAGS observed on q35, bit 10 = RESET_REG_SUP */
 	CHECK_EQ(buf[116], 1);                          /* RESET_REG space = I/O */
 	CHECK_EQ(buf[117], 8);                          /* bit width */
 	CHECK_EQ(rd64(buf + 120), 0xcf9);               /* RESET_REG address */
-	CHECK_EQ(buf[128], 0x06);                       /* RESET_VALUE */
-	CHECK_EQ(rd64(buf + 140), 0x7ffe0000u);         /* X_DSDT */
+	CHECK_EQ(buf[128], 0x0f);                       /* RESET_VALUE observed on q35 */
+	CHECK_EQ(rd64(buf + 140), 0x1fe67000u);         /* X_DSDT */
 	CHECK_EQ(buf[172], 1);                          /* X_PM1a_CNT_BLK: I/O */
 	CHECK_EQ(buf[173], 16);                         /* 2 bytes -> 16 bits */
 	CHECK_EQ(rd64(buf + 176), 0x604);
@@ -78,7 +78,29 @@ int main(void)
 	CHECK_EQ(rd32(buf + 64), 0x604);                /* legacy field unchanged: parser must choose */
 	fc = apm_fadt_default(); fc.flags |= 1u << 20;
 	apm_build_fadt(buf, sizeof buf, &fc);
-	CHECK_EQ(rd32(buf + 112), (1u << 10) | (1u << 20));
+	CHECK_EQ(rd32(buf + 112), 0x84a5u | (1u << 20));
+
+	/* ---- golden scenarios observed on QEMU 11.1.2 (values typed from W09's real serial logs) ---- */
+	fc = apm_fadt_q35_observed();
+	n = apm_build_fadt(buf, sizeof buf, &fc);
+	CHECK_EQ(n, 244); CHECK_EQ(buf[8], 3); CHECK_EQ(rd16(buf + 46), 9); CHECK_EQ(rd32(buf + 48), 0xb2);
+	CHECK_EQ(buf[52], 0x02); CHECK_EQ(buf[53], 0x03);
+	CHECK_EQ(rd32(buf + 56), 0x600); CHECK_EQ(rd32(buf + 64), 0x604); CHECK_EQ(buf[88], 4); CHECK_EQ(buf[89], 2);
+	CHECK_EQ(rd32(buf + 112), 0x84a5); CHECK_EQ(buf[116], 1); CHECK_EQ(rd64(buf + 120), 0xcf9); CHECK_EQ(buf[128], 0x0f);
+	CHECK_EQ(rd32(buf + 40), 0x1fe67000u); CHECK_EQ(apm_sum8(buf, n), 0);
+	fc = apm_fadt_pc_observed();
+	n = apm_build_fadt(buf, sizeof buf, &fc);
+	CHECK_EQ(n, 116); CHECK_EQ(buf[8], 1); CHECK_EQ(rd32(buf + 4), 116); CHECK_EQ(rd32(buf + 48), 0xb2);
+	CHECK_EQ(buf[52], 0xf1); CHECK_EQ(buf[53], 0xf0);
+	CHECK_EQ(rd32(buf + 56), 0xb000); CHECK_EQ(rd32(buf + 64), 0xb004); CHECK_EQ(buf[88], 4); CHECK_EQ(buf[89], 2);
+	CHECK_EQ(rd32(buf + 112), 0x80a5); CHECK_EQ((rd32(buf + 112) >> 10) & 1, 0);   /* no RESET_REG_SUP */
+	CHECK_EQ(apm_sum8(buf, n), 0);
+	{
+		struct apm_dsdt_cfg dq = apm_dsdt_q35_observed();
+		n = apm_build_dsdt(buf, sizeof buf, &dq, &x);
+		BODY_IS(n, 0x08, 0x5f, 0x53, 0x35, 0x5f, 0x12, 0x06, 0x04, 0x00, 0x00, 0x00, 0x00);   /* as seen in the q35 and pc DSDT */
+		CHECK_EQ(x.found, APM_FOUND_YES); CHECK_EQ(x.slp_a, 0); CHECK_EQ(x.slp_b, 0);
+	}
 
 	/* ---- FADT fault knobs ---- */
 	fc = apm_fadt_default(); fc.len = 116; fc.rev = 1; fc.with_x = 0;      /* ACPI 1.0 size, no X fields */

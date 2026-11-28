@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 /* Synthetic FADT and DSDT builders for the ACPI power slice (T031-A). Owner: L01-W04.
  * MOCK: these are hand-built tables, NOT dumps of real firmware. Field offsets follow the ACPI spec FADT
- * layout; default values are plausible for a QEMU q35 guest but were not captured from one.
+ * layout. apm_fadt_q35_observed()/apm_fadt_pc_observed() reproduce field values OBSERVED on QEMU 11.1.2
+ * (L01-W09's real serial logs); apm_fadt_default() is the q35 one.
  *
  * All builders write into a caller buffer, return the table length in bytes (the length actually emitted),
  * and return 0 on bad arguments or when the buffer is too small (they never write past cap).
@@ -115,31 +116,64 @@ struct apm_fadt_cfg {
 	int      bad_signature;       /* signature "FACX" instead of "FACP" */
 };
 
-/* Plausible q35-like defaults. NOT captured from firmware. */
-static inline struct apm_fadt_cfg apm_fadt_default(void)
+/* ---- Golden scenarios OBSERVED on QEMU 11.1.2 (UEFI boot, 512M), from L01-W09's real serial logs
+ * (agents/L01-W09/evidence/t031-fadt-s5/, ax_fadt_load decoded fields). Only fields that log shows are
+ * observed; anything else is marked "assumed". The same q35 values came from KVM and TCG. */
+
+/* `-machine q35`: FADT rev 3, 244 bytes, SCI 9, SMI_CMD 0xb2 (enable 0x02, disable 0x03), PM1a event 0x600 and
+ * control 0x604 (lengths 4 and 2), FLAGS 0x84a5 (RESET_REG_SUP set), reset register I/O 0xcf9 value 0x0f, DSDT at
+ * 0x1fe67000. ASSUMED (the log only shows the decoded result): the X_ GAS fields equal the legacy ports. */
+static inline struct apm_fadt_cfg apm_fadt_q35_observed(void)
 {
 	struct apm_fadt_cfg c;
 
 	memset(&c, 0, sizeof c);
 	c.rev = 3;
 	c.len = 244;
-	c.dsdt32 = 0x7ffe0000u;
-	c.x_dsdt = 0x7ffe0000u;
+	c.dsdt32 = 0x1fe67000u;
+	c.x_dsdt = 0x1fe67000u;
 	c.sci_int = 9;
 	c.smi_cmd = 0xb2;
-	c.acpi_enable = 0xf1;
-	c.acpi_disable = 0xf0;
+	c.acpi_enable = 0x02;
+	c.acpi_disable = 0x03;
 	c.pm1a_evt = 0x600;
 	c.pm1a_cnt = 0x604;
 	c.pm1_evt_len = 4;
 	c.pm1_cnt_len = 2;
-	c.flags = APM_FADT_F_RESET_REG_SUP;
+	c.flags = 0x84a5;
 	c.reset_space = APM_GAS_IO;
 	c.reset_addr = 0xcf9;
-	c.reset_value = 0x06;
+	c.reset_value = 0x0f;
 	c.with_x = 1;
 	c.x_space = APM_GAS_IO;
 	return c;
+}
+
+/* `-machine pc` (i440fx): FADT rev 1, 116 bytes (no X_ fields, no reset register), SCI 9, SMI_CMD 0xb2
+ * (enable 0xf1, disable 0xf0), PM1a event 0xb000 and control 0xb004 (lengths 4 and 2), FLAGS 0x80a5
+ * (RESET_REG_SUP clear), DSDT at 0x1fe67000. */
+static inline struct apm_fadt_cfg apm_fadt_pc_observed(void)
+{
+	struct apm_fadt_cfg c = apm_fadt_q35_observed();
+
+	c.rev = 1;
+	c.len = 116;
+	c.acpi_enable = 0xf1;
+	c.acpi_disable = 0xf0;
+	c.pm1a_evt = 0xb000;
+	c.pm1a_cnt = 0xb004;
+	c.flags = 0x80a5;
+	c.reset_space = 0;
+	c.reset_addr = 0;
+	c.reset_value = 0;
+	c.with_x = 0;
+	return c;
+}
+
+/* The default is the observed q35 FADT (it used to be a guess; replaced from the real log). */
+static inline struct apm_fadt_cfg apm_fadt_default(void)
+{
+	return apm_fadt_q35_observed();
 }
 
 static inline size_t apm_build_fadt(uint8_t *buf, size_t cap, const struct apm_fadt_cfg *c)
@@ -253,6 +287,16 @@ static inline size_t apm_aml_val(uint8_t *p, enum apm_enc enc, uint32_t v)
 		return 1;
 	}
 	return 0;
+}
+
+/* The `_S5_` object observed in the real QEMU 11.1.2 DSDT, q35 and pc alike (offset 7905 of 8428 bytes on q35):
+ * 08 5f 53 35 5f 12 06 04 00 00 00 00  = Name(_S5_, Package(4){0, 0, 0, 0}), all four elements ZeroOp, so
+ * SLP_TYPa = SLP_TYPb = 0. A parser must accept this as FOUND with 0/0 (0 is a valid sleep type, not "absent"). */
+static inline struct apm_dsdt_cfg apm_dsdt_q35_observed(void)
+{
+	struct apm_dsdt_cfg c = { APM_S5_OK, APM_ENC_ZEROONE, 0, 0, 0 };
+
+	return c;
 }
 
 /* Builds a DSDT (header + AML). On success returns the length and fills *e (if non-NULL). */

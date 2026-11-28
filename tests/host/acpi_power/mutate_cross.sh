@@ -34,6 +34,7 @@ mut x-gas-space-ignored    's/b\[off\] != 1)/0)/'
 mut reset-flag-bit         's/AX_FADT_FLAG_RESET_REG_SUP) != 0 \&\&/AX_FADT_FLAG_HW_REDUCED) != 0 \&\&/'
 mut value-limit            's/va > 7/va > 8/'
 mut nameop-not-required    's/} else if (prev != 0x08) {/} else if (0) {/'
+mut typ-zero-is-absent      's/if (u == 0 || va > 7)/if (u == 0 || va > 7 || va == 0)/'
 mut len-vs-buffer          's/if (tl > len || tl > ACPI_MAX_TABLE_LEN)$/if (tl > ACPI_MAX_TABLE_LEN)/'
 echo "mutants: $n, survived or broken: $bad"
 [ "$bad" -eq 0 ]
