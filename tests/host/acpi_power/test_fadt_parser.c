@@ -4,6 +4,9 @@
 /* MOCK host test for kernel/acpi/acpi_fadt.c (T031 slice A, L01-W01). Synthetic FADT/DSDT/RSDP/XSDT built
  * by hand from the ACPI spec offsets (not by the code under test). The parsers get exact-size heap copies so
  * ASan catches reads past the length given. No firmware tables, no real mapper. */
+#include <sys/prctl.h>
+/* Core dumps must never happen: dumpable off before main (execve resets it, ulimit alone is not enough). */
+__attribute__((constructor)) static void axt_nodump(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

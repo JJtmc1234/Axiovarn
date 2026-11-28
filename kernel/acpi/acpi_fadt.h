@@ -72,7 +72,10 @@ int ax_fadt_parse(const u8 *buf, u32 len, struct ax_fadt_info *out);
 /* buf = whole DSDT (36 byte header + AML), len = bytes available. The header is checked (signature
  * "DSDT", length field <= len, checksum). Finds the first well-formed NameOp(`_S5_`) PackageOp whose first
  * two elements are integers (ZeroOp, OneOp, BytePrefix, WordPrefix, DWordPrefix) 0..7. *a and *b are
- * untouched on failure. Reads each byte at most a few times: bounded by len. */
+ * untouched on failure. Reads each byte at most a few times: bounded by len.
+ * KNOWN LIMIT (W12 F1): this is a byte scan, not an AML walk. A Buffer/String whose data contains a complete
+ * `08 _S5_ 12 ..` pattern before the real object would be taken for it. Not seen in firmware, accepted for v1;
+ * the DSDT checksum is required (a bad one gives AX_AML_E_MALFORMED and the caller's fallback). */
 int ax_aml_find_s5(const u8 *buf, u32 len, u8 *a, u8 *b);
 
 /* Finder + FADT + DSDT. 0 = FADT ok (s5_status says how `_S5_` went); negative AX_FADT_E_*. */

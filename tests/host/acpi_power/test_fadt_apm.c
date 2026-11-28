@@ -4,6 +4,9 @@
 /* MOCK: kernel/acpi/acpi_fadt.c against the shared builders (apm_tables.h, owner L01-W04). Every table is
  * handed over as an exact-size heap copy. The expectations come from the builder (apm_expect), not from the
  * parser. */
+#include <sys/prctl.h>
+/* Core dumps must never happen: dumpable off before main (execve resets it, ulimit alone is not enough). */
+__attribute__((constructor)) static void axt_nodump(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
 #include <ax/types.h>
 #include "apm_test.h"
 #include "apm_tables.h"
