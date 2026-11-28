@@ -349,9 +349,10 @@ static void irq_phase(void)
 		irq_mode = 4; int br0 = bind_irq_runs;
 		struct ax_thread *bt = spawn("bind", bind_thread, 0);
 		int bb = blocked_within(bt, 100);
+		int bran = bind_irq_runs;                     /* sampled while it is blocked, BEFORE the IPI */
 		if (bb) send_ipi(vec);
 		int be = done_within(&bind_done, 100);
-		result("bind-waiter-blocked-before-ipi", bb && bind_irq_runs == br0);
+		result("bind-waiter-blocked-before-ipi", bb && bran == br0);
 		result("bind-wait-until-woken-by-ax-wake-from-irq", be && bind_rc == 0 && bind_flag == 1 && bind_irq_runs == br0 + 1);
 
 		/* D: ax_wait_until interrupted from the ISR: -AX_EINTR (the kernel-internal 512 must not leak) */
