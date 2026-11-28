@@ -15,14 +15,11 @@ serial log (the source of truth). Never touches physical disks itself; the
 runner/guard own the QEMU command line.
 """
 import argparse
-import concurrent.futures
 import json
 import os
 import re
 import subprocess
 import sys
-import time
-from datetime import datetime
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 # Appended (not prepended) so tests can shadow siblings via PYTHONPATH.
@@ -108,56 +105,39 @@ def judge_log(case, text, parse):
     return (not reasons), "; ".join(reasons) or "ok", suites, problems
 
 
-def run_case(case, base, stamp, parse):
-    t0 = time.monotonic()
+def prepare_job(case):
+    """Return (job dict for axv_parallel) or a harness_error result."""
     unresolved = getattr(case, "unresolved", None)
     if unresolved:
         return _result(case, "harness_error",
                        "unresolved variable(s) in case: %s" % ", ".join(unresolved))
-    run_dir = None
-    for n in range(1000):  # unique even for repeated case names
-        cand = os.path.join(base, "%s-%s%s" % (stamp, _safe(case.name),
-                                               "" if n == 0 else "-%d" % n))
-        try:
-            os.makedirs(cand)
-            run_dir = cand
-            break
-        except FileExistsError:
-            continue
-        except OSError as e:
-            return _result(case, "harness_error", "cannot create run dir: %s" % e)
-    if run_dir is None:
-        return _result(case, "harness_error", "cannot find a free run dir")
-    serial = os.path.join(run_dir, "serial.log")
-    env = dict(os.environ)
-    env.update({
-        "AXV_RUN_DIR": run_dir, "AXV_SERIAL_LOG": serial,
+    env = {
         "AXV_IMAGE": str(case.image),
         "AXV_ACCEL": str(getattr(case, "accel", "auto")),
         "AXV_MEMORY": str(getattr(case, "memory", "256M")),
         "AXV_SMP": str(getattr(case, "smp", 1)),
-    })
+    }
     fw = getattr(case, "firmware", None) or os.environ.get("AXV_FIRMWARE")
     if fw:
         env["AXV_FIRMWARE"] = str(fw)
     sup = _supervise_cmd()
-    cmd = sup + ["--timeout", str(case.timeout), "--run-dir", run_dir]
+    argv = sup + ["--timeout", str(case.timeout), "--run-dir", "{run_dir}"]
     if _supports_watch(sup):
         # Guests idle in hlt after END: stop once every expected suite ended.
         n = len(getattr(case, "expect_suites", None) or []) or 1
-        cmd += ["--watch", serial, "--until-count", str(n)]
-    cmd += ["--", _run_sh()]
+        argv += ["--watch", "{run_dir}/serial.log", "--until-count", str(n)]
+    argv += ["--", _run_sh()]
+    return {"name": case.name, "argv": argv, "env": env}
+
+
+def judge_case(case, jr, parse):
+    """Turn an axv_parallel JobResult into a result dict."""
+    rc, run_dir, dur = jr.returncode, jr.run_dir, jr.end - jr.start
+    if jr.error or rc == -1:
+        return _result(case, "harness_error", "cannot start supervisor: %s" % jr.error,
+                       run_dir=run_dir, dur=dur)
     try:
-        with open(os.path.join(run_dir, "supervise.out"), "wb") as out:
-            p = subprocess.run(cmd, env=env, stdout=out,
-                               stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
-        rc = p.returncode
-    except OSError as e:
-        return _result(case, "harness_error", "cannot start supervisor: %s" % e,
-                       run_dir=run_dir, dur=time.monotonic() - t0)
-    dur = time.monotonic() - t0
-    try:
-        with open(serial, "rb") as f:
+        with open(os.path.join(run_dir, "serial.log"), "rb") as f:
             text = f.read().decode("utf-8", "replace")
     except OSError:
         text = ""
@@ -174,6 +154,25 @@ def run_case(case, base, stamp, parse):
     if not ok:
         return _result(case, "fail", reason, **kw)
     return _result(case, "pass", "ok", **kw)
+
+
+def run_all(cases, n_jobs, base, parse):
+    import axv_parallel
+    results = [None] * len(cases)
+    jobs, idx = [], []
+    for i, c in enumerate(cases):
+        j = prepare_job(c)
+        if isinstance(j, dict) and "argv" in j:
+            jobs.append(j)
+            idx.append(i)
+        else:
+            results[i] = j
+    for i, jr in zip(idx, axv_parallel.run_jobs(jobs, n_jobs, base)):
+        try:
+            results[i] = judge_case(cases[i], jr, parse)
+        except Exception as e:  # a bug here must not look like a pass
+            results[i] = _result(cases[i], "harness_error", "internal error: %r" % e)
+    return results
 
 
 def summarize(results):
@@ -208,24 +207,11 @@ def text_report(results):
     return "\n".join(lines)
 
 
-def update_latest(base, results):
-    dirs = [r["run_dir"] for r in results if r["run_dir"]]
-    if not dirs:
-        return
-    link = os.path.join(base, "latest")
-    tmp = link + ".tmp%d" % os.getpid()
-    try:
-        os.symlink(os.path.basename(dirs[-1]), tmp)
-        os.replace(tmp, link)
-    except OSError:
-        pass
-
-
 def build_parser():
     ap = argparse.ArgumentParser(prog="axv-test", description=__doc__.split("\n\n")[0])
     ap.add_argument("cases", nargs="*", help="case files (or directories)")
     ap.add_argument("--json", action="store_true", help="JSON report on stdout")
-    ap.add_argument("-j", type=int, default=1, metavar="N", help="parallel cases")
+    ap.add_argument("-j", default="1", metavar="N", help="parallel cases (N or auto)")
     ap.add_argument("--run-dir", default=None, metavar="D",
                     help="base dir for run dirs (default ${AXV_BUILD:-build}/test-run)")
     ap.add_argument("--list", action="store_true", help="list cases and exit")
@@ -273,8 +259,6 @@ def main(argv=None):
                 raise HarnessError("bad case: %s" % e)
         if not cases:
             raise HarnessError("no cases found")
-        if a.j < 1:
-            raise HarnessError("-j must be >= 1")
     except HarnessError as e:
         print("axv-test: harness error: %s" % e, file=sys.stderr)
         return EXIT_HARNESS
@@ -284,26 +268,16 @@ def main(argv=None):
             print(c.name)
         return EXIT_OK
 
-    base = a.run_dir or os.path.join(os.getcwd(), os.environ.get("AXV_BUILD", "build"), "test-run")
-    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
     try:
+        import axv_artifacts
+        base = os.path.abspath(a.run_dir) if a.run_dir else axv_artifacts.default_base()
         os.makedirs(base, exist_ok=True)
-    except OSError as e:
-        print("axv-test: cannot create %s: %s" % (base, e), file=sys.stderr)
+        import axv_parallel
+        n_jobs = axv_parallel.parse_jobs(a.j)
+    except (ImportError, OSError, ValueError) as e:
+        print("axv-test: harness error: %s" % e, file=sys.stderr)
         return EXIT_HARNESS
-
-    def one(c):
-        try:
-            return run_case(c, base, stamp, axv_parse.parse)
-        except Exception as e:  # a bug here must not look like a pass
-            return _result(c, "harness_error", "internal error: %r" % e)
-
-    if a.j == 1:
-        results = [one(c) for c in cases]
-    else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=a.j) as ex:
-            results = list(ex.map(one, cases))
-    update_latest(base, results)
+    results = run_all(cases, n_jobs, base, axv_parse.parse)
 
     rc = exit_code(results)
     report = {"schema": SCHEMA, "ok": rc == EXIT_OK, "summary": summarize(results),
