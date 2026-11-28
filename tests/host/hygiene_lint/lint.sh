@@ -63,6 +63,8 @@ hits=$(for f in $files; do
 		for (i = 1; i <= NR; i++) {
 			s = line[i]
 			if (s ~ /^[ \t]*#/) continue
+			# ownership flag idiom:  ...; B=$(mktemp ...); own=1  (flag set on the same line as a mktemp assignment) and later  [ "$own" = 1 ] && rm -rf "$B"
+			if (s ~ /mktemp/ && s !~ /^[ \t]*#/) { fs = s; while (match(fs, /(^|[;& \t])[A-Za-z_][A-Za-z0-9_]*=1([;& \t]|$)/)) { fv = substr(fs, RSTART, RLENGTH); fs = substr(fs, RSTART + RLENGTH - 1); gsub(/[^A-Za-z0-9_=]/, "", fv); sub(/=1$/, "", fv); ownflag[fv] = 1 } }
 			prevname = ""; prevrhs = ""
 			nseg = split(s, seg, /;|&&|\|\|/)       # several assignments may share a line
 			for (q = 1; q <= nseg; q++) {
@@ -142,6 +144,7 @@ hits=$(for f in $files; do
 					if (ok && isempty[first] && tok !~ /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/) ok = 0   # may be empty: only the bare variable is safe, not a subpath
 					if (!ok) bad = bad (bad == "" ? "" : ",") first
 				}
+				if (bad != "") { for (fl in ownflag) if (s ~ ("\\[[ \t]+\"?\\$\\{?" fl "\\}?\"?[ \t]+=[ \t]+\"?1\"?[ \t]+\\]")) bad = "" }
 				if (bad != "") print F "\t" i "\t" cls "\t" bad "\t" nz(s)
 			}
 		}

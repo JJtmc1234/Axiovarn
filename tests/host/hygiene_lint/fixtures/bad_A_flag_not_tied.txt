@@ -1,0 +1,4 @@
+#!/bin/sh
+own=1
+B=$BUILD_DIR
+cleanup() { [ "$own" = 1 ] && rm -rf "$B"; return 0; }
