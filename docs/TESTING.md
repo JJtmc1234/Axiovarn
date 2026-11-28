@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Axiovarn testing
 
-Status: DRAFT by L08-W14, 2026-11-28; each section has its own status line.
+Status: maintained by L08-W14; each section has its own status line. Last verified on main a8ba67e1.
 Verified against agent/L08-W05 7ae27a83 (not yet merged to main) run from a scratch copy. Every
 section carries a status line. "PLANNED" means the plan defines it but I have not verified an
 implementation. Statuses change to "VERIFIED" only after I run the command and record the output. See tests/boot/README.md.
@@ -73,6 +73,44 @@ Cases live in `tests/boot/cases/*.case` as `key=value` lines: `name`, `image`, `
 A case needs `expect_suites` or `expect_banner`; with none it is a harness error. Banner-only cases
 ignore AXV-TEST lines. `image=${AXV_ISO}` style variables are expanded from the environment, and an
 unset one is a harness error.
+
+Newer case keys (verified on main a8ba67e1 with the fixture cases in `tests/boot/cases/fixtures/`,
+which are not in the default set and need `tests/boot/fixtures/build.sh` first; I ran each with
+`axv-test --run-dir <scratch> <case>` and got rc 0):
+- `devices=virtio-blk`: closed list (only `virtio-blk`; unknown, duplicate and empty entries are case
+  errors). axv-test passes `--device NAME` to run.sh. Example `fixture-virtio-blk.case`: PASS (ok).
+- `expect_exit=debug`: judge only after QEMU exits through isa-debug-exit with status 33. Example
+  `fixture-exit-debug.case`: PASS (banner-only smoke: banner seen).
+- `expect_result=fail` plus `fail_marker=<text>` (each requires the other): negative control. The case
+  passes only if the guest really fails and the marker is on serial. Example `fixture-control.case`:
+  PASS (negative control failed as expected (guest exited with code 35 (expected 33)); fail_marker
+  'userspace: /init not found' seen), with `control: ok (underlying: fail)`.
+- `fixture-pass.case`: PASS (ok).
+
+run.sh (verified with `--dry-run` and `fixture-virtio-blk`):
+- KVM defaults to `kernel_irqchip=split` (the command line contains `-machine q35,accel=kvm,kernel_irqchip=split`).
+  `--irqchip default` (or `AXV_IRQCHIP=default`) removes the option. TCG never gets the option. This is a
+  documented workaround, not a fix: with QEMU's in-kernel irqchip, UEFI boots of the test ISO sometimes
+  hang with the Limine menu showing (about 13% of runs per run.sh's own comments, from W05/L02/L08-W01
+  evidence; 0/90 hangs vs 4/30 with split). I have not measured that rate myself. See the
+  `suspected_firmware_hang` note under Exit codes.
+- `--device virtio-blk` attaches a private 8M zeroed raw image `vd0.img` in `$AXV_RUN_DIR` with
+  `snapshot=on` plus `virtio-blk-pci`. An unknown name prints `run.sh: unknown --device 'nvme'; allowed: virtio-blk`
+  and exits 125. Note that even `--dry-run` creates `vd0.img` in the run dir.
+
+Flake matrix (T037; `flake_matrix.py` and `flake_report.py`), what I ran:
+
+    python3 tests/boot/flake_matrix.py --iso <iso> --firmware bios --accel tcg --smp 1 --ram 256M \
+        --repeats 2 --case tests/boot/cases/kernel-smoke-bios.case --out <scratch>/fm
+    python3 tests/boot/flake_report.py <scratch>/fm/results.jsonl
+
+Result: 2 planned runs, both pass, `stopped=done`; the report is Markdown with a per-cell table and
+Wilson 95% intervals (2 of 2 gives 34.2% to 100.0%, so two runs prove nothing about flakiness), plus
+sections "Default vs split irqchip", "Suspected firmware hangs" and "Failing runs". The matrix needs an
+ISO even for a fixture case (`set AXV_ISO or --iso`, otherwise it exits with that message), runs
+strictly sequentially, and `--dry-run` prints the plan (a default full matrix is 9 cells for bios/tcg).
+Not run by me: kvm cells and the irqchip A/B comparison, `--merge`, `--history`, `--max-runs` and
+`--max-disk` stops. Those are PLANNED.
 
 Verified by running: `--list`; no arguments (runs the default cases, all four reported
 HARNESS_ERROR because no ISO exists yet, exit 3); a nonexistent case file (exit 3); the unit tests
@@ -182,6 +220,28 @@ snapshotted (a writable pflash only inside the per-run dir), no host passthrough
 usb-host, nvme...), and headless only. Limit: it sees only the command line, not later QMP commands.
 The /dev/fakedisk0 name above was only a test string; guard never opens it.
 
+Newer rules, verified on main a8ba67e1 (2026-11-28), scratch under `~/.cache/axiovarn/L08-W14`:
+
+    -display none -serial file:/dev/null            allowed (rc=0)
+    -display none -serial /dev/null                 allowed (rc=0)
+    -display none -serial file:/dev/null.evil
+      guard: REJECTED: argument mentions /dev: 'file:/dev/null.evil'
+      guard: REJECTED: device path /dev/null.evil                                  (rc=1)
+    -display none -semihosting
+      guard: REJECTED: semihosting lets the guest read/write host files: '-semihosting'   (rc=1)
+    -display none -semihosting-config enable=on,target=native
+      guard: REJECTED: semihosting lets the guest read/write host files: '-semihosting-config'   (rc=1)
+    -display none -drive file=<regular file>,format=raw,snapshot=on     allowed (rc=0)
+    -display none -drive file=<symlink to /dev/null>,format=raw,snapshot=on
+      guard: REJECTED: snapshot drive file is not a regular file: -drive file=<symlink>,format=raw,snapshot=on
+      guard: REJECTED: device path <symlink> (resolves to /dev/null)               (rc=1)
+    -display none -drive file=<directory>,format=raw,snapshot=on
+      guard: REJECTED: snapshot drive file is not a regular file: ...              (rc=1)
+
+So: the real `/dev/null` is allowed only as the entire value of -serial, -monitor, -debugcon or
+-parallel (I ran only the -serial forms; the other three are from the guard.py docstring), any
+semihosting option is rejected, and a snapshotted drive must be a regular file.
+
 ## `make test` contract (for L02, T002)
 Status: VERIFIED (success and failure paths, see Running). Contract confirmed by L08.
 
@@ -197,3 +257,19 @@ Status: VERIFIED (success and failure paths, see Running). Contract confirmed by
   `make defconfig` done first, and runs axv-test over `tests/boot/cases`. If axv-test is missing it
   falls back to smoke.sh (banner check only), per `make help`; I did not run that fallback.
 - Artifacts live under the run directory; the Makefile does not delete them.
+
+## Not on main yet
+Status: PLANNED. I looked for these on main a8ba67e1 and did not find them, so I have not run or
+documented their usage:
+- `make lint-repo`, `lint_runners.py`, `lint_dumpable.py`: `make -n lint-repo` fails with
+  "No rule to make target 'lint-repo'". A `tests/boot/lint_dumpable.py` exists on branch
+  `agent/L08-W03-lint` (not main).
+- `run_unit.py` (unit tests with a private temp dir under `~/.cache/axiovarn`) exists only on
+  `agent/L08-W15-unit-tmp` (c3805a04). Until it lands, I ran unit tests with `TMPDIR=<scratch>`:
+  `python3 -m unittest test_axv_case test_axv_devices test_axv_control test_guard test_run_sh
+  test_axv_test_h test_flake_matrix test_flake_report` gave 166 tests OK in 29 s, and the scratch temp dir was
+  empty afterwards. That does not prove no test writes elsewhere.
+- Python version: I ran everything with Python 3.14.8. L08 mentioned a requirement of Python 3.11 or
+  newer because of `Popen(process_group=)`, but main's `supervise.py` uses `start_new_session=True`
+  and I found no `process_group` use. So the minimum Python version is unverified; I did not test an
+  older interpreter.
