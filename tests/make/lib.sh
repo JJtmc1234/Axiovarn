@@ -46,7 +46,8 @@ new_sandbox() {
   make_stub "$SB/tests/boot/axv-test" axv-test axv_test
   # The real Makefile makes iso/run/debug/test depend on $(KERNEL) and `version`: stub those (L06/L10 own the real ones).
   mkdir -p "$SB/kernel"
-  printf '%s\n' '$(KERNEL):' '	@mkdir -p $(dir $@) && echo stub-kernel > $@' > "$SB/kernel/Makefile.inc"
+  # The stub also records the compile flags it would use (user CFLAGS + a kernel flag + AX_CONFIG_CFLAGS) in <builddir>/cflags.log.
+  printf '%s\n' 'AX_STUB_CC_LINE = $(CFLAGS) -DKERNEL_STUB $(AX_CONFIG_CFLAGS)' '$(KERNEL):' '	@mkdir -p $(dir $@) && echo stub-kernel > $@ && echo "$(AX_STUB_CC_LINE)" >> $(dir $@)cflags.log' > "$SB/kernel/Makefile.inc"
   # Like the real version.sh (L02-W10): rewrite version.h ONLY when its content changed, so an unchanged tree is a no-op.
   cat > "$SB/scripts/version.sh" <<'VER'
 #!/bin/sh
@@ -87,3 +88,13 @@ mk_env() { local envs=(); while [ "$1" != "--" ]; do envs+=("$1"); shift; done; 
   OUT=$(cd "$SB" && env STUB_LOG=$LOG "${envs[@]}" make "$@" 2>&1); RC=$?; }
 calls() { grep -c "^$1 " "$LOG"; }
 finish() { echo "  -- $T_PASS passed, $T_FAIL failed"; [ "$T_FAIL" -eq 0 ]; }
+
+# rm_safety_scan: lists lines in AX_ROOT/Makefile and AX_ROOT/make/*.mk that delete things in a way our shim `rm`
+# (which only intercepts a command literally named rm) would NOT intercept. Empty output = safe. Comment lines skipped.
+rm_safety_scan() {
+  local f; for f in "$AX_ROOT/Makefile" "$AX_ROOT"/make/*.mk; do
+    [ -f "$f" ] || continue
+    grep -nE '(/bin/rm|/usr/bin/rm|\$[({]RM[)}]|(^|[^[:alnum:]_-])RM[[:space:]]*[:?]?=|-delete([^[:alnum:]_]|$)|-exec[[:space:]]+(/[^ ]*/)?rm|(^|[[:space:];&|(`])(unlink|shred|rmdir|rsync|truncate)[[:space:]]|git[[:space:]]+clean|command[[:space:]]+rm|\\rm[[:space:]]|python3?[[:space:]]+-c|perl[[:space:]]+-e)' "$f" \
+      | grep -vE '^[0-9]+:[[:space:]]*#' | sed "s|^|$(basename "$f"):|"
+  done
+}
