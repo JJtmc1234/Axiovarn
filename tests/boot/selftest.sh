@@ -23,7 +23,7 @@ TABLE=(
   "fail:fail:1"
   "no-end:fail:1"
   "partial:fail:1"
-  "hang:timeout:1"
+  "hang:timeout:2"
   "triple-fault:crash:1"
 )
 
@@ -38,7 +38,7 @@ for row in "${TABLE[@]}"; do
   fi
   json="$OUT/$name.json"
   "$AXV_TEST" --json --image "$img" --name "$name" --timeout "$TMO" \
-      --accel auto --out "$OUT/run-$name" >"$json" 2>"$OUT/$name.stderr"
+      --accel auto --run-dir "$OUT/run-$name" >"$json" 2>"$OUT/$name.stderr"
   rc=$?
   got=$(python3 -I -c '
 import json,sys
