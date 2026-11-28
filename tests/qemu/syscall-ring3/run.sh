@@ -39,4 +39,4 @@ timeout 60 scripts/run-qemu.sh --iso "$OUT/build/axiovarn.iso" --serial-file "$O
 echo "qemu rc=${rc:-0} (33 = guest passed via isa-debug-exit 0x10, 35 = guest failed)"
 echo "build.log warning lines: $(grep -c 'warning:' "$OUT/build.log" || true)"
 [ "${KEEP:-0}" = 1 ] || rm -rf "$OUT/build" "$OUT/kernel" "$OUT/boot" "$OUT/scripts"
-echo "---- AXV-TEST lines ($OUT/serial.log has the full log) ----"; grep -a 'AXV-TEST\|ring 3\|booted\|getrandom\|rng_seed' "$OUT/serial.log" | tr -d '\033' | sed 's/\[[0-9;?=]*[a-zA-Z]//g'
+echo "---- AXV-TEST lines ($OUT/serial.log has the full log) ----"; grep -a 'AXV-TEST\|ring 3\|booted\|getrandom\|rng_seed\|boot ops' "$OUT/serial.log" | tr -d '\033' | sed 's/\[[0-9;?=]*[a-zA-Z]//g'

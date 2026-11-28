@@ -1,0 +1,113 @@
+/* SPDX-License-Identifier: MIT */
+/* Host test of the boot ops table (kernel/syscall/boot_ops.c, L05-W10): exactly the expected slots are non-NULL, they
+ * are the real symbols, and a getrandom through the dispatcher with THIS table reaches the real ax_rng_getrandom.
+ * The arch copy/fs-base functions are host stand-ins with the real names (the real ones are privileged asm). */
+#include <sys/prctl.h>
+#include <stdio.h>
+#include <string.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <ax/syscall_boot.h>
+#include <ax/random.h>
+#include <ax/arch_user.h>
+#include <ax/serial.h>
+
+static int pass, fail;
+static void check(const char *name, int ok) { printf("AXV-TEST %s syscall_boot.%s\n", ok ? "PASS" : "FAIL", name); ok ? pass++ : fail++; }
+
+static uint8_t um[0x2000]; static int copy_calls;
+#define UBASE 0x10000ULL
+static int mapped(uint64_t a, size_t n) { return a >= UBASE && a + n <= UBASE + sizeof um; }
+int ax_arch_copy_from_user(void *d, uint64_t s, size_t n) { copy_calls++; if (!mapped(s, n)) return -14; memcpy(d, um + (s - UBASE), n); return 0; }
+int ax_arch_copy_to_user(uint64_t d, const void *s, size_t n) { copy_calls++; if (!mapped(d, n)) return -14; memcpy(um + (d - UBASE), s, n); return 0; }
+static char serial_out[256]; static size_t serial_len;
+void serial_putc(char c) { if (serial_len < sizeof serial_out) serial_out[serial_len++] = c; }
+#ifdef AX_TEST_BUILD   /* the mutation build (-DAX_TEST_BUILD -DAX_NEG_BOOT_NO_RANDOM) also compiles the test-only shutdown slot */
+int64_t ax_test_shutdown(int how, int status) { (void)how; (void)status; return 0; }
+#endif
+static uint64_t fsb;
+int ax_arch_set_fs_base(uint64_t b) { fsb = b; return 0; }
+uint64_t ax_arch_get_fs_base(void) { return fsb; }
+
+static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
+{
+	ax_syscall_frame_t f; memset(&f, 0, sizeof f);
+	f.nr = nr; f.arg[0] = a0; f.arg[1] = a1; f.arg[2] = a2;
+	return ax_syscall_dispatch(&f);
+}
+
+int main(void)
+{
+	prctl(PR_SET_DUMPABLE, 0);
+	printf("AXV-TEST BEGIN syscall_boot\n");
+	const ax_syscall_ops_t *t = &ax_syscall_ops_boot;
+	/* 1. the expected slots are non-NULL and are the real functions */
+	check("slot_arch_copy_from_user", t->arch_copy_from_user == ax_arch_copy_from_user);
+	check("slot_arch_copy_to_user", t->arch_copy_to_user == ax_arch_copy_to_user);
+	check("slot_set_fs_base", t->set_fs_base == ax_arch_set_fs_base);
+	check("slot_get_fs_base", t->get_fs_base == ax_arch_get_fs_base);
+#ifndef AX_NEG_BOOT_NO_RANDOM
+	check("slot_random_fill_is_ax_rng_getrandom", t->random_fill == ax_rng_getrandom);
+#else
+	check("slot_random_fill_is_ax_rng_getrandom", t->random_fill == ax_rng_getrandom);   /* must FAIL under the mutation */
+#endif
+	/* 2. NO other slot is non-NULL: scan the struct as words, skipping the word that holds the int fds_bound */
+	size_t words = sizeof *t / sizeof(uintptr_t), fb = offsetof(ax_syscall_ops_t, fds_bound) / sizeof(uintptr_t), nz = 0, bad = 0;
+	const uintptr_t *w = (const uintptr_t *)t;
+	for (size_t i = 0; i < words; i++) if (i != fb && w[i]) nz++;
+#ifdef AX_TEST_BUILD
+	nz -= t->shutdown != 0;   /* test builds add the test-only shutdown slot; it is not one of the listed boot slots */
+#endif
+	unsigned listed = 0;
+#define X(f) listed += t->f != 0;
+	AX_BOOT_OPS_SLOTS(X)
+#undef X
+	(void)bad;
+	check("no_unlisted_slot_is_non_null", nz == listed);
+#ifndef AX_BOOT_NO_CONSOLE
+	check("listed_slot_count_is_6", listed == 6 && nz == 6 && t->console_write != 0);
+#else
+	check("listed_slot_count_is_5_without_console", listed == 5 && nz == 5 && t->console_write == 0);
+#endif
+	check("fds_bound_stays_0", t->fds_bound == 0);
+	/* absent backends stay NULL (named explicitly so an accidental wiring shows up by name) */
+	check("absent_proc_fs_mm_tty_slots_null", !t->getpid && !t->fork && !t->execve && !t->exit && !t->wait4 && !t->open && !t->fd_read && !t->fd_write
+	      && !t->brk && !t->mmap && !t->ioctl && !t->console_read && !t->console_winsize && !t->fstatat && !t->chdir && !t->getcwd);
+#ifndef AX_TEST_BUILD
+	check("shutdown_slot_null_in_normal_build", t->shutdown == 0);
+#else
+	check("shutdown_slot_is_test_only_in_test_build", t->shutdown != 0);
+#endif
+	/* 3. installing it: returns the count and routes getrandom to the real RNG; absent ops are ENOSYS/EBADF */
+	unsigned expect_n = listed;
+#ifdef AX_TEST_BUILD
+	expect_n += 1;   /* the test-only shutdown slot is counted by ax_syscall_boot_init in test builds */
+#endif
+	check("boot_init_returns_slot_count", ax_syscall_boot_init() == expect_n);
+	rng_init();
+	memset(um, 0, 64);
+	check("getrandom_unseeded_eagain_through_boot_table", call(AX_SYS_getrandom, UBASE, 16, 0) == -AX_EAGAIN && copy_calls == 0);
+#ifndef AX_NEG_BOOT_NO_RANDOM
+	check("getrandom_insecure_16_nonzero_through_boot_table", call(AX_SYS_getrandom, UBASE, 16, AX_GRND_INSECURE) == 16 && (um[0] | um[5] | um[15]));
+	{ uint8_t seed[64]; for (int i = 0; i < 64; i++) seed[i] = (uint8_t)(i * 3 + 1); rng_add_entropy(seed, 64, 256); }
+	check("getrandom_seeded_16_through_boot_table", call(AX_SYS_getrandom, UBASE + 64, 16, 0) == 16);
+#else
+	check("getrandom_insecure_16_nonzero_through_boot_table", call(AX_SYS_getrandom, UBASE, 16, AX_GRND_INSECURE) == 16);
+#endif
+	check("getpid_enosys_no_proc_backend", call(AX_SYS_getpid, 0, 0, 0) == -AX_ENOSYS);
+	check("open_enosys_no_vfs_backend", call(AX_SYS_open, UBASE, 0, 0) == -AX_ENOSYS);
+	check("brk_enosys_no_mm_backend", call(AX_SYS_brk, 0, 0, 0) == -AX_ENOSYS);
+	memcpy(um + 200, "boot ok\n", 8);
+#ifndef AX_BOOT_NO_CONSOLE
+	check("write_fd1_goes_to_serial_putc", call(AX_SYS_write, 1, UBASE + 200, 8) == 8 && serial_len == 8 && memcmp(serial_out, "boot ok\n", 8) == 0);
+	check("write_fd2_goes_to_serial_putc", call(AX_SYS_write, 2, UBASE + 200, 2) == 2 && serial_len == 10);
+	check("write_fd7_ebadf_still", call(AX_SYS_write, 7, UBASE + 200, 8) == -AX_EBADF);
+	check("read_fd0_enosys_no_console_read", call(AX_SYS_read, 0, UBASE + 300, 4) == -AX_ENOSYS);
+#else
+	check("write_fd1_enosys_without_console", call(AX_SYS_write, 1, UBASE + 200, 8) == -AX_ENOSYS && serial_len == 0);
+#endif
+	check("close_ebadf_no_fd_table", call(AX_SYS_close, 5, 0, 0) == -AX_EBADF);
+	check("fs_base_roundtrip_through_arch_prctl", call(AX_SYS_arch_prctl, 0x1002 /* ARCH_SET_FS */, 0x123000, 0) == 0 && fsb == 0x123000);
+	printf("AXV-TEST END syscall_boot pass=%d fail=%d skip=0\n", pass, fail);
+	return fail != 0;
+}
