@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI design 07: OS independence from AI
 
 Author: L13-W07 (task T028). Design only, no code. Labels: DECIDED (JJ or docs), PROPOSED (this doc and the L13 rulings in 15-review), UNVERIFIED.

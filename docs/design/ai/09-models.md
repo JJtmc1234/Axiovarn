@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 09: model management
 
 Section 09 of T028 by L13-W09. Design only. Labels: DECIDED (JJ/docs), PROPOSED (this doc), UNVERIFIED (needs checking).

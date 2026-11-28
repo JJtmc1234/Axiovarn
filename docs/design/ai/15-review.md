@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 15: review of sections 01 to 14 (T028, L13-W15)
 
 Reviewer: L13-W15. Read at agent/L13 with 03 (a29719a7) and 04 (119b1628) final. Design review only. Nothing was run. Labels: DECIDED (JJ/docs), PROPOSED (my resolution), UNVERIFIED. References are `NN §section` or `NN:line` as numbered by `cat -n` on that file. Source of DECIDED facts: PHILOSOPHY.md, ARCHITECTURE.md, DECISIONS.md (Q65 resolution of 2026-11-28; telemetry levels 0 to 9 default 0).

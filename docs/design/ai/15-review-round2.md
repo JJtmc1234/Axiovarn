@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 15, round 2 re-check (T028, L13-W15)
 
 Checked at agent/L13 after round 2 (merge d35aca6f). Method: grep and read of the cited lines; I did not re-read every section end to end. Nothing was run. RESOLVED = the text now matches my PROPOSED fix from 15-review.md. JJ/Atlas items (section C) are unchanged and still open.

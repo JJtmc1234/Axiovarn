@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem, section 13: kernel surface
 
 Labels: DECIDED (JJ or docs), PROPOSED (this section), UNVERIFIED (needs a check). No code exists for any of this yet.

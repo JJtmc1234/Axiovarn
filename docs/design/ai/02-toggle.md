@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 02: the mode toggle
 
 Task T028, section 02, by L13-W02. Design only, no code. Labels: DECIDED (JJ or docs), PROPOSED (this doc, canonical per 15-review), UNVERIFIED. Section numbers refer to 01-15.

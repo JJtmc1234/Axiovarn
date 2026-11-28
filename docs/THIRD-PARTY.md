@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Third-party components
 
 Archie keeps this list. Leads send entries with name, exact version, source URL, sha256 and license.

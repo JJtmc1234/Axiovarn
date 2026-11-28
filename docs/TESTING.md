@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Axiovarn testing
 
 Status: DRAFT by L08-W14, 2026-11-28. Written from `agents/L08/T004-PLAN.md` (L08 commit a8cb239).

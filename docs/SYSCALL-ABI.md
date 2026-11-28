@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Syscall ABI (x86-64)
 
 Status: draft by L05-W01 for T010. Header: `kernel/include/ax/syscall.h`. Check: `userspace/tests/abi-check`.

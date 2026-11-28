@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 10: threat model (T028, L13-W10)
 
 Labels: DECIDED (JJ/docs or L13 rulings of round 2), PROPOSED (this doc), UNVERIFIED (needs testing). Design only; nothing here was run or measured. Section numbers refer to docs/design/ai/NN-*.md (01 overview, 02 toggle, 03 modes, 04 autonomous permissions, 05 privacy, 06 inference service, 07 OS independence, 08 /ai filesystem, 09 models, 11 audit and rollback, 12 user controls, 13 kernel surface, 14 verification, 15 review).

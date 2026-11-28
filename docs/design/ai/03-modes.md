@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 03: modes (L13-W03, task T028)
 
 Labels: DECIDED (JJ/docs), PROPOSED (this doc), UNVERIFIED. Design only, nothing here is implemented or tested.

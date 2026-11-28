@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Status
 
 2026-11-28. First boot achieved. Archie built the merged main and booted it in QEMU: UEFI/OVMF with KVM and BIOS/SeaBIOS both print `Axiovarn kernel booted` from the original kernel via Limine. The kernel then halts. That is all it does.

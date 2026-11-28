@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 01: overview (T028, L13-W01)
 
 Design only. Labels: DECIDED (JJ or docs), PROPOSED (this design), UNVERIFIED (needs checking). Nothing here was built or measured. Section numbers 02 to 15 refer to the files in this directory; 15 holds the review rulings.

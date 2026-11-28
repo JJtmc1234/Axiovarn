@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Roadmap
 
 These are release qualification gates, not limits on parallel work. Later functionality is developed concurrently whenever dependencies allow. Version 1.0 needs independent technical testing and real-world daily-driver testing. The native ABI may change before 1.0 and is stable after it.

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 14: verification and phasing (T028, L13-W14)
 
 Labels: DECIDED (JJ/docs/L13 rulings), PROPOSED (mine), UNVERIFIED. Nothing here has been run; no results are claimed. Names follow 15-review.md as adopted by L13: CLI `aictl`, boot parameter `ai=<mode>` (`ai=off` alias for `ai=disabled`), ceiling and policy in `/etc/ai/`, daemons `aimoded`, `aid`, `ai-broker`, `ai-audit`, layout per 15 A5 (see 08).

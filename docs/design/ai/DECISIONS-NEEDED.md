@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # T028 decisions for JJ and Atlas (L13 recommendations, all PROPOSED)
 
 Telemetry stays default level 0. Design only, no code. Section refs are files in this directory.

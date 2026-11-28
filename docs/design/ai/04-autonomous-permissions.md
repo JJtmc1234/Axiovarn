@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # AI subsystem 04: autonomous-mode permissions (T028, L13-W04)
 
 Labels: DECIDED = from JJ/docs. PROPOSED = this section's proposal (round 2: L13 rulings A1-A12, D1-D10 are canonical). UNVERIFIED = needs checking. Design only; nothing here is implemented or benchmarked.
