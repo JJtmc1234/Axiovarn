@@ -1,7 +1,12 @@
-build/
-releases/*.iso
-*.qcow2
-.worktrees/
-agents/_prompts/
 agents/*.log
+agents/_prompts/
 agents/SESSIONS.tsv
+build/
+*.img
+*.iso
+*.log
+*.pyc
+__pycache__/
+*.qcow2
+releases/*.iso
+.worktrees/
