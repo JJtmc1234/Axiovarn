@@ -20,7 +20,7 @@ static size_t ready_n;
 static uint64_t switches, ticks_now, yields, wakes;
 static uint32_t hz = 100;
 static void (*on_block)(void);
-static int block_calls;
+static unsigned block_calls;   /* unsigned: a counter must never be UB before the budget trips */
 
 struct ax_thread *ax_sched_current(void) { return current; }
 struct ax_thread *ax_sched_idle_thread(void) { return &idle_t; }
@@ -36,7 +36,7 @@ static void budget_tick(void) { if (runaway_jmp && --budget_left < 0) longjmp(*r
 void ax_sched_block(void) { block_calls++; budget_tick(); if (on_block) { void (*f)(void) = on_block; f(); } }
 /* Stub of W08's ax_sched_block_intr: -ERESTARTSYS at once if sig_pending (no sleep, no on_block), else sleeps
  * like block; -ERESTARTSYS if wake_intr was called on us meanwhile. The real one runs in tests/host/sched. */
-static int intr_wakes, intr_block_calls;
+static unsigned intr_wakes, intr_block_calls;
 int ax_sched_block_intr(void)
 {
 	if (current->sig_pending) return -AX_ERESTARTSYS;
@@ -195,7 +195,7 @@ static void blk_intr_it(void) { CHECK("intr_waiter_visible", current->waiter != 
 	CHECK("intr_queue_empty_right_after_interrupt", ax_waitq_empty(&q) && current->waiter == NULL); }
 static void t_interrupt(void)
 {
-	uint64_t w0 = wakes; int iw0 = intr_wakes;
+	uint64_t w0 = wakes; unsigned iw0 = intr_wakes;
 	on_block = blk_intr_it; uint64_t rem = 99;
 	CHECK("intr_wait_rc", ax_waitq_wait_ex(&q, AX_WAIT_FOREVER, AX_WAITF_INTR, &rem) == -AX_ERESTARTSYS);
 	CHECK("intr_unlinked_queue_empty", ax_waitq_empty(&q));
@@ -429,13 +429,19 @@ int main(void)
 	prctl(PR_SET_DUMPABLE, 0);   /* if this ever aborts, do not hand a core to systemd-coredump */
 	if (prctl(PR_GET_DUMPABLE) != 0) { printf("AXV-TEST FAIL preempt.dumpable-not-cleared\n"); return 1; }
 	printf("AXV-TEST BEGIN preempt\n");
-	t_wake_one(); t_timeout(); t_no_stale_timer(); t_wake_all(); t_sleep_order(); t_sleep_ms(); t_slice();
-	t_interrupt(); bail_if_failed(); t_plain_not_interruptible(); t_sig_pending_at_entry();
+	/* EVERY section runs under the runaway budget: an unguarded section that loops would only end by the script's
+	 * timeout (and the stub's int counters wrap first: UBSan abort). */
+	guarded("wake_one", t_wake_one); guarded("timeout", t_timeout); guarded("no_stale_timer", t_no_stale_timer);
+	guarded("wake_all", t_wake_all); guarded("sleep_order", t_sleep_order); guarded("sleep_ms", t_sleep_ms);
+	guarded("slice", t_slice); guarded("interrupt", t_interrupt); bail_if_failed();
+	guarded("plain_not_interruptible", t_plain_not_interruptible);
+	guarded("sig_pending_at_entry", t_sig_pending_at_entry);
 	guarded("fatal_runaway", t_fatal);
 	guarded("cond_last", t_cond);                 /* cond must be tested LAST on every path, else a woken waiter sleeps again */
 	guarded("cond_last_intr", t_cond_intr);
 	guarded("sleep_intr_runaway", t_remaining_and_sleep_intr);
-	t_no_lost_wakeup_after_interrupt(); bail_if_failed(); t_user_return_hook();
+	guarded("no_lost_wakeup_after_interrupt", t_no_lost_wakeup_after_interrupt); bail_if_failed();
+	guarded("user_return_hook", t_user_return_hook);
 	printf("AXV-TEST END preempt pass=%d fail=%d skip=0\n", pass, fail);
 	return fail ? 1 : 0;
 }
