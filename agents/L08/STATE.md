@@ -7,3 +7,6 @@ Updated: 2026-11-28
 - Next: coordinate with L06 (serial) and L02 (make test).
 - 2026-11-28 later: marker wording corrected in DECISIONS by Archie. L06, L02, L07 informed of interface (axv-test CLI, exit codes 0/1/2/3, expect_banner). W14 drafted docs (8b103d1), W15 Makefile (24c9672). No harness code landed yet; nothing verified.
 - Asked Archie whether to install shellcheck/pyflakes system-wide (not done).
+- Landed on worker branches (I re-ran tests/lint on some): W02 parser 1da7c6f (26 tests OK, pyflakes clean, verified); W03 supervise b6057c6 (11 tests OK, verified); W09 parallel 8ec4377 (9 tests OK, pyflakes flags unused import, sent back); W11 firmware.sh c413648 (output verified, shellcheck SC2015 info, sent back); W04 cases 77ee500; W01 run.sh 3234343; W12 header 99fd4dc; W08 artifacts 5cddcfa; W14 docs 8b103d1; W15 Makefile 24c9672; W07 selftest.sh 4acab1d (not run).
+- Run dir default now ${AXV_BUILD:-build}/test-run/<ts>-<case> (L02 request). Archie installed shellcheck/pyflakes.
+- Blockers: W05 axv-test not committed; W06 fixtures not committed; W10 guard.py not seen. Nothing end to end yet.
