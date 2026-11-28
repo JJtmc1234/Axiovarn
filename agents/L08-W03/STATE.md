@@ -1,7 +1,4 @@
 # L08-W03 STATE
-
-- Role: worker under lead L08
-- Branch: agent/L08-W03
-- Status: IDLE. Read CLAUDE.md, docs/ORGANIZATION.md, TODO.md. Waiting for L08 to assign work.
-- Current task: none
+- Task: T004 part, tests/boot/supervise.py (+ test_supervise.py), assigned by L08
+- Status: implemented, 11 unittest cases pass; awaiting L08 review
 - Blockers: none
