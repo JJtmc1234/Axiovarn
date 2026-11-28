@@ -67,7 +67,6 @@ abort-no-align@	ring_align_enq(r->cmd);@	(void)ring_align_enq;
 abort-skipped-slot-left-zero@vwr32(&t->control, XHCI_TRB_MK(XHCI_CMD_NOOP, 0) | (r->pcs ? XHCI_TRB_CYCLE : 0u));@vwr32(&t->control, 0);
 abort-restart-cycle-lost@| (xhci_ring_cycle(r->cmd) ? CRCR_RCS : 0));@| 0);
 abort-crr-wait-skipped@if (!(lo & CRCR_CRR)) {@if (1) {
-abort-timeout-returns-ok@return XHCI_E_TIMEOUT;                 /* still wedged */@return 0;
 abort-ends-on-cc25@return cc != XHCI_CC_CMD_ABORTED && (((u64)ev->param_hi << 32) | ev->param_lo) == *(const u64 *)arg;@return (((u64)ev->param_hi << 32) | ev->param_lo) == *(const u64 *)arg;
 abort-wedge-log-kept@	r->busy_logged = false;\n	xhci_ring_reclaim(r->cmd);@	xhci_ring_reclaim(r->cmd);
 abort-pending-kept@	r->cmd_pending_phys = 0;\n	r->busy_logged = false;@	r->busy_logged = false;
@@ -76,10 +75,11 @@ abort-late-not-saved@static void save_late(struct xhci_rings *r, const struct xh
 abort-completed-returns-zero@\t\trc = XHCI_ABORT_COMPLETED;@\t\trc = 0;
 abort-early-completed-returns-zero@return XHCI_ABORT_COMPLETED;@return 0;
 abort-idle-waits-full-timeout@pr = poll_for(x, idle ? ABORT_IDLE_GRACE_US : ABORT_TIMEOUT_US,@pr = poll_for(x, ABORT_TIMEOUT_US,
-abort-idle-ca-not-written@\txhci_wr32(x, x->op_off + OP_CRCR, CRCR_CA);\n\tbool stopped = idle;@\tif (!idle) xhci_wr32(x, x->op_off + OP_CRCR, CRCR_CA);\n\tbool stopped = idle;
-abort-idle-no-restart@\tif (pr == 0 && idle) {                         /* nothing came: the completion was lost for good */\n\t\tr->n_idle_restarts++;\n\t\tcmd_ring_restart(x, r);\n\t\treturn 0;@\tif (pr == 0 && idle) {\n\t\treturn 0;
-abort-dead-in-wait-ignored@\t\tif (lo == 0xFFFFFFFFu || sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS))) {\n\t\t\txhci_ctrl_check(x, "waiting for the command ring to stop");\n\t\t\treturn XHCI_E_DEAD;\n\t\t}@
 abort-idle-no-recheck@\t\t\tif (lo & CRCR_CRR && lo != 0xFFFFFFFFu) {@\t\t\tif (0) {
+abort-timeout-returns-ok@return XHCI_E_TIMEOUT;         /* still wedged */@return 0;
+abort-idle-ca-not-written@\txhci_wr32(x, x->op_off + OP_CRCR, CRCR_CA);\n\tfor (;;) {@\tif (!idle) xhci_wr32(x, x->op_off + OP_CRCR, CRCR_CA);\n\tfor (;;) {
+abort-idle-no-restart@\t\t\tr->n_idle_restarts++;          /* the completion was lost for good */\n\t\t\tcmd_ring_restart(x, r);\n\t\t\treturn 0;@\t\t\tr->n_idle_restarts++;\n\t\t\treturn 0;
+abort-dead-in-wait-ignored@\t\t\tif (lo == 0xFFFFFFFFu || sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS))) {\n\t\t\t\txhci_ctrl_check(x, "waiting for the command ring to stop");\n\t\t\t\treturn XHCI_E_DEAD;\n\t\t\t}@
 dead-check-before-doorbell-removed@if (xhci_ctrl_check(x, "ringing the command doorbell"))@if (0)
 dead-check-in-poll-removed@		if (sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS)))\n			return XHCI_E_DEAD;\n@
 dead-log-every-time@if (r && !r->dead_logged) {@if (r) {
