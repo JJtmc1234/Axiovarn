@@ -1,0 +1,84 @@
+# path:line:class:status:owner:expires:reason   (KNOWN = real violation, fix pending, printed as WARN; SAFE = reviewed, not a violation)
+# (rule text: CLAUDE.md, "never rm -rf a path you did not create")
+# A fix branch removes its entry. A hit not listed here is a FAIL. KNOWN entries past their expiry become FAIL.
+kernel/fs/lock/Makefile:27:A:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix
+kernel/fs/pipefs/Makefile:29:A:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix
+kernel/fs/tmpfs/Makefile:31:A:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix
+make/targets.mk:249:A:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix
+scripts/mkiso.sh:124:A:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie
+scripts/rules.sh:5:T:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie
+tests/boot/entropy_hw/run.sh:21:B:KNOWN:L16:2026-12-31:fix pending
+tests/boot/entropy_hw/run.sh:23:C:KNOWN:L16:2026-12-31:fix pending
+tests/boot/entropy_hw/run.sh:23:C:KNOWN:L16:2026-12-31:fix pending
+tests/boot/random_judge_test.sh:6:B:KNOWN:L16:2026-12-31:fix pending
+tests/boot/random_judge_test.sh:7:B:KNOWN:L16:2026-12-31:fix pending
+tests/boot/selftest.sh:27:C:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie
+tests/fs/perm/Makefile:33:A:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix
+tests/host/acpi/run.sh:6:B:KNOWN:L01:2026-12-31:fix pending
+tests/host/entropy_hw/run.sh:14:B:KNOWN:L16:2026-12-31:fix pending
+tests/host/entropy_hw/run.sh:15:B:KNOWN:L16:2026-12-31:fix pending
+tests/host/exec/run.sh:14:B:KNOWN:L05-W13:2026-12-31:fix on branch agent/L05-W13-hygiene f84b6ab9
+tests/host/random/check_lock_default.sh:14:B:KNOWN:L16:2026-12-31:fix pending
+tests/host/random/run.sh:16:B:KNOWN:L16:2026-12-31:fix pending
+tests/host/run-all.sh:80:A:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix
+tests/host/sched/mutations.sh:15:B:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt)
+tests/host/sched/mutations.sh:18:C:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt)
+tests/host/sched/run-preempt.sh:11:B:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt)
+tests/host/string/run.sh:9:B:KNOWN:L06:2026-12-31:fix pending
+tests/host/syscall/run.sh:8:B:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d
+tests/host/t008/run.sh:16:B:KNOWN:L05-W14:2026-12-31:fix on branch agent/L05-W14-hygiene a521525e
+tests/host/t008/run.sh:17:B:KNOWN:L05-W14:2026-12-31:fix on branch agent/L05-W14-hygiene a521525e
+tests/host/usermode/run.sh:9:B:KNOWN:L05-W12:2026-12-31:fix pending (W12 usermode scripts)
+tests/installer/run-all.sh:43:B:KNOWN:L09:2026-12-31:fix pending
+tests/installer/run-qemu-tests.sh:40:B:KNOWN:L09:2026-12-31:fix pending
+tests/installer/run-qemu-tests.sh:63:A:KNOWN:L09:2026-12-31:fix pending
+tests/installer/unit/run.sh:7:B:KNOWN:L09:2026-12-31:fix pending
+tests/installer/unit/run.sh:8:B:KNOWN:L09:2026-12-31:fix pending
+tests/make/lib.sh:11:B:KNOWN:L02:2026-12-31:per-agent default dir L02-W07 in lib.sh; fix pending
+tests/make/lib.sh:13:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_boot_test_build.sh:33:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_case.sh:10:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_cflags.sh:15:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_cflags.sh:19:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_cflags.sh:22:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_cflags.sh:30:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_delegates.sh:38:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_exit_codes.sh:38:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_rm_safety.sh:20:A:SAFE:L02:-:the test builds FAKE Makefiles inside its own mktemp sandbox to prove rm safety
+tests/make/test_rm_safety.sh:24:A:SAFE:L02:-:the test builds FAKE Makefiles inside its own mktemp sandbox to prove rm safety
+tests/make/test_robustness.sh:28:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_robustness.sh:74:C:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/make/test_smoke_fallback.sh:21:A:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it)
+tests/qemu/exec/build-hello.sh:14:B:KNOWN:L05-W13:2026-12-31:fix on branch agent/L05-W13-hygiene f84b6ab9
+tests/qemu/exec/run.sh:30:B:KNOWN:L05-W13:2026-12-31:fix on branch agent/L05-W13-hygiene f84b6ab9
+tests/qemu/exec/run.sh:32:A:KNOWN:L05-W13:2026-12-31:fix on branch agent/L05-W13-hygiene f84b6ab9
+tests/qemu/preempt.sh:16:B:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt)
+tests/qemu/preempt.sh:22:A:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt)
+tests/qemu/preempt.sh:37:A:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt)
+tests/qemu/preempt.sh:43:A:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt)
+tests/qemu/preempt.sh:49:A:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt)
+tests/qemu/preempt.sh:52:A:KNOWN:L05-W09:2026-12-31:fix pending (W09 preempt/mutations/run-preempt)
+tests/qemu/syscall-ring3/run.sh:25:B:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d
+tests/qemu/syscall-ring3/run.sh:26:A:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d
+tests/qemu/syscall-ring3/run.sh:41:A:KNOWN:L05-W10:2026-12-31:fix on branch agent/L05-W10-hygiene b9bffc9d
+tests/qemu/usermode-int.sh:17:B:KNOWN:L05-W12:2026-12-31:fix pending (W12 usermode scripts)
+tests/qemu/usermode-int.sh:18:A:KNOWN:L05-W12:2026-12-31:fix pending (W12 usermode scripts)
+tests/qemu/usermode.sh:20:B:KNOWN:L05-W12:2026-12-31:fix pending (W12 usermode scripts)
+tests/serial/run.sh:6:B:KNOWN:L06:2026-12-31:fix pending
+tests/t008/host/Makefile:50:A:KNOWN:L05-W14:2026-12-31:fix on branch agent/L05-W14-hygiene a521525e
+tests/translation/aarch64/run.sh:6:B:KNOWN:L15:2026-12-31:fix pending
+tools/installer/check-guard-bypass.sh:29:B:KNOWN:L09:2026-12-31:fix pending
+tools/installer/check-private-data.sh:13:B:KNOWN:L09:2026-12-31:fix pending
+tools/installer/check-private-data.sh:24:B:KNOWN:L09:2026-12-31:fix pending
+tools/installer/run-overlay.sh:11:B:KNOWN:L09:2026-12-31:fix pending
+userspace/musl/build.sh:30:A:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie
+userspace/musl/build.sh:53:A:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie
+userspace/musl/fetch.sh:48:A:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie
+userspace/shell/build.sh:34:A:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie
+userspace/tests/abi-check/libc-check.sh:20:A:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4
+userspace/tests/abi-check/libc-check.sh:27:A:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4
+userspace/tests/Makefile:21:A:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4
+userspace/tests/place.sh:26:A:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4
+userspace/tests/runner-negtest.sh:10:B:KNOWN:L05-W07:2026-12-31:fix on branch agent/L05-W07-hygiene dc66ded4
+userspace/tests/syscall-compat/framework/common.sh:7:B:KNOWN:L10-W10:2026-12-31:fix pending (L10-W10 syscall-compat framework)
+userspace/tools/build.sh:57:A:KNOWN:unassigned:2026-12-31:fix pending; owner to be assigned by L05/Archie

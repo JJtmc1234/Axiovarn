@@ -1,0 +1,3 @@
+#!/bin/sh
+case $B in /tmp/*) echo "never write under /tmp: $B" >&2; exit 2;; esac
+rm -rf ./literal-dir

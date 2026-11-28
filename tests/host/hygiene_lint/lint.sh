@@ -1,0 +1,164 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Hygiene lint (L05-W08, rule in CLAUDE.md): scripts never `rm -rf` a path they did not create and never default an output
+# directory to a per-agent path. rg + awk only; reads files, writes NOTHING (output goes to stdout).
+#   lint.sh                     scan every tracked shell script / Makefile (not tests/host/hygiene_lint/fixtures)
+#   lint.sh --scan FILE...      scan exactly these files (used by the fixture self-test)
+#   lint.sh --all               like the default but ignore the allowlist (prints every hit)
+# Classes:
+#   A  `rm -r...` of a variable (shell or Makefile `$(VAR)`, incl. Makefile clean: targets) (or positional arg) that is not provably created by the script
+#   B  per-agent default dir: ${AGENT_ID:-...} or ~/.cache/axiovarn/L<nn>... in a non-comment line
+#   T  script writes under /tmp (RAM-backed tmpfs here) unless the line is a guard/message (never|refuse|die|case ... patterns)
+#   C  a `trap` whose command removes (-r) a variable that is not provably created by the script (same proof as A)
+# "Provably created": assigned (every assignment in the file) from `mktemp`, from a value containing `$$` (unique name), or
+# from a subpath of such a variable. Rejected on purpose: BUILD, BUILD_DIR, AX_TMP, OUT, $1..., ${X:-default}, loop vars.
+# A token is accepted if its FIRST variable is provable (subpath of something we created) or its LAST variable is a provable
+# unique name (a name we created inside any dir).
+# Output lines: "HIT file:line class var-or-text status" with status = NEW | KNOWN | SAFE; exit 1 if any NEW hit or expired
+# KNOWN entry. Env AXV_LINT_DISABLE=A|B|C switches a class off (used only by the mutation proof in run.sh).
+# Allowlist: tests/host/hygiene_lint/allowlist.txt, lines  path:line:class:status:owner:expires-or-dash:reason
+set -u
+here=$(cd "$(dirname "$0")" && pwd -P)
+ROOT=$(cd "$here/../../.." && pwd -P)
+cd "$ROOT" || exit 2
+command -v rg >/dev/null 2>&1 || { echo "rg not installed"; exit 77; }
+command -v awk >/dev/null 2>&1 || { echo "awk not installed"; exit 77; }
+mode=repo; ignore_allow=0
+case "${1:-}" in
+	--scan) mode=files; shift ;;
+	--all) ignore_allow=1 ;;
+	"") ;;
+	*) echo "usage: lint.sh [--all | --scan FILE...]" >&2; exit 64 ;;
+esac
+if [ "$mode" = files ]; then
+	files="$*"
+else
+	files=$( { git ls-files -- '*.sh' '*.bash' '*.mk' '*.inc' 'Makefile' '*/Makefile' 'GNUmakefile' '*/GNUmakefile'
+	           git ls-files | while read -r f; do [ -f "$f" ] && head -c 64 "$f" 2>/dev/null | rg -q '^#!\s*(/usr/bin/env\s+)?(/bin/|/usr/bin/)?(ba|da)?sh\b' && echo "$f"; done; } \
+	         | sort -u | rg -v '^tests/host/hygiene_lint/fixtures/' )
+fi
+DIS=${AXV_LINT_DISABLE:-}
+today=$(date +%F)
+allow="$here/allowlist.txt"; [ "$ignore_allow" = 1 ] && allow=/dev/null
+[ -f "$allow" ] || allow=/dev/null
+
+hits=$(for f in $files; do
+	[ -f "$f" ] || continue
+	awk -v F="$f" -v DIS="$DIS" '
+	function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+	function varsof(tok,   t, v, out) {        # list of variable names in a token, in order, space separated
+		out = ""; t = tok
+		while (match(t, /\$\{?[A-Za-z_][A-Za-z0-9_]*|\$\([A-Za-z_][A-Za-z0-9_]*\)|\$[0-9@*#]/)) {
+			v = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+			gsub(/[\$\{\}\(\)]/, "", v); out = out " " v
+		}
+		return trim(out)
+	}
+	{ line[NR] = $0 }
+	END {
+		# pass 1: assignments (shell  VAR=...  /  Makefile  VAR := ... = ?=)
+		for (i = 1; i <= NR; i++) {
+			s = line[i]
+			if (s ~ /^[ \t]*#/) continue
+			nseg = split(s, seg, /;|&&|\|\|/)       # several assignments may share a line
+			for (q = 1; q <= nseg; q++) {
+				t0 = seg[q]
+				if (match(t0, /^[ \t]*(export[ \t]+|local[ \t]+|readonly[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*(:=|\?=|\+=|=)/)) {
+					a = substr(t0, RSTART, RLENGTH); rhs = substr(t0, RSTART + RLENGTH)
+					name = a; sub(/^[ \t]*(export[ \t]+|local[ \t]+|readonly[ \t]+)?/, "", name); sub(/[ \t]*(:=|\?=|\+=|=)$/, "", name)
+					ass[name] = ass[name] "\n" rhs; nass[name]++
+				}
+			}
+			# for-loop variables are never provable
+			if (match(s, /(^|[;& \t])for[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+in/)) {
+				n = substr(s, RSTART, RLENGTH); sub(/^.*for[ \t]+/, "", n); sub(/[ \t]+in$/, "", n); loopv[n] = 1
+			}
+		}
+		# fixpoint: a variable is provable if EVERY assignment is mktemp / has $$ / is rooted at a provable variable
+		changed = 1
+		while (changed) {
+			changed = 0
+			for (name in ass) {
+				if (prov[name] || loopv[name]) continue
+				nn = split(ass[name], rs, "\n"); ok = 1; cnt = 0
+				for (k = 1; k <= nn; k++) {
+					if (rs[k] == "" && k == 1) continue
+					cnt++; r = trim(rs[k]); good = 0
+					if (r ~ /mktemp/) good = 1
+					else if (r ~ /\$\$/ && r !~ /^["\x27]?\$\{?[A-Za-z_]+:[-=]/) good = 1
+					else if (match(r, /^["\x27]?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\/?/)) {
+						rv = substr(r, RSTART, RLENGTH); gsub(/[\$\{\}"\x27\/]/, "", rv)
+						if (prov[rv] && r !~ /:-|:=/) good = 1
+					}
+					if (!good) ok = 0
+				}
+				if (ok && cnt > 0) { prov[name] = 1; changed = 1 }
+			}
+		}
+		# provable unique NAMES (assigned from a value containing $$): safe as the last path component anywhere
+		for (name in ass) { u = 1; nn = split(ass[name], rs, "\n"); c2 = 0
+			for (k = 1; k <= nn; k++) { if (rs[k] == "" && k == 1) continue; c2++; if (rs[k] !~ /\$\$/ || rs[k] ~ /:-|:=/) u = 0 }
+			if (u && c2 > 0 && !loopv[name]) uniq[name] = 1 }
+		# pass 2: rm -r... and trap lines, agent defaults
+		for (i = 1; i <= NR; i++) {
+			s = line[i]
+			if (s ~ /^[ \t]*#/) continue
+			if (DIS !~ /B/) {
+				if (s ~ /\$\{AGENT_ID[:}]/ || s ~ /\$AGENT_ID/ || s ~ /\.cache\/axiovarn\/L[0-9][0-9]([-\/ "\x27]|$)/ || s ~ /\.cache\/axiovarn\/\$\{?AGENT/ || s ~ /:-L[0-9][0-9]-W[0-9][0-9]/) {
+					t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
+					print F ":" i ":B:" t
+				}
+			}
+			if (DIS !~ /T/ && s ~ /(^|[^A-Za-z0-9_.\/-])\/tmp(\/|[ \t"\x27;)]|$)/ && s !~ /(never|guard|refus|reject|forbid|not under|die |error|echo|printf|usage)/ && s !~ /\/tmp[^ ]*\)[ \t]*(die|exit|return|echo)/ && s !~ /^[ \t]*(\/tmp|"?\/tmp)[^ ]*\)/) {
+				t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
+				print F ":" i ":T:" t
+			}
+			rest = s; off = 0
+			while (match(rest, /(^|[;&|(`\x27" \t])(\/usr\/bin\/|\/bin\/)?rm[ \t]+(-[-A-Za-z]*[rR][-A-Za-z]*|--recursive)([ \t]|$)/)) {
+				cmd = substr(rest, RSTART + RLENGTH); rest = cmd
+				cls = (s ~ /(^|[ \t;&])trap[ \t]/) ? "C" : "A"
+				if (DIS ~ cls) continue
+				cut = cmd; gsub(/\$\(([A-Za-z_][A-Za-z0-9_]*)\)/, "${&}", cut); gsub(/\$\{\$\(/, "${", cut); gsub(/\)\}/, "}", cut); if (match(cut, /[;&|)`\x27]|\n/)) cut = substr(cut, 1, RSTART - 1)
+				n = split(cut, tk, /[ \t]+/); bad = ""
+				for (k = 1; k <= n; k++) {
+					tok = tk[k]; if (tok == "" || tok == "--" || tok ~ /^-/) continue
+					gsub(/["\x27]/, "", tok)
+					if (tok !~ /\$/) continue                       # literal path: not a variable
+					vs = varsof(tok); nv = split(vs, va, " ")
+					first = va[1]; last = va[nv]
+					if (tok ~ /\$\(mktemp/ ) continue
+					ok = 0
+					if (first ~ /^[0-9@*#]$/) ok = 0
+					else if (prov[first] && !loopv[first]) ok = 1
+					else if (uniq[last] && tok !~ /\/$/) ok = 1
+					if (!ok) bad = bad (bad == "" ? "" : ",") first
+				}
+				if (bad != "") print F ":" i ":" cls ":" bad
+			}
+		}
+	}' "$f"
+done)
+
+# apply the allowlist (entries: path:line:class:status:owner:expiry-or-dash:reason ; status KNOWN = pending fix, SAFE = reviewed)
+W=$(mktemp -d "${TMPDIR:-${XDG_RUNTIME_DIR:-$HOME/.cache/axiovarn}}/hygiene-lint.XXXXXX") || exit 2
+trap 'rm -rf -- "$W"' EXIT INT TERM       # W is our own mktemp dir
+rg -v '^\s*(#|$)' "$allow" > "$W/allow" 2>/dev/null; : > "$W/matched"; : > "$W/out"
+printf '%s\n' "$hits" | rg -v '^$' | while IFS= read -r h; do
+	loc=${h%%:*}; rest=${h#*:}; ln=${rest%%:*}; rest=${rest#*:}; cls=${rest%%:*}; what=${rest#*:}
+	e=$(rg -F -m1 -e "$loc:$ln:$cls:" "$W/allow" | head -n1)
+	if [ -z "$e" ]; then echo "HIT $loc:$ln $cls $what NEW"; continue; fi
+	echo "$loc:$ln:$cls" >> "$W/matched"
+	status=$(echo "$e" | cut -d: -f4); owner=$(echo "$e" | cut -d: -f5); exp=$(echo "$e" | cut -d: -f6)
+	if [ "$status" = KNOWN ] && [ "$exp" != "-" ] && [ "$exp" \< "$today" ]; then echo "HIT $loc:$ln $cls $what EXPIRED($owner,$exp)"
+	elif [ "$status" = KNOWN ]; then echo "WARN $loc:$ln $cls $what KNOWN($owner, expires $exp)"
+	else echo "HIT $loc:$ln $cls $what SAFE($owner)"; fi
+done > "$W/out"
+cat "$W/out"
+while IFS= read -r e; do
+	key=$(echo "$e" | cut -d: -f1-3)
+	rg -q -F -x -e "$key" "$W/matched" || echo "STALE $key (allowlist entry matches no hit; remove it)"
+done < "$W/allow"
+nnew=$(rg -c '^HIT .* (NEW|EXPIRED)' "$W/out" || true)
+nwarn=$(rg -c '^WARN ' "$W/out" || true)
+echo "lint: ${nnew:-0} failing, ${nwarn:-0} known-pending warnings"
+[ "${nnew:-0}" = 0 ]

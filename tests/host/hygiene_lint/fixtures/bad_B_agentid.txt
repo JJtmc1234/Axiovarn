@@ -1,0 +1,2 @@
+#!/bin/sh
+d=$HOME/.cache/axiovarn/${AGENT_ID:-L05-W09}/x

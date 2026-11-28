@@ -1,0 +1,3 @@
+#!/bin/sh
+d="$AX_TMP/work.$$"; mkdir -p "$d"
+rm -rf "$d"

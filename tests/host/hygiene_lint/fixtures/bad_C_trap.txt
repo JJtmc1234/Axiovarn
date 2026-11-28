@@ -1,0 +1,2 @@
+#!/bin/sh
+trap 'rm -rf "$AX_TMP"' EXIT

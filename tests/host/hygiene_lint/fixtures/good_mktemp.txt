@@ -1,0 +1,5 @@
+#!/bin/sh
+T=$(mktemp -d "$AX_TMP/x.XXXXXX") || exit 2
+trap 'rm -rf "$T"' EXIT INT TERM
+rm -rf "$T/sub"
+mkdir -p "$T/sub"
