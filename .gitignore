@@ -2,3 +2,5 @@ build/
 releases/*.iso
 *.qcow2
 .worktrees/
+__pycache__/
+*.pyc
