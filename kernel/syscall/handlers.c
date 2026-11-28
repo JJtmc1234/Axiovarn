@@ -30,7 +30,8 @@ static ax_sysret_t write_fd(uint64_t fd, uint64_t ubuf, uint64_t n)
     if (!OPS) return ENOSYS_R;
     if (!ax_user_range_ok(ubuf, n)) return AX_ERR(AX_EFAULT);
     if (n == 0) { /* still validates the fd, as Linux */
-        int64_t r = be_write(fd, kbuf, 0);
+        static const char probe = 0;           /* zero-length write: never dereferenced, but defined */
+        int64_t r = be_write(fd, &probe, 0);
         return r < 0 ? r : 0;
     }
     while (n) {
@@ -164,6 +165,105 @@ ax_sysret_t ax_do_mkdir(const ax_syscall_frame_t *f)
     if (n < 0) return n;
     if (n == 0) return AX_ERR(AX_ENOENT);
     return OPS->mkdir(kpath, f->arg[1]);
+}
+
+ax_sysret_t ax_do_fcntl(const ax_syscall_frame_t *f)
+{
+    uint32_t cmd = (uint32_t)f->arg[1];
+    if (!OPS || !OPS->fcntl) return ENOSYS_R;
+    if (f->arg[0] > 0x7fffffffu) return AX_ERR(AX_EBADF);
+    switch (cmd) {
+    case AX_F_DUPFD: case AX_F_DUPFD_CLOEXEC:
+        if (f->arg[2] > 0x7fffffffu) return AX_ERR(AX_EINVAL); /* min fd */
+        break;
+    case AX_F_GETFD: case AX_F_SETFD: case AX_F_GETFL: case AX_F_SETFL:
+        break;
+    default:
+        return AX_ERR(AX_EINVAL); /* locks, F_SETOWN, F_GETPIPE_SZ ... not supported */
+    }
+    return OPS->fcntl((int64_t)f->arg[0], cmd, f->arg[2]);
+}
+
+static ax_sysret_t getid_do(int which) { return (OPS && OPS->getid) ? OPS->getid(which) : ENOSYS_R; }
+ax_sysret_t ax_do_getuid(const ax_syscall_frame_t *f)  { (void)f; return getid_do(AX_ID_UID); }
+ax_sysret_t ax_do_geteuid(const ax_syscall_frame_t *f) { (void)f; return getid_do(AX_ID_EUID); }
+ax_sysret_t ax_do_getgid(const ax_syscall_frame_t *f)  { (void)f; return getid_do(AX_ID_GID); }
+ax_sysret_t ax_do_getegid(const ax_syscall_frame_t *f) { (void)f; return getid_do(AX_ID_EGID); }
+
+ax_sysret_t ax_do_umask(const ax_syscall_frame_t *f)
+{
+    return (OPS && OPS->umask) ? OPS->umask(f->arg[0] & 0777) : ENOSYS_R;
+}
+ax_sysret_t ax_do_setuid(const ax_syscall_frame_t *f)
+{
+    if (!OPS || !OPS->setuid) return ENOSYS_R;
+    if ((uint32_t)f->arg[0] == 0xFFFFFFFFu) return AX_ERR(AX_EINVAL);
+    return OPS->setuid((uint32_t)f->arg[0]);
+}
+ax_sysret_t ax_do_setgid(const ax_syscall_frame_t *f)
+{
+    if (!OPS || !OPS->setgid) return ENOSYS_R;
+    if ((uint32_t)f->arg[0] == 0xFFFFFFFFu) return AX_ERR(AX_EINVAL);
+    return OPS->setgid((uint32_t)f->arg[0]);
+}
+
+/* stat family: one backend, three entry points. */
+static ax_sysret_t statat(int64_t dirfd, uint64_t upath, uint64_t ubuf, int flags)
+{
+    char kpath[AX_PATH_MAX], kst[AX_STAT_SIZE];
+    int64_t n, r;
+    if (!OPS || !OPS->fstatat) return ENOSYS_R;
+    if (flags & ~(AX_AT_SYMLINK_NOFOLLOW | AX_AT_NO_AUTOMOUNT | AX_AT_EMPTY_PATH)) return AX_ERR(AX_EINVAL);
+    if (!ax_user_range_ok(ubuf, AX_STAT_SIZE)) return AX_ERR(AX_EFAULT);
+    if (upath == 0 && (flags & AX_AT_EMPTY_PATH)) { kpath[0] = '\0'; n = 0; }
+    else n = ax_strncpy_from_user(kpath, upath, sizeof kpath);
+    if (n < 0) return n;
+    if (n == 0 && !(flags & AX_AT_EMPTY_PATH)) return AX_ERR(AX_ENOENT);
+    for (size_t i = 0; i < sizeof kst; i++) kst[i] = 0;
+    r = OPS->fstatat(dirfd, kpath, kst, sizeof kst, flags);
+    if (r < 0) return r;
+    return ax_copy_to_user(ubuf, kst, sizeof kst) < 0 ? AX_ERR(AX_EFAULT) : 0;
+}
+ax_sysret_t ax_do_stat(const ax_syscall_frame_t *f)  { return statat(AX_AT_FDCWD, f->arg[0], f->arg[1], 0); }
+ax_sysret_t ax_do_lstat(const ax_syscall_frame_t *f) { return statat(AX_AT_FDCWD, f->arg[0], f->arg[1], AX_AT_SYMLINK_NOFOLLOW); }
+ax_sysret_t ax_do_newfstatat(const ax_syscall_frame_t *f)
+{
+    if (f->arg[3] > 0xFFFFFFFFu) return AX_ERR(AX_EINVAL);
+    return statat((int64_t)(int32_t)f->arg[0], f->arg[1], f->arg[2], (int)(uint32_t)f->arg[3]);
+}
+
+ax_sysret_t ax_do_getcwd(const ax_syscall_frame_t *f)
+{
+    char kbuf[AX_PATH_MAX];
+    uint64_t ubuf = f->arg[0], size = f->arg[1];
+    int64_t r;
+    if (!OPS || !OPS->getcwd) return ENOSYS_R;
+    if (size == 0) return AX_ERR(AX_ERANGE);
+    if (size > AX_PATH_MAX) size = AX_PATH_MAX;
+    if (!ax_user_range_ok(ubuf, size)) return AX_ERR(AX_EFAULT);
+    r = OPS->getcwd(kbuf, (size_t)size);
+    if (r <= 0) return r < 0 ? r : AX_ERR(AX_EINVAL);   /* a length of 0 cannot include the NUL: backend bug */
+    if ((uint64_t)r > size) return AX_ERR(AX_EINVAL);    /* refuse rather than copy garbage */
+    return ax_copy_to_user(ubuf, kbuf, (size_t)r) < 0 ? AX_ERR(AX_EFAULT) : r;
+}
+
+ax_sysret_t ax_do_chdir(const ax_syscall_frame_t *f)
+{
+    char kpath[AX_PATH_MAX];
+    int64_t n;
+    if (!OPS || !OPS->chdir) return ENOSYS_R;
+    n = ax_strncpy_from_user(kpath, f->arg[0], sizeof kpath);
+    if (n < 0) return n;
+    if (n == 0) return AX_ERR(AX_ENOENT);
+    return OPS->chdir(kpath);
+}
+
+/* vfork == fork today (L05 decision): a correct vfork child only execs or exits, so a copy-on-fork child is
+ * a POSIX-permitted implementation. What it does NOT give: the parent is not suspended and memory is not
+ * shared. Revisit with CLONE_VFORK once W11/W08 can suspend the parent. */
+ax_sysret_t ax_do_vfork(const ax_syscall_frame_t *f)
+{
+    return (OPS && OPS->fork) ? OPS->fork(f) : ENOSYS_R;
 }
 
 ax_sysret_t ax_do_unlink(const ax_syscall_frame_t *f)
@@ -513,6 +613,20 @@ void ax_syscall_init(const ax_syscall_ops_t *ops)
     REG(AX_SYS_lseek, ax_do_lseek, "lseek", 3, 0);
     REG(AX_SYS_getdents64, ax_do_getdents64, "getdents64", 3, 0);
     REG(AX_SYS_mkdir, ax_do_mkdir, "mkdir", 2, 0);
+    REG(AX_SYS_fcntl, ax_do_fcntl, "fcntl", 3, 0);
+    REG(AX_SYS_getuid, ax_do_getuid, "getuid", 0, 0);
+    REG(AX_SYS_geteuid, ax_do_geteuid, "geteuid", 0, 0);
+    REG(AX_SYS_getgid, ax_do_getgid, "getgid", 0, 0);
+    REG(AX_SYS_getegid, ax_do_getegid, "getegid", 0, 0);
+    REG(AX_SYS_umask, ax_do_umask, "umask", 1, 0);
+    REG(AX_SYS_setuid, ax_do_setuid, "setuid", 1, 0);
+    REG(AX_SYS_setgid, ax_do_setgid, "setgid", 1, 0);
+    REG(AX_SYS_stat, ax_do_stat, "stat", 2, 0);
+    REG(AX_SYS_lstat, ax_do_lstat, "lstat", 2, 0);
+    REG(AX_SYS_newfstatat, ax_do_newfstatat, "newfstatat", 4, 0);
+    REG(AX_SYS_getcwd, ax_do_getcwd, "getcwd", 2, 0);
+    REG(AX_SYS_chdir, ax_do_chdir, "chdir", 1, 0);
+    REG(AX_SYS_vfork, ax_do_vfork, "vfork", 0, 0);
     REG(AX_SYS_writev, ax_do_writev, "writev", 3, 0);
     REG(AX_SYS_unlink, ax_do_unlink, "unlink", 1, 0);
     REG(AX_SYS_getppid, ax_do_getppid, "getppid", 0, 0);

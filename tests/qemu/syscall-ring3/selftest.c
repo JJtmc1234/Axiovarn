@@ -220,7 +220,11 @@ static uint64_t v2p(uint64_t va)
 static int cp_from(void *d, uint64_t s, size_t n) { for (size_t i = 0; i < n; i++) ((char *)d)[i] = ((const char *)(uintptr_t)s)[i]; return 0; }
 static int cp_to(uint64_t d, const void *s, size_t n) { for (size_t i = 0; i < n; i++) ((char *)(uintptr_t)d)[i] = ((const char *)s)[i]; return 0; }
 static int64_t con_write(const void *b, size_t n) { for (size_t i = 0; i < n; i++) printk("%c", ((const char *)b)[i]); return (int64_t)n; }
+#ifdef AX_NEG_DISPATCH
+static int64_t stub_getpid(void) { return 2; }   /* mutation: the guest's getpid==1 check must fail */
+#else
 static int64_t stub_getpid(void) { return 1; }
+#endif
 
 /* ---- cooperative fork scaffolding (no scheduler, no COW: shared address space; the test child
  * never touches the user stack). fork saves a frame copy; wait4 runs the child on its own kernel stack

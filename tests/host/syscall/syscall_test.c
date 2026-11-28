@@ -66,6 +66,21 @@ static ax_syscall_ops_t ops = { .arch_copy_from_user = fcfu, .arch_copy_to_user 
     .wait4 = b_wait4, .mprotect = b_mprotect, .fstat = b_fstat, .random_fill = b_rand, .readlinkat = b_readlink,
     .openat = b_openat, .set_fs_base = sfs, .get_fs_base = gfs, .set_tid_address = b_tid, .procinfo = b_procinfo, .shutdown = b_shutdown,
     .pipe2 = b_pipe2, .fd_close = b_fdclose, .dup2 = b_dup2 };
+static uint64_t fc_cmd, fc_arg; static int64_t fc_fd;
+static int64_t b_fcntl(int64_t fd, uint32_t c, uint64_t a) { fc_fd = fd; fc_cmd = c; fc_arg = a; return 42; }
+static int64_t b_getid(int w) { return 1000 + w; }
+static uint64_t um_mask; static int64_t b_umask(uint64_t m) { um_mask = m; return 022; }
+static uint64_t su_id; static int64_t b_setuid(uint64_t u) { su_id = u; return 0; }
+static int sa_calls; static int64_t sa_dirfd; static char sa_path[64]; static int sa_flags;
+static int64_t b_fstatat(int64_t d, const char *p, void *k, size_t n, int fl) { sa_calls++; sa_dirfd = d; strncpy(sa_path, p, 63); sa_flags = fl; if (n != AX_STAT_SIZE) return -AX_EINVAL; memset(k, 's', n); return 0; }
+static int64_t b_getcwd(char *k, size_t n) { if (n < 5) return -AX_ERANGE; memcpy(k, "/usr", 5); return 5; }
+static int64_t b_getcwd_lie(char *k, size_t n) { (void)k; return (int64_t)n + 1; }
+static int64_t b_getcwd_zero(char *k, size_t n) { (void)k; (void)n; return 0; }
+static char cd_path[64]; static int64_t b_chdir(const char *p) { strncpy(cd_path, p, 63); return strcmp(p, "/nodir") ? 0 : -AX_ENOENT; }
+static const ax_syscall_frame_t *vf_frame; static int vf_calls;
+static int64_t b_vfork_fork(const ax_syscall_frame_t *f) { vf_frame = f; vf_calls++; return 77; }
+static ax_sysret_t call4(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
+{ ax_syscall_frame_t f; memset(&f, 0, sizeof f); f.nr = nr; f.arg[0] = a0; f.arg[1] = a1; f.arg[2] = a2; f.arg[3] = a3; return ax_syscall_dispatch(&f); }
 static ax_sysret_t dummy(const ax_syscall_frame_t *f) { (void)f; return 0; }
 
 static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
@@ -317,6 +332,58 @@ int main(void)
       check("unbound_unknown_fd_without_fd_ops_ebadf", call(AX_SYS_write, 6, UBASE, 4) == -AX_EBADF && call(AX_SYS_read, 6, UBASE, 4) == -AX_EBADF);
       check("lseek_without_backend_enosys", call(AX_SYS_lseek, 6, 0, 0) == -AX_ENOSYS && call(AX_SYS_getdents64, 6, UBASE, 8) == -AX_ENOSYS && call(AX_SYS_mkdir, UBASE, 0, 0) == -AX_ENOSYS);
       ax_syscall_init(&ops); }
+    /* ---- rev 8: sh -c set ---- */
+    {
+      ax_syscall_ops_t o8 = ops; o8.fcntl = b_fcntl; o8.getid = b_getid; o8.umask = b_umask; o8.setuid = b_setuid; o8.setgid = b_setuid;
+      o8.fstatat = b_fstatat; o8.getcwd = b_getcwd; o8.chdir = b_chdir; o8.fork = b_vfork_fork; ax_syscall_init(&o8);
+      check("fcntl_dupfd_passes_min_fd", call(AX_SYS_fcntl, 0, AX_F_DUPFD, 10) == 42 && fc_fd == 0 && fc_cmd == AX_F_DUPFD && fc_arg == 10);
+      check("fcntl_dupfd_cloexec", call(AX_SYS_fcntl, 3, AX_F_DUPFD_CLOEXEC, 10) == 42 && fc_cmd == AX_F_DUPFD_CLOEXEC);
+      check("fcntl_getfd_setfd_getfl_setfl", call(AX_SYS_fcntl, 3, AX_F_GETFD, 0) == 42 && call(AX_SYS_fcntl, 3, AX_F_SETFD, 1) == 42 && call(AX_SYS_fcntl, 3, AX_F_GETFL, 0) == 42 && call(AX_SYS_fcntl, 3, AX_F_SETFL, 04000) == 42 && fc_arg == 04000);
+      fc_cmd = 99; check("fcntl_unknown_cmd_einval_no_backend_call", call(AX_SYS_fcntl, 3, 5 /*F_GETLK*/, 0) == -AX_EINVAL && fc_cmd == 99);
+      check("fcntl_dupfd_min_too_big_einval", call(AX_SYS_fcntl, 3, AX_F_DUPFD, 1ULL << 31) == -AX_EINVAL);
+      check("fcntl_huge_fd_ebadf", call(AX_SYS_fcntl, 1ULL << 40, AX_F_GETFD, 0) == -AX_EBADF);
+      check("getuid_family_maps_which", call(AX_SYS_getuid,0,0,0) == 1000 && call(AX_SYS_geteuid,0,0,0) == 1001 && call(AX_SYS_getgid,0,0,0) == 1002 && call(AX_SYS_getegid,0,0,0) == 1003);
+      check("umask_masks_to_0777", call(AX_SYS_umask, 0xFFFFF000ULL | 022, 0, 0) == 022 && um_mask == 022);
+      check("setuid_minus1_einval", call(AX_SYS_setuid, 0xFFFFFFFFULL, 0, 0) == -AX_EINVAL && call(AX_SYS_setuid, 1000, 0, 0) == 0 && su_id == 1000);
+      check("setuid_uses_low_32_bits", call(AX_SYS_setuid, 0x100000000ULL + 7, 0, 0) == 0 && su_id == 7);
+      /* stat family */
+      memcpy(um + 2500, "/etc/passwd", 12); memset(um + 2600, 0, 160);
+      check("stat_copies_144_bytes", call(AX_SYS_stat, UBASE + 2500, UBASE + 2600, 0) == 0 && um[2600] == 's' && um[2600 + 143] == 's' && um[2600 + 144] == 0 && sa_dirfd == AX_AT_FDCWD && sa_flags == 0 && strcmp(sa_path, "/etc/passwd") == 0);
+      check("lstat_sets_nofollow", call(AX_SYS_lstat, UBASE + 2500, UBASE + 2600, 0) == 0 && sa_flags == AX_AT_SYMLINK_NOFOLLOW);
+      check("newfstatat_dirfd_flags", call4(AX_SYS_newfstatat, (uint64_t)(int64_t)-100 & 0xFFFFFFFFu, UBASE + 2500, UBASE + 2600, 0x100) == 0 && sa_dirfd == -100 && sa_flags == 0x100);
+      check("newfstatat_bad_flags_einval", call4(AX_SYS_newfstatat, 3, UBASE + 2500, UBASE + 2600, 0x4) == -AX_EINVAL);
+      sa_calls = 0; check("stat_bad_buf_efault_before_backend", call(AX_SYS_stat, UBASE + 2500, AX_USER_TOP - 8, 0) == -AX_EFAULT && sa_calls == 0);
+      check("stat_unmapped_buf_efault", call(AX_SYS_stat, UBASE + 2500, 0x5000, 0) == -AX_EFAULT);
+      check("stat_bad_path_efault", call(AX_SYS_stat, 0x5000, UBASE + 2600, 0) == -AX_EFAULT);
+      um[2700] = 0; sa_calls = 0;
+      check("stat_empty_path_enoent", call(AX_SYS_stat, UBASE + 2700, UBASE + 2600, 0) == -AX_ENOENT && sa_calls == 0);
+      check("newfstatat_empty_path_with_flag_reaches_backend", call4(AX_SYS_newfstatat, 5, UBASE + 2700, UBASE + 2600, AX_AT_EMPTY_PATH) == 0 && sa_calls == 1 && sa_path[0] == 0 && sa_dirfd == 5);
+      /* getcwd */
+      memset(um + 2800, 0, 32);
+      check("getcwd_returns_len_incl_nul_and_copies", call(AX_SYS_getcwd, UBASE + 2800, 64, 0) == 5 && strcmp((char *)um + 2800, "/usr") == 0 && um[2805] == 0);
+      check("getcwd_small_buffer_erange", call(AX_SYS_getcwd, UBASE + 2800, 4, 0) == -AX_ERANGE && call(AX_SYS_getcwd, UBASE + 2800, 0, 0) == -AX_ERANGE);
+      check("getcwd_bad_user_range_efault", call(AX_SYS_getcwd, AX_USER_TOP - 2, 64, 0) == -AX_EFAULT && call(AX_SYS_getcwd, 0x5000, 64, 0) == -AX_EFAULT);
+      { ax_syscall_ops_t o = o8; o.getcwd = b_getcwd_lie; ax_syscall_init(&o);
+        check("getcwd_lying_backend_refused", call(AX_SYS_getcwd, UBASE + 2800, 64, 0) == -AX_EINVAL);
+        o.getcwd = b_getcwd_zero; ax_syscall_init(&o);
+        check("getcwd_zero_length_refused", call(AX_SYS_getcwd, UBASE + 2800, 64, 0) == -AX_EINVAL); ax_syscall_init(&o8); }
+      memcpy(um + 2900, "/home", 6);
+      check("chdir_copies_path", call(AX_SYS_chdir, UBASE + 2900, 0, 0) == 0 && strcmp(cd_path, "/home") == 0);
+      memcpy(um + 2950, "/nodir", 7);
+      check("chdir_backend_error_passthrough", call(AX_SYS_chdir, UBASE + 2950, 0, 0) == -AX_ENOENT);
+      um[2700] = 0;
+      check("chdir_bad_ptr_efault_and_empty_enoent", call(AX_SYS_chdir, 0x5000, 0, 0) == -AX_EFAULT && call(AX_SYS_chdir, UBASE + 2700, 0, 0) == -AX_ENOENT);
+      /* vfork == fork (decision recorded in SYSCALL-KERNEL.md): the SAME fork op, same frame, child is a copy */
+      vf_calls = 0; vf_frame = NULL;
+      { ax_syscall_frame_t f; memset(&f, 0, sizeof f); f.nr = AX_SYS_vfork;
+        check("vfork_calls_fork_op_with_frame", ax_syscall_dispatch(&f) == 77 && vf_calls == 1 && vf_frame == &f); }
+      check("rt_sigreturn_intentionally_enosys", call(AX_SYS_rt_sigreturn, 0, 0, 0) == -AX_ENOSYS);
+      /* every new op absent -> ENOSYS */
+      ax_syscall_init(&ops);
+      check("rev8_without_backends_enosys", call(AX_SYS_fcntl, 0, AX_F_GETFD, 0) == -AX_ENOSYS && call(AX_SYS_geteuid,0,0,0) == -AX_ENOSYS && call(AX_SYS_umask,0,0,0) == -AX_ENOSYS
+          && call(AX_SYS_stat, UBASE + 2500, UBASE + 2600, 0) == -AX_ENOSYS && call(AX_SYS_getcwd, UBASE, 8, 0) == -AX_ENOSYS && call(AX_SYS_chdir, UBASE + 2900, 0, 0) == -AX_ENOSYS
+          && call(AX_SYS_vfork, 0, 0, 0) == -AX_ENOSYS);
+    }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
     return fail != 0;

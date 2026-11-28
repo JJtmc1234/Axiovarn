@@ -172,6 +172,24 @@ typedef struct ax_syscall_ops {
     int64_t (*set_tid_address)(uint64_t uptr);                 /* returns tid; uptr range-checked, may be 0 */
     int (*random_fill)(void *buf, size_t n);                   /* 0 or -errno; blocks until seeded */
     int64_t (*unlink)(const char *kpath);
+    /* ---- rev 8: the dash `sh -c` set (signatures approved by L05) ----
+     * fcntl: cmd is one of AX_F_DUPFD/GETFD/SETFD/GETFL/SETFL/DUPFD_CLOEXEC (others rejected -EINVAL by the
+     * dispatcher); fd and a DUPFD min-fd are <= INT_MAX. Owner W11 (fd table) + L07 (ax_fd_get/set_flags). */
+    int64_t (*fcntl)(int64_t fd, uint32_t cmd, uint64_t arg);
+    /* getuid/geteuid/getgid/getegid: which = AX_ID_*. Owner W11 (p->cred). */
+    int64_t (*getid)(int which);
+    int64_t (*umask)(uint64_t mask);        /* mask already & 0777; returns the old mask */
+    int64_t (*setuid)(uint64_t uid);        /* uid != 0xFFFFFFFF, low 32 bits */
+    int64_t (*setgid)(uint64_t gid);
+    /* stat/lstat/newfstatat: ONE backend (L07 ax_sys_fstatat). flags are checked to be a subset of
+     * AX_AT_SYMLINK_NOFOLLOW | AX_AT_NO_AUTOMOUNT | AX_AT_EMPTY_PATH. kpath is "" only with AX_AT_EMPTY_PATH
+     * (then it is fstat(dirfd)). Fills AX_STAT_SIZE bytes of Linux struct stat into kstat. */
+    int64_t (*fstatat)(int64_t dirfd, const char *kpath, void *kstat, size_t size, int flags);
+    /* getcwd: write the path into kbuf (at most size <= AX_PATH_MAX bytes) and return its length INCLUDING the
+     * NUL, or -ERANGE if it does not fit. Owner W11/L07. */
+    int64_t (*getcwd)(char *kbuf, size_t size);
+    /* chdir: resolve kpath, require a directory with search permission, set the process cwd. */
+    int64_t (*chdir)(const char *kpath);
     /* Real-fd I/O (L07 ax_sys_read/write/lseek/getdents64/mkdir behind W11's per-process ctx adapter).
      * kbuf is a kernel bounce buffer of at most AX_IO_CHUNK bytes; the dispatcher does the user copies.
      * fd_read/fd_write return bytes transferred or -errno; a short count ends the syscall's loop.
@@ -211,6 +229,21 @@ typedef struct ax_syscall_ops {
 #define AX_O_DIRECT   040000
 #endif
 #define AX_STAT_SIZE 144
+/* fcntl commands and *at flags (Linux values); abi_types.h does not define them yet. */
+#ifndef AX_F_DUPFD
+#define AX_F_DUPFD 0
+#define AX_F_GETFD 1
+#define AX_F_SETFD 2
+#define AX_F_GETFL 3
+#define AX_F_SETFL 4
+#define AX_F_DUPFD_CLOEXEC 1030
+#endif
+#ifndef AX_AT_SYMLINK_NOFOLLOW
+#define AX_AT_SYMLINK_NOFOLLOW 0x100
+#define AX_AT_NO_AUTOMOUNT     0x800
+#define AX_AT_EMPTY_PATH       0x1000
+#endif
+enum { AX_ID_UID = 0, AX_ID_EUID = 1, AX_ID_GID = 2, AX_ID_EGID = 3 };
 /* reboot(2) constants and AX_SYS_reboot come from W01: <ax/abi_types.h>, <ax/syscall.h>. */
 enum { AX_SHUTDOWN_POWEROFF = 1, AX_SHUTDOWN_HALT = 2, AX_SHUTDOWN_RESTART = 3 };
 /* Pure helper (test builds): isa-debug-exit value for a verdict: 0 -> 0x10 (pass), else 0x11 (fail). */
@@ -257,6 +290,20 @@ ax_sysret_t ax_do_reboot(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_lseek(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_getdents64(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_mkdir(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_fcntl(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getuid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_geteuid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getgid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getegid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_umask(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_setuid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_setgid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_stat(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_lstat(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_newfstatat(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getcwd(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_chdir(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_vfork(const ax_syscall_frame_t *f);   /* == fork today, see docs/SYSCALL-KERNEL.md */
 ax_sysret_t ax_do_getppid(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup2(const ax_syscall_frame_t *f);
