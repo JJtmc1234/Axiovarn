@@ -10,8 +10,8 @@
  * rng_get_bytes MUST be called with interrupts disabled or by one CPU at a time.
  * Hook point: define RNG_LOCK(flags)/RNG_UNLOCK(flags) before including this
  * header (e.g. irqsave/irqrestore once T006/T008 land); `flags` is an
- * `unsigned long` local. The default is a no-op, valid for single threaded
- * early boot only.
+ * `unsigned long` local. Kernel builds default to interrupt-disable (one CPU
+ * only; SMP needs a real spinlock). Host builds default to a no-op.
  *
  * rng_init takes no lock and is early-boot only: if it is ever called after SMP
  * is up, the caller must serialize it against all other rng_* calls.
@@ -25,6 +25,11 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+/* Kernel (freestanding) builds default to irq-save/restore; see random_lock.h. */
+#if !defined(RNG_LOCK) && !defined(AX_HOST_TEST) && !__STDC_HOSTED__
+#include <ax/random_lock.h>
+#endif
 
 #ifndef RNG_LOCK
 #define RNG_LOCK(flags)   ((void)((flags) = 0))
