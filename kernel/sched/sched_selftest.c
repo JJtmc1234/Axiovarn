@@ -236,6 +236,20 @@ int ax_sched_selftest(void)
 		ax_sched_wake(st); drain();
 	}
 
+	{
+		static uint8_t fx[512] __attribute__((aligned(64)));
+		__asm__ volatile("fxsave (%0)" : : "r"(fx) : "memory");     /* boot FXSAVE: read the CPU's MXCSR_MASK */
+		uint32_t cpu_mask = (uint32_t)fx[28] | (uint32_t)fx[29] << 8 | (uint32_t)fx[30] << 16 | (uint32_t)fx[31] << 24;
+		ax_sched_fpu_set_mxcsr_mask(cpu_mask);
+		int i = tused++;
+		struct ax_thread *ft = ax_thread_init_static(&tpool[i], spool[i], STK, "fresh", marker_x, 0);
+		uint32_t m = (uint32_t)ft->fpu[28] | (uint32_t)ft->fpu[29] << 8 | (uint32_t)ft->fpu[30] << 16 | (uint32_t)ft->fpu[31] << 24;
+		result("fpu-fresh-fcw-0x037f", ft->fpu[0] == 0x7f && ft->fpu[1] == 0x03);
+		result("fpu-fresh-mxcsr-0x1f80", ft->fpu[24] == 0x80 && ft->fpu[25] == 0x1f && !ft->fpu[26] && !ft->fpu[27]);
+		result("fpu-fresh-mxcsr-mask-as-cpu", m == (cpu_mask ? cpu_mask : 0xFFBFu) && m != 0);
+		ax_thread_start(ft); drain();
+	}
+
 	tclear();
 	spawn("selfwake", selfwake, 0);
 	drain();

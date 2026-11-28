@@ -39,11 +39,19 @@ static struct ax_thread *rq_pop(void)
 	return t;
 }
 
+static uint32_t fpu_mxcsr_mask = 0xFFBF;       /* CPU-reported MXCSR_MASK (0 from FXSAVE means 0xFFBF) */
+void ax_sched_fpu_set_mxcsr_mask(uint32_t m) { fpu_mxcsr_mask = m ? m : 0xFFBFu; }
+
 void ax_thread_fpu_reset(struct ax_thread *t)
 {
 	t->fpu = (uint8_t *)(((uintptr_t)t->fpu_raw + 63) & ~(uintptr_t)63);
 	for (int i = 0; i < 512; i++) t->fpu[i] = 0;
+#ifndef AX_SCHED_TEST_BAD_FPU_DEFAULT     /* negative control only: wrong FCW default */
 	t->fpu[0] = 0x7f; t->fpu[1] = 0x03;                  /* FCW = 0x037f */
+#else
+	t->fpu[0] = 0x7f; t->fpu[1] = 0x02;                  /* FCW = 0x027f (wrong) */
+#endif
+	for (int i = 0; i < 4; i++) t->fpu[28 + i] = (uint8_t)(fpu_mxcsr_mask >> (8 * i));   /* MXCSR_MASK */
 	t->fpu[24] = 0x80; t->fpu[25] = 0x1f;                /* MXCSR = 0x1f80 */
 }
 
@@ -275,7 +283,11 @@ int ax_sched_wake_intr(struct ax_thread *t)
 {
 	int woke = 0;
 	uint64_t f = ax_sched_irq_save();
-	if (t && t != &idle_thread && t->state == AX_THREAD_BLOCKED && t->intr_ok) {
+	if (t && t != &idle_thread && t->state == AX_THREAD_BLOCKED
+#ifndef AX_SCHED_TEST_WAKE_INTR_ANY      /* negative control only: drop the intr_ok condition */
+	    && t->intr_ok
+#endif
+	    ) {
 		t->intr_ok = 0;
 		t->intr_hit = 1;
 		rq_push(t);
@@ -285,11 +297,23 @@ int ax_sched_wake_intr(struct ax_thread *t)
 	return woke;
 }
 
+#ifdef AX_HOST_TEST
+void (*ax_sched_test_panic_hook)(struct ax_thread *t);   /* host-test only: called instead of ax_panic */
+#endif
+
 void ax_thread_exit(int code)
 {
 	(void)ax_sched_irq_save();       /* never restored: this thread is gone */
 	struct ax_thread *me = current;
-	if (me->waiter) ax_panic("ax_thread_exit: thread %lu still linked on a wait queue", (unsigned long)me->id);
+#ifndef AX_SCHED_TEST_NO_WAITER_CHECK       /* negative control only */
+	if (me->waiter) {
+#ifdef AX_HOST_TEST
+		if (ax_sched_test_panic_hook) ax_sched_test_panic_hook(me);   /* host test records instead of aborting */
+		else
+#endif
+		ax_panic("ax_thread_exit: thread %lu still linked on a wait queue", (unsigned long)me->id);
+	}
+#endif
 	me->exit_code = code;
 	me->state = AX_THREAD_ZOMBIE;
 	me->next = zombies; zombies = me;

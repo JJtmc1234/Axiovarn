@@ -105,6 +105,9 @@ void ax_sched_set_arch_ops(const struct ax_sched_arch_ops *ops);
 void ax_sched_arch_bind(void);
 /* Reset a thread\'s FPU area to the default state (done at creation). */
 void ax_thread_fpu_reset(struct ax_thread *t);
+/* Record the CPU's MXCSR_MASK (from a boot FXSAVE, bytes 28-31; 0 means 0xFFBF) so fresh FPU areas carry it.
+ * FXRSTOR ignores that field; it matters for validating a user-supplied MXCSR (reserved bits). */
+void ax_sched_fpu_set_mxcsr_mask(uint32_t mask);
 /* fork: give `dst` a copy of `src`'s FPU state. If src is the running thread its live registers are saved
  * first, so the child sees the parent's state at the fork. Call with `dst` not yet started. */
 void ax_thread_fpu_clone(struct ax_thread *dst, struct ax_thread *src);
