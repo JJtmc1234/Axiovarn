@@ -19,8 +19,9 @@
  * (the MADT/percpu code calls it for each CPU, BSP included). Until it is set for a CPU,
  * sends to it fail with -1.
  *
- * Run status: only fixed-mode self-IPIs have been sent on a LAPIC (QEMU). send_others, INIT,
- * SIPI and NMI are host-tested against a fake only and have never run on hardware or in QEMU.
+ * Run status: fixed self-IPIs (test_ipi.c) and INIT+SIPI (W14's smp_online suite) have run on
+ * QEMU. ax_ipi_send_others (shorthand OTHERS), NMI, SMI, lowest-priority, logical and ALL
+ * have never been sent; they are host-tested against a fake LAPIC only.
  *
  * Needs ax_irq_init() and the LAPIC (ax_lapic_init) first. Not safe to call before them.
  */
