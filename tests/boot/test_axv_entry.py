@@ -166,6 +166,14 @@ class EndToEnd(unittest.TestCase):
             rc, c, _ = self.run_guest(script, None, 3, suites=("boot",))
             self.assertEqual((rc, c["outcome"]), (2, "timeout"), c)  # END incomplete
 
+    def test_pass_then_debug_exit_fail_is_fail(self):  # done-grace race
+        rc, c, _ = self.run_guest(
+            "#!/bin/sh\nprintf 'AXV-TEST BEGIN fx\\nAXV-TEST PASS fx.a\\n"
+            "AXV-TEST END fx pass=1 fail=0 skip=0\\n' > @LOG@\nsleep 0.5\nexit 35\n",
+            None, 20, suites=("fx",))
+        self.assertEqual((rc, c["outcome"]), (1, "fail"), c)
+        self.assertIn("35", c["reason"])
+
     def test_no_banner_times_out(self):
         rc, c, _ = self.run_guest("#!/bin/sh\necho nothing > @LOG@\nsleep 60\n",
                                   "Axiovarn kernel booted", 2)

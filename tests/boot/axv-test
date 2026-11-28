@@ -157,10 +157,12 @@ def prepare_job(case):
     # Banner-only cases (no suites, e.g. a kernel that just halts) stop as
     # soon as the banner line appears; supervise matches the regex unanchored.
     n = len(getattr(case, "expect_suites", None) or []) or 1
-    argv += ["--ok-codes", "0,33", "--watch", "{run_dir}/serial.log",
-             "--until-count", str(n)]
+    # --done-grace: after END, give the guest 2 s to exit by itself so an
+    # isa-debug-exit FAIL (QEMU rc 35) is read by its real status, not killed first.
+    argv += ["--ok-codes", "0,33", "--done-grace", "2",
+             "--watch", "{run_dir}/serial.log", "--until-count", str(n)]
     if banner_only(case):
-        argv += ["--until-regex", re.escape(case.expect_banner)]
+        argv += ["--until-contains", case.expect_banner]
     env["AXV_DEBUG_EXIT"] = "1"
     argv += ["--", _run_sh()]
     return {"name": case.name, "argv": argv, "env": env}
