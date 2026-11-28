@@ -64,26 +64,7 @@ static void lapic_spurious_irq(struct ax_regs *r, void *arg)
 extern __typeof__(ax_mm_early_init) ax_mm_early_init __attribute__((weak));
 extern __typeof__(ax_mm_cpu_init) ax_mm_cpu_init __attribute__((weak));   /* W05, T005 */
 extern __typeof__(ax_mm_cpu_probe) ax_mm_cpu_probe __attribute__((weak));
-extern __typeof__(ax_phys_map_ro) ax_phys_map_ro __attribute__((weak));   /* W06; see madt_glue.c */
 extern __typeof__(ax_pmm_init) ax_pmm_init __attribute__((weak));
-
-/* Under base revision 4 only USABLE-ish and ACPI regions are in the HHDM; plain RESERVED
- * is not. True if [phys, phys+len) lies inside one memmap entry that the HHDM covers. */
-static int hhdm_covers(uint64_t phys, uint64_t len)
-{
-	size_t n = ax_boot_memmap_count(), i;
-
-	for (i = 0; i < n; i++) {
-		const struct ax_memmap_entry *e = ax_boot_memmap_entry(i);
-		if (!e || phys < e->base || phys + len > e->base + e->length)
-			continue;
-		return e->type == AX_MEM_ACPI_RECLAIMABLE || e->type == AX_MEM_ACPI_NVS ||
-		       e->type == AX_MEM_USABLE || e->type == AX_MEM_BOOTLOADER_RECLAIMABLE ||
-		       e->type == AX_MEM_KERNEL_AND_MODULES;
-	}
-	return 0;
-}
-
 #endif /* AX_ARCH_ENABLE_INTERRUPTS */
 
 void arch_init(void)
@@ -149,13 +130,9 @@ void arch_init(void)
 	} else {
 		ax_log(AX_LOG_WARN, "arch: T005 memory manager not linked, MMIO unavailable");
 	}
-	/* ACPI is optional: any failure is logged and we carry on with x2APIC/xAPIC + PIT.
-	 * With T005 linked, madt_glue maps tables via ax_phys_map_ro (failure = non-fatal).
-	 * Without it, never touch the RSDP unless the memmap says the HHDM covers it. */
-	if (bi->rsdp_phys == 0 || (!ax_phys_map_ro && !hhdm_covers(bi->rsdp_phys, 36)))
-		ax_log(AX_LOG_WARN, "arch: RSDP %#lx absent or outside the HHDM, skipping MADT/IOAPIC",
-		       (unsigned long)bi->rsdp_phys);
-	else if (ax_acpi_madt_init(bi->rsdp_phys, hhdm) != 0)
+	/* ACPI is optional: the finder (kernel/acpi) validates the RSDP and every table and picks a
+	 * mapper that is safe for it; any failure is logged and we continue without MADT/IOAPIC. */
+	if (ax_acpi_madt_init(ax_boot_info()->rsdp_phys, ax_boot_info()->hhdm_offset) != 0)
 		ax_log(AX_LOG_WARN, "arch: no usable MADT/IOAPIC, skipping");
 	ax_pic_disable();
 	ax_lapic_init(hhdm);

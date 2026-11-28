@@ -1,45 +1,32 @@
 /* MADT glue: see madt_glue.h. Owner: L04-W06. */
 #include <ax/ioapic.h>
 #include <ax/log.h>
-#include <ax/mmio.h>   /* W06: ax_phys_map_ro */
+#include "../../acpi/acpi_tables.h"   /* the one finder (L01-W03, owner L04) */
 #include "acpi_madt.h"
 #include "lapic.h"
 #include "madt_glue.h"
 
 static struct acpi_madt_info madt;
 static int madt_ok;
-static uint64_t hhdm;
 
-/* ACPI tables may live outside the HHDM (base revision 3 left the XSDP page unmapped, QEMU/KVM
- * #PF seen by L06-W06). ax_phys_map_ro uses the HHDM when it covers the range and maps it
- * otherwise; NULL means failure, which the parser reports as ACPI_E_MAP (non-fatal here).
- * Weak reference: if T005 is not linked, fall back to the HHDM alias and rely on the caller's
- * memmap check (arch_init). Mappings are not released; the parser has no unmap hook. */
-extern __typeof__(ax_phys_map_ro) ax_phys_map_ro __attribute__((weak));
-
-static const void *hhdm_map(uint64_t phys, size_t len, void *ctx)
-{
-	(void)ctx;
-	if (ax_phys_map_ro)
-		return ax_phys_map_ro(phys, len);
-	return (const void *)(uintptr_t)(hhdm + phys);
-}
-
+/* rsdp_phys and hhdm_offset are kept for the existing prototype; the finder takes both from
+ * ax_boot_info() and picks the mapper (ax_phys_map_ro or the HHDM, memmap-checked) itself. */
 int ax_acpi_madt_init(uint64_t rsdp_phys, uint64_t hhdm_offset)
 {
-	if (!rsdp_phys) {
-		ax_log(AX_LOG_ERR, "acpi: no RSDP from bootloader\n");
+	int err = 0;
+
+	(void)rsdp_phys;
+	(void)hhdm_offset;
+	const void *t = ax_acpi_find_table_err("APIC", 0, &err);
+	if (!t) {
+		ax_log(AX_LOG_ERR, "acpi: no MADT (finder error %d)\n", err);
 		return -1;
 	}
-	hhdm = hhdm_offset;
-	const void *rsdp = hhdm_map(rsdp_phys, 36, 0);
-	if (!rsdp) {
-		ax_log(AX_LOG_ERR, "acpi: cannot map RSDP at 0x%lx\n", (unsigned long)rsdp_phys);
-		return -1;
-	}
-	int rc = acpi_madt_load(rsdp, hhdm_map, 0, &madt);
+	/* acpi_madt_parse copies everything into the static `madt`, so the mapping is not kept. */
+	int rc = acpi_madt_parse(t, ax_acpi_table_len(t), &madt);
+	ax_acpi_put_table(t);
 	if (rc) {
-		ax_log(AX_LOG_ERR, "acpi: MADT load failed (%d)\n", rc);
+		ax_log(AX_LOG_ERR, "acpi: MADT parse failed (%d)\n", rc);
 		return -1;
 	}
 	if (madt.truncated)
