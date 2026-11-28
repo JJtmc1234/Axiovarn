@@ -447,6 +447,7 @@ static const struct { uint32_t cmd; uint8_t kind; uint8_t size; } ioc_table[] = 
     { AX_TIOCGWINSZ, IOC_OUT, 8 }, { AX_TIOCSWINSZ, IOC_IN, 8 },
     { AX_TIOCGPGRP, IOC_OUT, 4 },  { AX_TIOCSPGRP, IOC_IN, 4 },   { AX_TIOCGSID, IOC_OUT, 4 },
     { AX_TIOCOUTQ, IOC_OUT, 4 },   { AX_FIONREAD, IOC_OUT, 4 },   { AX_FIONBIO, IOC_IN, 4 },
+    { AX_TIOCSTI, IOC_IN, 1 },     { AX_TIOCPKT, IOC_IN, 4 },      /* TIOCSTI: pointer to one char; TIOCPKT: pointer to int (pty master) */
     { AX_TIOCNOTTY, IOC_NOARG, 0 }, { AX_TIOCEXCL, IOC_NOARG, 0 }, { AX_TIOCNXCL, IOC_NOARG, 0 },
     { AX_FIOCLEX, IOC_NOARG, 0 },  { AX_FIONCLEX, IOC_NOARG, 0 },
     /* by value: the integer argument itself is passed, never a pointer */

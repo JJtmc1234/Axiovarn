@@ -278,6 +278,12 @@ typedef struct ax_syscall_ops {
 #ifndef AX_TIOCSPGRP
 #define AX_TIOCSPGRP  0x5410
 #endif
+#ifndef AX_TIOCSTI
+#define AX_TIOCSTI    0x5412
+#endif
+#ifndef AX_TIOCPKT
+#define AX_TIOCPKT    0x5420
+#endif
 #ifndef AX_TIOCOUTQ
 #define AX_TIOCOUTQ   0x5411
 #endif

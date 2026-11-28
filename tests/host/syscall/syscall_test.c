@@ -91,8 +91,8 @@ static int64_t b_ioctl(int64_t fd, uint64_t cmd, void *kbuf)
     if (kbuf && (cmd == AX_TCGETS || cmd == AX_TIOCGWINSZ || cmd == AX_TIOCGPGRP || cmd == AX_FIONREAD || cmd == AX_TIOCGSID || cmd == 0x802c542aU || cmd == 0x80086601U)) {
         size_t n = cmd == AX_TCGETS ? 36 : cmd == AX_TIOCGWINSZ ? 8 : cmd == 0x802c542aU ? 44 : cmd == 0x80086601U ? 8 : 4;
         memset(kbuf, 'T', n);
-    } else if (kbuf && (cmd == AX_TCSETS || cmd == AX_TIOCSWINSZ || cmd == AX_TIOCSPGRP || cmd == 0x40047211U || cmd == AX_FIONBIO)) {
-        size_t n = cmd == AX_TCSETS ? 36 : cmd == AX_TIOCSWINSZ ? 8 : 4; memcpy(io_in, kbuf, n);
+    } else if (kbuf && (cmd == AX_TCSETS || cmd == AX_TIOCSWINSZ || cmd == AX_TIOCSPGRP || cmd == 0x40047211U || cmd == AX_FIONBIO || cmd == AX_TIOCSTI || cmd == AX_TIOCPKT)) {
+        size_t n = cmd == AX_TCSETS ? 36 : cmd == AX_TIOCSWINSZ ? 8 : cmd == AX_TIOCSTI ? 1 : 4; memcpy(io_in, kbuf, n);
     }
     if (kbuf && cmd == ((2U << 30) | (4096U << 16) | 0x7700)) ((uint8_t *)kbuf)[4095] = 'Z';   /* proves the FULL 4096-byte staging buffer reached the op */
     return cmd == AX_FIONREAD ? 7 : 0;
@@ -440,6 +440,13 @@ int main(void)
       memset(um + 100, 'x', 64);
       (void)IOC(0x802c542aU, UBASE + 100);
       check("ioctl_out_staging_is_zeroed_when_backend_writes_nothing", (memset(um + 100, 'x', 16), IOC(AX_TIOCOUTQ, UBASE + 100)) == 0 && um[100] == 0 && um[103] == 0 && um[104] == 'x');
+      /* TIOCSTI (IN 1 byte: pointer to a char) and TIOCPKT (IN 4 bytes: pointer to int, pty master) -- L07-W10 correction */
+      memset(io_in, 0, sizeof io_in); um[500] = 'q'; um[501] = 0x77;
+      check("ioctl_in_tiocsti_1_byte_only", IOC(AX_TIOCSTI, UBASE + 500) == 0 && io_in[0] == 'q' && io_in[1] == 0 && io_calls > 0);
+      memset(io_in, 0, sizeof io_in); um[510] = 1; um[511] = um[512] = um[513] = 0; um[514] = 0x77;
+      check("ioctl_in_tiocpkt_4_bytes_only", IOC(AX_TIOCPKT, UBASE + 510) == 0 && io_in[0] == 1 && io_in[4] == 0);
+      io_calls = 0;
+      check("ioctl_tiocsti_tiocpkt_null_efault_no_op", IOC(AX_TIOCSTI, 0) == -AX_EFAULT && IOC(AX_TIOCPKT, 0) == -AX_EFAULT && io_calls == 0);
       /* no-arg: kbuf NULL, user pointer ignored (even garbage) */
       check("ioctl_noarg_kbuf_null_pointer_ignored", IOC(AX_TIOCNOTTY, 0x5000) == 0 && io_kbuf == NULL && IOC(AX_FIOCLEX, 0xdeadbeef) == 0 && io_kbuf == NULL && IOC(AX_FIONCLEX, 0) == 0 && IOC(AX_TIOCEXCL, 1) == 0);
       /* by value: the integer arrives as the 'pointer', no EFAULT even for values that are no valid address */
