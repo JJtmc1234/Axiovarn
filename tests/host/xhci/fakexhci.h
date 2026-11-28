@@ -198,7 +198,8 @@ void fx_script_slot_id(struct fakexhci *fx, uint8_t slot);
 void fx_script_slot_id_force(struct fakexhci *fx, uint8_t slot);
 
 enum fx_fault {
-	FX_F_NO_CMD_EVENT,    /* swallow the completion event of the next command (it still executes) */
+	FX_F_NO_CMD_EVENT,    /* the command EXECUTES (side effects happen) but its completion event is lost; the ring is idle (CRR=0), so a
+	                       * later Command Abort is accepted with no cc 24 (counted in stats.ca_idle) */
 	FX_F_NO_XFER_EVENT,   /* swallow the next transfer event */
 	FX_F_BAD_CYCLE,       /* write the next event TRB with the WRONG cycle bit (the driver must not consume it) */
 	FX_F_DUP_EVENT,       /* write the next event twice */
@@ -206,6 +207,9 @@ enum fx_fault {
 	FX_F_EVENT_SLOT,      /* next transfer/command event carries slot id = arg instead of the real one */
 	FX_F_EVENT_PTR,       /* next event's TRB pointer is replaced by arg (stale/unknown TRB) */
 	FX_F_CMD_STUCK,       /* UNVERIFIED model (xHCI 4.6.1.2 from memory): the next command TRB reached is not executed: CRR stays 1 until Command Abort/Stop (xHCI 4.6.1.2) */
+	FX_F_CMD_EVENT_AT_CA, /* the next command executes but its completion event is HELD (CRR=0, ring idle) and posted at the moment a
+	                       * CRCR CA/CS write arrives, before the abort is considered: the race between a driver's late-completion
+	                       * look and its Command Abort. The CA is then ignored (ca_idle) because the ring is idle. UNVERIFIED model. */
 	FX_F_XFER_RESIDUAL,   /* next transfer event carries residual = arg (may exceed the request length) */
 };
 void fx_fault(struct fakexhci *fx, enum fx_fault kind, uint64_t arg, int count);

@@ -50,6 +50,11 @@ s/fx->st.ca_idle++;/;/
 s/viol(fx, "CRCR written while CRR=1 (and neither CA nor CS)");/;/
 s/int ca = (v \& (uint32_t)FX_CRCR_CA) != 0;/int ca = 1;/
 s/uint64_t at = fx->stuck_at;/uint64_t at = fx->cmd_deq + 16;/
+s/^\t\t\t\tif (fx->crr) {$/\t\t\t\tif (1) {/
+s/if (fx->held_valid) {                        \/\* the race/if (0) {                        \/* the race/
+s/ev_write(fx, fx->held, 0);/;/
+s/if (is_cmd \&\& !fx->held_valid \&\& take_fault/if (0 \&\& take_fault/
+s/return;          \/\* CA\/CS with an idle ring/;          \/* CA\/CS with an idle ring/
 LIST
 end=$(date '+%Y-%m-%d %H:%M:%S')
 echo "mutants: $i, killed $killed, survived $surv, no-op $noop"

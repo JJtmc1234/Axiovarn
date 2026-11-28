@@ -69,6 +69,7 @@ struct fakexhci {
 	uint8_t slot_id_script; int slot_force;
 	struct fx_fl fl[16];
 	int stuck; uint64_t stuck_at;
+	int held_valid; uint32_t held[4];
 	struct fx_addr_record rec[MAXREC]; unsigned nrec;
 	char viol[MAXV][96]; unsigned nviol;
 };
@@ -244,6 +245,10 @@ static void emit(struct fakexhci *fx, uint32_t trb[4], int is_cmd)
 	uint64_t arg;
 	if (take_fault(fx, is_cmd ? FX_F_NO_CMD_EVENT : FX_F_NO_XFER_EVENT, NULL))
 		return;
+	if (is_cmd && !fx->held_valid && take_fault(fx, FX_F_CMD_EVENT_AT_CA, NULL)) {
+		memcpy(fx->held, trb, 16); fx->held_valid = 1;     /* released by a CRCR CA/CS write */
+		return;
+	}
 	if (take_fault(fx, FX_F_EVENT_SLOT, &arg))
 		trb[3] = (trb[3] & 0x00FFFFFFu) | ((uint32_t)(arg & 0xFF) << 24);
 	if (take_fault(fx, FX_F_EVENT_PTR, &arg)) {
@@ -809,6 +814,10 @@ static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 			if (o == FX_CRCR + 4) a32(fx, (uint64_t)v << 32, "CRCR");
 			if (fx->c.strict_order) { if (o == FX_CRCR) fx->lo_seen[0] = 1; else { if (!fx->lo_seen[0]) viol(fx, "CRCR high dword written before low dword"); fx->lo_seen[0] = 0; } }
 			if (o == FX_CRCR && (v & (uint32_t)(FX_CRCR_CA | FX_CRCR_CS))) {
+				if (fx->held_valid) {                        /* the race: the completion lands as CA is written */
+					fx->held_valid = 0;
+					ev_write(fx, fx->held, 0);
+				}
 				if (fx->crr) {
 					/* UNVERIFIED, from memory of xHCI 4.6.1.2 (no spec text offline): stop the ring; CA also aborts the command being executed (event cc 25 first),
 					 * then Command Ring Stopped (cc 24). Both carry the stopped TRB's address. */
@@ -820,7 +829,7 @@ static void wr32(struct fakexhci *fx, uint32_t off, uint32_t v)
 					return;
 				}
 				fx->st.ca_idle++;
-				v &= ~(uint32_t)(FX_CRCR_CA | FX_CRCR_CS);
+				return;          /* CA/CS with an idle ring: the whole write is ignored, pointer and RCS too (UNVERIFIED) */
 			} else if (fx->crr) {
 				viol(fx, "CRCR written while CRR=1 (and neither CA nor CS)");
 				return;

@@ -642,6 +642,40 @@ static void command_abort(void)
 	done();
 }
 
+/* UNVERIFIED models (xHCI 4.6.1.2 from memory): a command whose completion is lost / arrives while CA is written. */
+static void abort_races(void)
+{
+	struct fx_cfg c; struct env e; uint32_t ev[4];
+	/* (A) executed, event lost, ring idle: CA is accepted but nothing is posted (no cc 24) */
+	fx_cfg_default(&c); setup(&c, &e); CHECK_EQ(bringup(&e), 0);
+	fx_fault(FX, FX_F_NO_CMD_EVENT, 0, 1);
+	uint64_t at = cmd_submit(&e, 0, 0, 0, FX_TRB_CMD_ENABLE_SLOT << 10); ring_cmd();
+	CHECK(!ev_get(&e, ev));
+	CHECK_EQ(fx_slot_enabled(FX, 1), 1);                           /* it did execute */
+	CHECK_EQ(H.read(H.ctx, OP + FX_CRCR, 8) & FX_CRCR_CRR, 0u);    /* ring idle */
+	WR(OP + FX_CRCR, (uint32_t)FX_CRCR_CA);
+	CHECK(!ev_get(&e, ev));
+	CHECK_EQ(fx_get_stats(FX)->ca_idle, 1u); CHECK_EQ(fx_get_stats(FX)->cmd_aborts, 0u);
+	cmd_submit(&e, 0, 0, 0, FX_TRB_CMD_ENABLE_SLOT << 10); ring_cmd();
+	CHECK(ev_get(&e, ev)); CHECK_EQ(ev[3] >> 24, 2u);                /* slot 1 is taken: the lost command really ran */
+	(void)at;
+	CHECK_EQ(fx_get_stats(FX)->violations, 0u);
+	done();
+	/* (B) race: the Enable Slot completion is posted at the moment CA is written */
+	fx_cfg_default(&c); setup(&c, &e); CHECK_EQ(bringup(&e), 0);
+	fx_fault(FX, FX_F_CMD_EVENT_AT_CA, 0, 1);
+	at = cmd_submit(&e, 0, 0, 0, FX_TRB_CMD_ENABLE_SLOT << 10); ring_cmd();
+	CHECK(!ev_get(&e, ev));                                         /* looks lost to the driver */
+	CHECK_EQ(fx_slot_enabled(FX, 1), 1);
+	WR(OP + FX_CRCR, (uint32_t)FX_CRCR_CA);
+	CHECK(ev_get(&e, ev)); CHECK_EQ(cc_of(ev), FX_CC_SUCCESS); CHECK_EQ(ev[3] >> 24, 1u);
+	CHECK_EQ(((uint64_t)ev[1] << 32) | ev[0], at);
+	CHECK(!ev_get(&e, ev));                                         /* ring idle: no cc 25, no cc 24 */
+	CHECK_EQ(fx_get_stats(FX)->ca_idle, 1u); CHECK_EQ(fx_get_stats(FX)->cmd_aborts, 0u);
+	CHECK_EQ(fx_get_stats(FX)->violations, 0u);
+	done();
+}
+
 static void access_rules(void)
 {
 	struct fx_cfg c; struct env e;
@@ -689,6 +723,7 @@ int main(void)
 	reset_variants();
 	strictness();
 	command_abort();
+	abort_races();
 	access_rules();
 	enum_device(0, FX_SPEED_HIGH, 64, FX_SPEED_HIGH, 0, NULL);
 	enum_device(1, FX_SPEED_SUPER, 512, FX_SPEED_SUPER, 0, NULL);
