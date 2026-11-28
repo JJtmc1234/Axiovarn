@@ -232,6 +232,8 @@ help:
 	@echo '  debug        like run, and additionally waits for a debugger'
 	@echo '  test         boot tests: axv-test on a boot-test ISO built in build/test; without axv-test:'
 	@echo '               normal ISO + smoke.sh (banner check only). Any delegate failure makes make exit 2'
+	@echo '  test-iso     build the boot-test kernel+ISO in build/test (CFLAGS + TEST_CFLAGS=-DAX_BOOT_TEST=1);'
+	@echo '               BOOT_TIMEOUT defaults to 0 for this build only; runs nothing'
 	@echo '  modules      (stub: no modules yet, builds nothing)'
 ifneq ($(wildcard userspace/Makefile.inc),)
 	@echo '  userspace    build userspace programs'
