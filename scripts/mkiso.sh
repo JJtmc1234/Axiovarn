@@ -12,7 +12,7 @@
 #   LIMINE_DIR   Limine data files    (default /usr/share/limine)
 #   LIMINE       limine binary        (default limine)
 #   XORRISO      xorriso binary       (default xorriso)
-#   BOOT_TIMEOUT Limine menu timeout in seconds, applied to the staged config
+#   BOOT_TIMEOUT Limine menu timeout in seconds, 0..9999, applied to the staged config
 #                only (boot/limine.conf is never modified). Default: keep the
 #                value in the config. Use BOOT_TIMEOUT=0 for fast test ISOs.
 #   ISO_ROOT     staging directory    (default $BUILD/iso_root). OUT and ISO_ROOT must
@@ -47,10 +47,10 @@ for f in limine-bios-cd.bin limine-uefi-cd.bin limine-bios.sys BOOTX64.EFI; do
 done
 
 # Validate options before anything is created or deleted.
-if [ -n "${BOOT_TIMEOUT:-}" ]; then
-    case "$BOOT_TIMEOUT" in
-        ''|*[!0-9]*) die "BOOT_TIMEOUT must be a non-negative integer, got '$BOOT_TIMEOUT'" ;;
-    esac
+if [ -n "${BOOT_TIMEOUT+set}" ]; then
+    # 1 to 4 decimal digits only (0..9999). Huge values hang Limine at the menu.
+    [[ "$BOOT_TIMEOUT" =~ ^[0-9]{1,4}$ ]] || die "BOOT_TIMEOUT must be 1 to 4 digits (0..9999), got '$BOOT_TIMEOUT'"
+    BOOT_TIMEOUT=$((10#$BOOT_TIMEOUT))
     grep -q '^timeout:' "$LIMINE_CONF" || die "no 'timeout:' line in $LIMINE_CONF to rewrite"
 fi
 
@@ -123,17 +123,45 @@ cp "$LIMINE_DIR/limine-bios.sys" "$LIMINE_DIR/limine-bios-cd.bin" \
    "$LIMINE_DIR/limine-uefi-cd.bin" "$ISO_ROOT/boot/limine/"
 cp "$LIMINE_DIR/BOOTX64.EFI" "$ISO_ROOT/EFI/BOOT/"
 
-rm -f -- "$OUT"
-"$XORRISO" -as mkisofs -R -r -J \
-    -b boot/limine/limine-bios-cd.bin \
-    -no-emul-boot -boot-load-size 4 -boot-info-table \
-    -hfsplus -apm-block-size 2048 \
-    --efi-boot boot/limine/limine-uefi-cd.bin \
-    -efi-boot-part --efi-boot-image --protective-msdos-label \
-    -m "$MARKER" \
-    "$ISO_ROOT" -o "$OUT" 2>&1 | sed 's/^/xorriso: /' >&2
+# Build into OUT.tmp (same directory, same checks as OUT) and move it into place
+# only when complete, so OUT is never a truncated image, even after SIGKILL.
+TMP=$OUT.tmp
+TMP_REAL=$(realpath -m -- "$TMP")
+inside "$BUILD_REAL" "$TMP_REAL" || die "temporary file must be inside the build directory: $TMP_REAL"
+case "$TMP_REAL" in /dev|/dev/*) die "refusing device path: $TMP_REAL" ;; esac
+[ ! -b "$TMP_REAL" ] || die "refusing block device: $TMP_REAL"
+[ ! -d "$TMP_REAL" ] || die "temporary file is a directory: $TMP_REAL"
+TMP=$TMP_REAL
+CHILD=""
+cleanup() {
+    [ -z "$CHILD" ] || { pkill -TERM -P "$CHILD" 2>/dev/null || true; kill "$CHILD" 2>/dev/null || true; }
+    rm -f -- "$TMP"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+rm -f -- "$TMP"   # leftover from a SIGKILLed run; rm -f removes a symlink, not its target
+mkdir -p -- "$(dirname -- "$OUT")"   # already known to be inside the build directory
+# Run xorriso in the background and wait, so INT/TERM traps fire at once and
+# clean up instead of waiting for xorriso to finish.
+(
+    set -o pipefail
+    "$XORRISO" -as mkisofs -R -r -J \
+        -b boot/limine/limine-bios-cd.bin \
+        -no-emul-boot -boot-load-size 4 -boot-info-table \
+        -hfsplus -apm-block-size 2048 \
+        --efi-boot boot/limine/limine-uefi-cd.bin \
+        -efi-boot-part --efi-boot-image --protective-msdos-label \
+        -m "$MARKER" \
+        "$ISO_ROOT" -o "$TMP" 2>&1 | sed 's/^/xorriso: /' >&2
+) &
+CHILD=$!
+wait "$CHILD"
+CHILD=""
 
-# Make the ISO bootable on legacy BIOS too.
-"$LIMINE" bios-install "$OUT" >&2
+# Make the ISO bootable on legacy BIOS too (on the temporary file, before the move).
+"$LIMINE" bios-install "$TMP" >&2
 
+mv -f -- "$TMP" "$OUT"
+trap - EXIT
 echo "mkiso.sh: built $OUT"

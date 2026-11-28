@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* ax/bootcheck.h - boot-time sanity checks (L06-W13). Called once from kmain. */
 #ifndef AX_BOOTCHECK_H
 #define AX_BOOTCHECK_H

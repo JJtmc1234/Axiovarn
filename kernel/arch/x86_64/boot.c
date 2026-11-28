@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <ax/limine.h>
 #include <ax/boot.h>
+#include <ax/boot_requests.h>
 
 extern void kmain(void);
 
@@ -40,6 +41,14 @@ volatile struct limine_framebuffer_request limine_framebuffer_request = {
     .revision = 0,
 };
 
+/* Config modules (limine.conf `module_path:`) arrive in the response; we ask for
+ * no internal modules, so internal_module_count stays 0. */
+__attribute__((used, section(".limine_requests")))
+volatile struct limine_module_request limine_module_request = {
+    .id = LIMINE_MODULE_REQUEST_ID,
+    .revision = 0,
+};
+
 __attribute__((used, section(".limine_requests")))
 volatile struct limine_rsdp_request limine_rsdp_request = {
     .id = LIMINE_RSDP_REQUEST_ID,
@@ -66,6 +75,88 @@ static size_t memmap_dropped;
 size_t ax_boot_memmap_count(void)
 {
     return memmap_count;
+}
+
+const struct limine_framebuffer *ax_boot_framebuffer(void)
+{
+    struct limine_framebuffer_response *r = limine_framebuffer_request.response;
+
+    if (r == NULL || r->framebuffer_count == 0 || r->framebuffers == NULL ||
+        r->framebuffers[0] == NULL)
+        return NULL;
+    if (r->framebuffers[0]->memory_model != LIMINE_FRAMEBUFFER_RGB)
+        return NULL;
+    return r->framebuffers[0];
+}
+
+#define MODULE_SCAN_MAX 64
+#define PATH_MAX_LEN 256
+
+static size_t bounded_len(const char *s)
+{
+    size_t n = 0;
+    while (n < PATH_MAX_LEN && s[n])
+        n++;
+    return n;
+}
+
+/* 1 if s (NUL-terminated, at most PATH_MAX_LEN) equals t; 0 otherwise. */
+static int str_equal(const char *s, const char *t)
+{
+    size_t a = bounded_len(s), b = bounded_len(t);
+    if (a != b || a == PATH_MAX_LEN)
+        return 0;
+    for (size_t i = 0; i < a; i++)
+        if (s[i] != t[i])
+            return 0;
+    return 1;
+}
+
+/* 1 if s ends with suffix, on a '/' boundary or when suffix starts with '/'. */
+static int path_ends_with(const char *s, const char *suffix)
+{
+    size_t a = bounded_len(s), b = bounded_len(suffix);
+    if (b == 0 || b > a || a == PATH_MAX_LEN)
+        return 0;
+    size_t off = a - b;
+    if (off != 0 && suffix[0] != '/' && s[off - 1] != '/')
+        return 0;
+    for (size_t i = 0; i < b; i++)
+        if (s[off + i] != suffix[i])
+            return 0;
+    return 1;
+}
+
+const void *ax_boot_module(const char *path, size_t *len)
+{
+    if (len == NULL)
+        return NULL;
+    *len = 0;
+    if (path == NULL || path[0] == '\0')
+        return NULL;
+
+    struct limine_module_response *r = limine_module_request.response;
+    if (r == NULL || r->modules == NULL)
+        return NULL;
+
+    uint64_t n = r->module_count;
+    if (n > MODULE_SCAN_MAX)
+        n = MODULE_SCAN_MAX;
+    for (uint64_t i = 0; i < n; i++) {
+        struct limine_file *f = r->modules[i];
+        if (f == NULL || f->address == NULL)
+            continue;
+        int hit = 0;
+        if (f->path != NULL && (str_equal(f->path, path) || path_ends_with(f->path, path)))
+            hit = 1;
+        else if (f->string != NULL && str_equal(f->string, path))
+            hit = 1;
+        if (!hit)
+            continue;
+        *len = (size_t)f->size;
+        return f->address;
+    }
+    return NULL;
 }
 
 size_t ax_boot_memmap_dropped(void)
