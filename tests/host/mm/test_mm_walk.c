@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "../axtest.h"
 #ifndef HAVE_WALK
 int run_mm_walk(void) { AXT_BEGIN("host_mm_walk"); AXT_SKIP("implementation_not_available"); AXT_END(); return 0; }

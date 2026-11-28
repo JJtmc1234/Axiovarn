@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "fake_ptalloc.h"
 #include "fake_phys.h"
 #include <stdio.h>

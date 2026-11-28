@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "../axtest.h"
 #ifndef HAVE_PMM
 int run_mm_pmm(void) { AXT_BEGIN("host_mm_pmm"); AXT_SKIP("implementation_not_available"); AXT_END(); return 0; }

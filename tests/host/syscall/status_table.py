@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Generate the per-syscall status table of docs/SYSCALL-KERNEL.md section 23 from the source tree.
 Usage (from the repo root):
   tests/host/syscall/status_table.py [--abi-ref <git ref>]            print the whole section to stdout

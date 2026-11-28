@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "../axtest.h"
 #ifndef HAVE_HEAP
 int run_mm_heap(void) { AXT_BEGIN("host_mm_heap"); AXT_SKIP("implementation_not_available"); AXT_END(); return 0; }

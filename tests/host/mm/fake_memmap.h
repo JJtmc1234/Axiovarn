@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* fake_memmap.h - fake Limine memory map fixtures and an oracle (L04-W09, T005).
  * Host-tested infrastructure only. Uses the real struct limine_memmap_* from ax/limine.h
  * (build with -I kernel/include), so code that takes a struct limine_memmap_response * or

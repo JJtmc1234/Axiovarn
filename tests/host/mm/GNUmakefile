@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Named GNUmakefile (not Makefile): W09's infra branch has its own tests/host/mm/Makefile for its self-test.
 # mm host tests (T005). Plain gcc, no QEMU: "host-tested, not QEMU-verified".
 # One binary per suite, because heap.c and pmm.c both define ax_page_alloc.

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Host unit tests (T006, L04-W12)
 
 Plain C on the dev host, no QEMU. Results are **host-tested, not QEMU-verified**.

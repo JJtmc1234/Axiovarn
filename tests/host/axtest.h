@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Tiny host-side test runner emitting AXV-TEST markers. Host-tested, not QEMU-verified. */
 #ifndef AXTEST_H
 #define AXTEST_H

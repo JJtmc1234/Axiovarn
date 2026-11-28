@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "axtest.h"
 #ifndef HAVE_IRQ
 int run_irq(void)

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #include "../axtest.h"
 struct axt_state axt;
 /* One binary per suite (heap.c and pmm.c both define ax_page_alloc). Pick with -DRUN_WALK / -DRUN_PMM / -DRUN_HEAP. */
