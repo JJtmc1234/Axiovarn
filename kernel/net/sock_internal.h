@@ -33,6 +33,12 @@ struct ax_sock_type_ops {
     void    (*release)(struct ax_sock *s);    /* free per-type state; called with NO lock held */
     int64_t (*send)(struct ax_sock *s, const void *buf, size_t n, unsigned msg_flags);
     int64_t (*recv)(struct ax_sock *s, void *buf, size_t n, unsigned msg_flags);
+    /* Optional (S3 recvmsg, agreed with L10-W01): like recv, plus *out_flags. NULL: S3 uses recv with out_flags 0 (stream).
+     * 1. n may be 0; a datagram must still be consumed (except under AX_MSG_PEEK).
+     * 2. Under AX_MSG_PEEK the datagram stays queued, but AX_MSG_TRUNC is still reported if the buffer was smaller.
+     * 3. Returns the bytes copied (never the real datagram length); truncation is reported ONLY through AX_MSG_TRUNC in *out_flags.
+     * 4. *out_flags is written on EVERY return path, errors included (the caller also initialises it to 0). */
+    int64_t (*recv_flags)(struct ax_sock *s, void *buf, size_t n, unsigned msg_flags, unsigned *out_flags);
 };
 extern const struct ax_sock_type_ops ax_sock_stream_ops;
 extern const struct ax_sock_type_ops ax_sock_dgram_ops;     /* weak, all NULL until S2 */
