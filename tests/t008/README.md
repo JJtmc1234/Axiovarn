@@ -2,7 +2,7 @@
 # T008 tests (L05-W14)
 
 Run: `make -C tests/t008/host check` (override ROOT_SCHED / ROOT_SYSCALL / ROOT_PROC / ROOT_EXEC to test other
-branches' sources; scratch trees go under ~/.cache/axiovarn/L05-W14/, never /tmp). All HOST-TESTED, nothing QEMU-tested.
+branches' sources; scratch trees go under a private `mktemp -d -p ~/.cache/axiovarn`, never /tmp). All HOST-TESTED, nothing QEMU-tested.
 
 | Suite | Target code | Cases | Notes |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Verified set (W15's refs, all six targets build and pass): ROOT_SCHED = agent/L0
 | test_elf_adv | ROOT_EXEC: kernel/exec/elf.c, kernel/include/ax/elf.h | needs the 4f36d54 contract or later |
 | test_dispatch_adv | ROOT_SYSCALL (+ ROOT_PROC headers for abi_types.h if ROOT_SYSCALL lacks them) | |
 | test_procinfo_adv, _plain | ROOT_SYSCALL + ROOT_PROC: proc.c proc_path.c proc_syscall.c proc_info.c tests/fake_normalize.c and W11's tests/include stub headers | links `stub_fs.c`: T008-owned, weak fakes for the L07 vfs/cred calls (ax_fdtable_*, ax_fd_*, ax_dentry_*, ax_cred_*). If a tree's own test support defines the same symbols, theirs win. A future proc tip that needs more L07 symbols will fail to link: add the fake to stub_fs.c, do not drop the target |
-Scratch trees: `mktemp -d -p ~/.cache/axiovarn/L05-W14`, never /tmp.
+Scratch trees: `mktemp -d -p ~/.cache/axiovarn`, never /tmp.
 
 ## What the procinfo targets prove, and what they do not
 `stub_fs.c` fakes (ax_cred_init_root, ax_cred_has_cap, ax_fdtable_set_owner, ax_fd_get_cloexec, ax_fd_get_flags,
