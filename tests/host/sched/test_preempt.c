@@ -244,8 +244,9 @@ static void blk_wake_then_true(void) { static int n; if (++n == 1) ax_waitq_wake
 static void blk_tick_timeout(void) { tick(7); }
 static void t_cond(void)
 {
-	cond_val = 1; block_calls = 0;
+	cond_val = 1; block_calls = 0; cond_calls = 0;
 	CHECK("cond_true_at_entry", ax_waitq_wait_cond(&q, cond_fn, &cond_val, AX_WAIT_FOREVER) == 1 && block_calls == 0);
+	CHECK("cond_evaluated_once_when_true_at_entry", cond_calls == 1);
 	CHECK("cond_true_entry_zero_timeout", ax_waitq_wait_cond(&q, cond_fn, &cond_val, 0) == 1);
 	cond_val = 0; block_calls = 0;
 	CHECK("cond_false_zero_timeout", ax_waitq_wait_cond(&q, cond_fn, &cond_val, 0) == 0 && block_calls == 0);
