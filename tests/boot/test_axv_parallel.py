@@ -1,4 +1,4 @@
-import os, sys, tempfile, threading, time, unittest
+import os, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(__file__))
@@ -49,11 +49,21 @@ class T(unittest.TestCase):
             ds = list(ex.map(lambda _: P.make_run_dir(self.base, "same"), range(200)))
         self.assertEqual(len(set(ds)), 200)
 
-    def test_timeout_kills_group(self):
-        argv = ["sh", "-c", "sleep 30 & wait"]
+    def test_run_dir_placeholder(self):
+        argv = ["sh", "-c", "echo $0 > $0/x", "{run_dir}"]
+        r = P.run_jobs(self.jobs(2, argv), 2, self.base)
+        for x in r:
+            self.assertEqual(Path(x.run_dir, "x").read_text().strip(), x.run_dir)
+
+    def test_supervised_argv(self):
+        a = P.supervised(["qemu", "-x"], 5)
+        self.assertIn("{run_dir}", a); self.assertEqual(a[-2:], ["qemu", "-x"])
+
+    @unittest.skipUnless(P.SUPERVISE.exists(), "supervise.py (W03) not merged yet")
+    def test_timeout_via_supervise(self):
         t = time.time()
-        r = P.run_jobs(self.jobs(1, argv, timeout=0.5), 1, self.base)
-        self.assertEqual(r[0].returncode, 124)
+        r = P.run_jobs(self.jobs(2, P.supervised(["sh", "-c", "sleep 30 & wait"], 1)), 2, self.base)
+        self.assertEqual([x.returncode for x in r], [124, 124])
         self.assertLess(time.time() - t, 10)
 
     def test_failure_and_missing_binary_isolated(self):

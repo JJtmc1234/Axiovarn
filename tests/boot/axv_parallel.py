@@ -6,7 +6,8 @@ Library:
     make_run_dir(base_dir, name) -> Path                     (unique, race free)
     parse_jobs(value) -> int                                 ("4", "auto")
 
-Each Job is {name, argv, env (optional), timeout (optional)}. Every job gets its
+Each Job is {name, argv, env (optional)}. argv items may contain '{run_dir}'.
+Timeouts are NOT handled here: wrap the command with supervised() (supervise.py). Every job gets its
 own run directory and the environment variables AXV_RUN_DIR and AXV_SERIAL_LOG
 (<run dir>/serial.log). Nothing is shared between jobs: no common files, no
 global counters; the only shared object is the thread pool's semaphore.
@@ -65,7 +66,7 @@ def make_run_dir(base_dir, name):
 class JobResult:
     name: str
     run_dir: str
-    returncode: int  # -1 start failure, 124 timeout
+    returncode: int  # -1 start failure; otherwise the job's exit code (supervise.py: 124 timeout)
     start: float
     end: float
     error: str = ""
@@ -82,16 +83,11 @@ def _run_one(job, base_dir):
     env["AXV_SERIAL_LOG"] = str(run_dir / "serial.log")
     start = time.time()
     err = ""
+    argv = [str(x).replace("{run_dir}", str(run_dir)) for x in job["argv"]]
     try:
         with open(run_dir / "stdout.log", "wb") as so, open(run_dir / "stderr.log", "wb") as se:
-            p = subprocess.Popen(job["argv"], env=env, cwd=str(run_dir),
-                                 stdin=subprocess.DEVNULL, stdout=so, stderr=se,
-                                 start_new_session=True)
-            try:
-                rc = p.wait(timeout=job.get("timeout"))
-            except subprocess.TimeoutExpired:
-                _kill_group(p)
-                rc, err = 124, "timeout"
+            rc = subprocess.run(argv, env=env, cwd=str(run_dir),
+                                stdin=subprocess.DEVNULL, stdout=so, stderr=se).returncode
     except OSError as e:
         rc, err = -1, str(e)
     end = time.time()
@@ -100,17 +96,14 @@ def _run_one(job, base_dir):
     return res
 
 
-def _kill_group(p):
-    import signal
-    try:
-        os.killpg(p.pid, signal.SIGTERM)
-        try:
-            p.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)
-            p.wait()
-    except ProcessLookupError:
-        pass
+SUPERVISE = Path(__file__).with_name("supervise.py")
+
+
+def supervised(cmd, timeout):
+    """argv that runs cmd under supervise.py (W03), which owns timeout and teardown.
+    '{run_dir}' in an argv item is replaced with the job's run dir."""
+    return [sys.executable, str(SUPERVISE), "--timeout", str(timeout),
+            "--run-dir", "{run_dir}", "--"] + list(cmd)
 
 
 def run_jobs(jobs, max_jobs, base_dir):
@@ -128,13 +121,15 @@ def main(argv=None):
     ap.add_argument("--run-base", required=True)
     ap.add_argument("--name", default="job")
     ap.add_argument("--repeat", type=int, default=1)
-    ap.add_argument("--timeout", type=float, default=None)
+    ap.add_argument("--timeout", type=float, default=None, help="wrap in supervise.py")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     cmd = a.cmd[1:] if a.cmd[:1] == ["--"] else a.cmd
     if not cmd:
         ap.error("no command")
-    jobs = [{"name": f"{a.name}{i}", "argv": cmd, "timeout": a.timeout}
+    if a.timeout is not None:
+        cmd = supervised(cmd, a.timeout)
+    jobs = [{"name": f"{a.name}{i}", "argv": cmd}
             for i in range(a.repeat)]
     res = run_jobs(jobs, parse_jobs(a.jobs), a.run_base)
     print(json.dumps([r.to_dict() for r in res], indent=1))
