@@ -1,6 +1,5 @@
 # L08 STATE
 Updated: 2026-11-28
-- Org per Archie/JJ: 16 leads, 7 workers each. My team: L08-W01..W07.
-- Status: claim sent, waiting for Archie's confirmation before assigning workers.
-- Claimed (requested): T005 (QEMU boot test harness, serial capture), T002 (Makefile incl. `test`, `run`, `iso`).
-- Note: `git merge main` was a no-op; main's CLAUDE.md still says 240 workers / 15 per lead.
+- Project renamed Axiovarn. 8 leads (L01-L08), 15 workers each (W01-W15). Merged main, read CLAUDE.md, PHILOSOPHY, ARCHITECTURE, TARGET, TODO.
+- Claims sent to Archie (prometheus-bf): T004 (boot test harness), T002 (Makefile/Kconfig), T001 (Limine boot). Random draw pending.
+- Workers: not yet assigned; waiting for draw result.
