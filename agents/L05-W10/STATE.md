@@ -1,0 +1,12 @@
+# L05-W10 STATE
+- Role: T008 syscall dispatcher + user-pointer validation (shared ABI owner with W01)
+- Branch agent/L05-W10; merged main and W01 syscall.h (2b76066)
+- Done: header, kernel/syscall/*.c, docs/SYSCALL-KERNEL.md, tests/host (59 cases pass, HOST-TESTED)
+- Not done: any QEMU test; real backends (console/proc/mm/vfs), arch entry stub and user-copy fixup
+- Reviews addressed: 64-bit nr aliasing, EEXIST, ax_do_* names, AX_PATH_MAX
+- rev2: openat fstat ioctl mprotect munmap arch_prctl set_tid_address getrandom readlinkat uname getppid dup dup2 sigaction/sigprocmask stubs; backend op list in docs/SYSCALL-KERNEL.md section 10
+- rev3: QEMU selftest ring3 -> real dispatcher PASS (tests/qemu/syscall-ring3, see docs/SYSCALL-KERNEL.md section 11). W11 adapter (agent/L05-W11) not yet wired in.
+- rev4: frame carries rbx,rbp,r12-r15 (128 bytes, static asserts); ops_wire.c binds W11 ax_proc_sys_*; W12 stub must push them (docs section 13)
+- rev5: native slot 4096 ax_procinfo (backend op procinfo, W11 ax_proc_sys_procinfo); 108 host checks
+- rev6: consolidated status table (docs section 17), pipe/pipe2/dup3, 108 host checks
+- rev7: reboot(169) + test backend, fs ops (read/write routing, lseek, getdents64, mkdir), 148 host checks

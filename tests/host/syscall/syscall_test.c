@@ -1,0 +1,323 @@
+/* Host unit test for kernel/syscall pure logic. Prints AXV-TEST markers. HOST-TESTED only. */
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include <ax/syscall_dispatch.h>
+
+static int pass, fail;
+static void check(const char *name, int ok)
+{
+    printf("AXV-TEST %s syscall.%s\n", ok ? "PASS" : "FAIL", name);
+    ok ? pass++ : fail++;
+}
+
+/* fake user memory: pages [0x10000,0x12000) mapped, rest faults */
+static uint8_t um[0x2000];
+#define UBASE 0x10000ULL
+static int mapped(uint64_t a, size_t n) { return a >= UBASE && a + n <= UBASE + sizeof um; }
+static int fcfu(void *d, uint64_t s, size_t n) { if (!mapped(s, n)) return -AX_EFAULT; memcpy(d, um + (s - UBASE), n); return 0; }
+static int fctu(uint64_t d, const void *s, size_t n) { if (!mapped(d, n)) return -AX_EFAULT; memcpy(um + (d - UBASE), s, n); return 0; }
+static char conout[8192]; static size_t conlen;
+static int64_t cwrite(const void *b, size_t n) { memcpy(conout + conlen, b, n); conlen += n; return (int64_t)n; }
+static int64_t gp(void) { return 42; }
+static int unk_calls; static uint64_t unk_last;
+static void unk(uint64_t nr) { unk_calls++; unk_last = nr; }
+static int exited = -1, exited_whole = -1;
+static void ex(int st, int w) { exited = st; exited_whole = w; }
+static int64_t cread(void *b, size_t n) { size_t k = n < 3 ? n : 3; memcpy(b, "abc", k); return (int64_t)k; }
+
+static uint64_t fsb; static int mpcalls;
+static int sfs(uint64_t b) { fsb = b; return 0; }
+static uint64_t gfs(void) { return fsb; }
+static int64_t b_wait4(int64_t pid, int *st, uint64_t o) { (void)o; if (pid == 99) return -AX_ECHILD; *st = 0x0300; return 7; }
+static int64_t b_mprotect(uint64_t a, uint64_t l, uint64_t p) { (void)a; (void)l; (void)p; mpcalls++; return 0; }
+static int64_t b_fstat(int64_t fd, void *k, size_t n) { if (fd != 1) return -AX_EBADF; memset(k, 0xAB, 8); return (int64_t)(n * 0); }
+static int b_rand(void *b, size_t n) { memset(b, 0x5A, n); return 0; }
+static int64_t b_readlink(int64_t d, const char *p, char *b, size_t n) { (void)d; (void)n; if (strcmp(p, "/proc/self/exe")) return -AX_ENOENT; memcpy(b, "/bin/sh", 7); return 7; }
+static int64_t b_openat(int64_t d, const char *p, uint64_t f, uint64_t m) { (void)f; (void)m; return d == 5 ? 100 + (int64_t)strlen(p) : -AX_ENOENT; }
+static int64_t b_tid(uint64_t u) { (void)u; return 1234; }
+static int pi_calls; static uint32_t pi_after; static uint64_t pi_buf, pi_bytes;
+static int64_t b_procinfo(uint32_t a, uint64_t b, uint64_t n, uint64_t fl) { (void)fl; pi_calls++; pi_after = a; pi_buf = b; pi_bytes = n; return 3; }
+static int closed[4], nclosed;
+static int64_t b_fdclose(int64_t fd) { closed[nclosed++ & 3] = (int)fd; return 0; }
+static int64_t b_pipe2(int k[2], uint64_t fl) { if (fl & AX_O_NONBLOCK) return -AX_EMFILE; k[0] = 3; k[1] = 4; return 0; }
+static uint64_t d3_flags; static int64_t b_dup3(int64_t o, int64_t n, uint64_t fl) { (void)o; d3_flags = fl; return n; }
+static int64_t b_dup2(int64_t o, int64_t n) { (void)o; return n + 1000; }
+static uint64_t rec[8]; static char recpath[64]; static const ax_syscall_frame_t *recframe;
+static int64_t r_brk(uint64_t a) { rec[0] = a; return 0x600000; }
+static int64_t r_mmap(uint64_t a, uint64_t l, uint64_t p, uint64_t fl, int64_t fd, uint64_t o) { rec[0] = a; rec[1] = l; rec[2] = p; rec[3] = fl; rec[4] = (uint64_t)fd; rec[5] = o; return 0x7000; }
+static int64_t r_close(int64_t fd) { rec[0] = (uint64_t)fd; return 0; }
+static int64_t r_dup(int64_t fd) { return fd + 100; }
+static int64_t r_open(const char *p, uint64_t fl, uint64_t m) { strncpy(recpath, p, 63); rec[0] = fl; rec[1] = m; return 9; }
+static int64_t r_exec(const char *p, uint64_t av, uint64_t ev, const ax_syscall_frame_t *f) { strncpy(recpath, p, 63); rec[0] = av; rec[1] = ev; recframe = f; return 0; }
+static int64_t r_fork(const ax_syscall_frame_t *f) { recframe = f; return 55; }
+static int sd_how = -1, sd_status = -1, sd_calls;
+static int64_t b_shutdown(int how, int st) { sd_how = how; sd_status = st; sd_calls++; return 0; }
+static int64_t fdw_last_fd = -1; static size_t fdw_len; static char fdw_buf[8192];
+static int64_t b_fdwrite(int64_t fd, const void *k, size_t n) { fdw_last_fd = fd; fdw_len += n; if (n && n <= sizeof fdw_buf) memcpy(fdw_buf, k, n); return fd == 77 ? (int64_t)n + 5 /* lying backend */ : (int64_t)n; }
+static int64_t b_fdread(int64_t fd, void *k, size_t n) { if (fd != 6) return -AX_EBADF; size_t c = n < 10 ? n : 10; memset(k, 'r', c); return (int64_t)c; }
+static int64_t b_lseek(int64_t fd, int64_t off, int wh) { return fd == 6 ? off * 10 + wh : -AX_EBADF; }
+static int64_t b_getdents(int64_t fd, void *k, size_t n) { if (fd != 6) return -AX_EBADF; if (n < 24) return -AX_EINVAL; memset(k, 'd', 24); return 24; }
+static int64_t b_getdents_lie(int64_t fd, void *k, size_t n) { (void)fd; (void)k; return (int64_t)n + 1; }
+static char mkpath[64]; static uint64_t mkmode;
+static int64_t b_mkdir(const char *p, uint64_t m) { strncpy(mkpath, p, 63); mkmode = m; return 0; }
+static ax_syscall_ops_t ops = { .arch_copy_from_user = fcfu, .arch_copy_to_user = fctu, .unknown_syscall = unk,
+    .console_write = cwrite, .console_read = cread, .getpid = gp, .exit = ex,
+    .wait4 = b_wait4, .mprotect = b_mprotect, .fstat = b_fstat, .random_fill = b_rand, .readlinkat = b_readlink,
+    .openat = b_openat, .set_fs_base = sfs, .get_fs_base = gfs, .set_tid_address = b_tid, .procinfo = b_procinfo, .shutdown = b_shutdown,
+    .pipe2 = b_pipe2, .fd_close = b_fdclose, .dup2 = b_dup2 };
+static ax_sysret_t dummy(const ax_syscall_frame_t *f) { (void)f; return 0; }
+
+static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
+{
+    ax_syscall_frame_t f; memset(&f, 0, sizeof f);
+    f.nr = nr; f.arg[0] = a0; f.arg[1] = a1; f.arg[2] = a2;
+    return ax_syscall_dispatch(&f);
+}
+
+int main(void)
+{
+    printf("AXV-TEST BEGIN syscall\n");
+    ax_syscall_init(&ops);
+
+    /* (1) 64-bit nr must not alias after narrowing */
+    uint64_t bad[] = { 0x100000001ULL, 1ULL << 32, UINT64_MAX, 512, 4095, 8192, 0x100000000ULL + 4096 };
+    int ok = 1;
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        if (call(bad[i], 1, UBASE, 1) != -AX_ENOSYS) { ok = 0; printf("# nr=%llx not ENOSYS\n", (unsigned long long)bad[i]); }
+        if (ax_syscall_lookup(bad[i])) ok = 0;
+    }
+    check("out_of_range_nr_is_enosys", ok);
+    check("nr_0x100000001_does_not_alias_write", call(0x100000001ULL, 1, UBASE, 1) == -AX_ENOSYS && conlen == 0);
+    /* hole inside the Linux range (300): ENOSYS, hook fires once. Reserved/out-of-range nrs are ENOSYS without a hook call (no per-nr slot). */
+    int c = unk_calls;
+    check("hole_nr_enosys", call(300, 0, 0, 0) == -AX_ENOSYS && call(300, 0, 0, 0) == -AX_ENOSYS);
+    check("hook_once_per_hole_nr", unk_calls == c + 1 && unk_last == 300);
+    c = unk_calls; call(512, 0, 0, 0); call(UINT64_MAX, 0, 0, 0);
+    check("reserved_nr_no_hook", unk_calls == c);
+    check("unimplemented_linux_nr_enosys", call(AX_SYS_rename, 0,0,0) == -AX_ENOSYS);
+    check("native_range_hole_enosys", call(AX_SYS_NATIVE_FIRST + 1, 0,0,0) == -AX_ENOSYS);
+
+    /* register */
+    ax_syscall_entry_t e = { dummy, "x", 0, 0 };
+    check("register_occupied_eexist", ax_syscall_register(AX_SYS_write, &e) == -AX_EEXIST);
+    check("register_bad_nr_einval", ax_syscall_register(600, &e) == -AX_EINVAL && ax_syscall_register(1ULL << 32, &e) == -AX_EINVAL);
+
+    /* write */
+    memcpy(um, "hello", 5);
+    check("write_ok", call(AX_SYS_write, 1, UBASE, 5) == 5 && memcmp(conout, "hello", 5) == 0);
+    check("write_badfd", call(AX_SYS_write, 7, UBASE, 5) == -AX_EBADF);
+    check("write_unmapped_efault", call(AX_SYS_write, 1, 0x5000, 4) == -AX_EFAULT);
+    check("write_wrap_efault", call(AX_SYS_write, 1, AX_USER_TOP - 1, 2) == -AX_EFAULT);
+    check("write_kernel_ptr_efault", call(AX_SYS_write, 1, 0xFFFF800000000000ULL, 1) == -AX_EFAULT);
+    check("write_zero_len", call(AX_SYS_write, 1, UBASE, 0) == 0);
+    /* big write across chunk boundary, partly past mapped end */
+    memset(um, 'z', sizeof um); conlen = 0;
+    check("write_straddles_end_returns_partial", call(AX_SYS_write, 1, UBASE + 0x1000, 0x2000) == 0x1000 && conlen == 0x1000);
+
+    /* read */
+    check("read_ok", call(AX_SYS_read, 0, UBASE, 10) == 3 && memcmp(um, "abc", 3) == 0);
+    check("read_efault", call(AX_SYS_read, 0, 0x5000, 3) == -AX_EFAULT);
+
+    /* misc */
+    check("getpid", call(AX_SYS_getpid, 0, 0, 0) == 42);
+    call(AX_SYS_exit, 0x1ff, 0, 0);
+    check("exit_masks_status", exited == 0xff && exited_whole == 0);
+    call(AX_SYS_exit_group, 3, 0, 0);
+    check("exit_group_whole", exited == 3 && exited_whole == 1);
+    check("open_without_backend_enosys", call(AX_SYS_open, UBASE, 0, 0) == -AX_ENOSYS);
+    check("fork_without_backend_enosys", call(AX_SYS_fork, 0, 0, 0) == -AX_ENOSYS);
+
+    /* strncpy_from_user */
+    char k[16];
+    memset(um, 0, sizeof um);
+    memcpy(um + 0x1000 - 3, "abc", 3);                     /* "abc" ends exactly at page end, next byte is 0 */
+    check("strncpy_ok", ax_strncpy_from_user(k, UBASE + 0x1000 - 3, 16) == 3);
+    memset(um + 0x1000 - 3, 'q', 3); memset(um + 0x1000, 'q', 0x1000);
+    check("strncpy_too_long", ax_strncpy_from_user(k, UBASE + 0x1000 - 3, 16) == -AX_ENAMETOOLONG);
+    memcpy(um + 0x2000 - 2, "hi", 2);                       /* ends at mapped end, no NUL, next page unmapped */
+    check("strncpy_runs_off_map_efault", ax_strncpy_from_user(k, UBASE + 0x2000 - 2, 16) == -AX_EFAULT);
+    um[0x2000 - 3] = 0;
+    check("strncpy_nul_before_unmapped_ok", ax_strncpy_from_user(k, UBASE + 0x2000 - 3, 16) == 0);
+    check("strncpy_max0", ax_strncpy_from_user(k, UBASE, 0) == -AX_ENAMETOOLONG);
+
+    /* rev 2 handlers */
+    ax_sysret_t r;
+    memset(um, 0, sizeof um);
+    check("ioctl_tcgets_console", call(AX_SYS_ioctl, 1, AX_TCGETS, UBASE) == 0 && (um[12] & 0x0A) == 0x0A /* ICANON|ECHO */);
+    check("ioctl_winsz_default", call(AX_SYS_ioctl, 1, AX_TIOCGWINSZ, UBASE + 64) == 0 && um[64] == 25 && um[66] == 80);
+    check("ioctl_nonconsole_enotty", call(AX_SYS_ioctl, 9, AX_TCGETS, UBASE) == -AX_ENOTTY);
+    check("ioctl_tcgets_efault", call(AX_SYS_ioctl, 1, AX_TCGETS, 0x5000) == -AX_EFAULT);
+    check("arch_prctl_set_get_fs", call(AX_SYS_arch_prctl, AX_ARCH_SET_FS, 0x7000, 0) == 0 && fsb == 0x7000
+          && call(AX_SYS_arch_prctl, AX_ARCH_GET_FS, UBASE + 128, 0) == 0 && um[128] == 0 && um[129] == 0x70);
+    check("arch_prctl_kernel_base_eperm", call(AX_SYS_arch_prctl, AX_ARCH_SET_FS, 0xFFFF800000000000ULL, 0) == -AX_EPERM);
+    check("arch_prctl_unknown_einval", call(AX_SYS_arch_prctl, 0x1001, 0, 0) == -AX_EINVAL);
+    check("set_tid_address", call(AX_SYS_set_tid_address, UBASE, 0, 0) == 1234 && call(AX_SYS_set_tid_address, AX_USER_TOP, 0, 0) == -AX_EFAULT);
+    check("mprotect_unaligned_einval", call(AX_SYS_mprotect, UBASE + 1, 4096, 1) == -AX_EINVAL && mpcalls == 0);
+    check("mprotect_ok", call(AX_SYS_mprotect, UBASE, 4096, 1) == 0 && mpcalls == 1);
+    check("munmap_noop_backend_enosys", call(AX_SYS_munmap, UBASE, 4096, 0) == -AX_ENOSYS);
+    check("getrandom_fills", call(AX_SYS_getrandom, UBASE, 600, 0) == 600 && um[0] == 0x5A && um[599] == 0x5A && um[600] == 0);
+    check("getrandom_badflags", call(AX_SYS_getrandom, UBASE, 4, 0x80) == -AX_EINVAL);
+    check("getrandom_efault", call(AX_SYS_getrandom, 0x5000, 4, 0) == -AX_EFAULT);
+    memcpy(um + 512, "/proc/self/exe", 15);
+    { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_readlinkat; g.arg[0] = (uint64_t)(int64_t)AX_AT_FDCWD; g.arg[1] = UBASE + 512; g.arg[2] = UBASE + 1024; g.arg[3] = 64;
+      r = ax_syscall_dispatch(&g); check("readlinkat_real", r == 7 && memcmp(um + 1024, "/bin/sh", 7) == 0);
+      g.arg[3] = 0; check("readlinkat_zero_bufsiz_einval", ax_syscall_dispatch(&g) == -AX_EINVAL); }
+    { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_openat; g.arg[0] = 5; g.arg[1] = UBASE + 512;
+      check("openat_dirfd_forwarded", ax_syscall_dispatch(&g) == 114); g.arg[0] = (uint64_t)(uint32_t)-100; g.arg[1] = UBASE + 4000;
+      /* 0 bytes at UBASE+4000.. -> empty string */ memset(um + 4000, 0, 8); check("openat_empty_path_enoent", ax_syscall_dispatch(&g) == -AX_ENOENT); }
+    memset(um, 0xFF, 6 * 65);
+    check("uname", call(AX_SYS_uname, UBASE, 0, 0) == 0 && strcmp((char *)um, "Axiovarn") == 0 && strcmp((char *)um + 4 * 65, "x86_64") == 0 && um[8] == 0 && um[5 * 65] == 0);
+    check("fstat_ok", call(AX_SYS_fstat, 1, UBASE + 2048, 0) == 0 && um[2048] == 0xAB && um[2048 + 143] == 0);
+    check("fstat_badfd", call(AX_SYS_fstat, 4, UBASE + 2048, 0) == -AX_EBADF);
+    check("fstat_efault_before_backend", call(AX_SYS_fstat, 1, 0x5000, 0) == -AX_EFAULT);
+    memset(um, 0xFF, 64);
+    { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_rt_sigaction; g.arg[0] = 2; g.arg[2] = UBASE; g.arg[3] = 8;
+      check("sigaction_stub_accepts_and_zeroes_old", ax_syscall_dispatch(&g) == 0 && um[0] == 0 && um[31] == 0 && um[32] == 0xFF);
+      g.arg[0] = 9; g.arg[1] = UBASE + 100; check("sigaction_sigkill_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+      g.arg[0] = 2; g.arg[3] = 4; check("sigaction_bad_sigsetsize", ax_syscall_dispatch(&g) == -AX_EINVAL);
+      memset(&g, 0, sizeof g); g.nr = AX_SYS_rt_sigprocmask; g.arg[0] = 3; g.arg[1] = UBASE + 100; g.arg[3] = 8;
+      check("sigprocmask_bad_how", ax_syscall_dispatch(&g) == -AX_EINVAL); g.arg[0] = 0; g.arg[2] = UBASE + 200;
+      check("sigprocmask_stub_ok", ax_syscall_dispatch(&g) == 0); }
+    { int ws = 0; (void)ws; memset(um, 0xFF, 16);
+      ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_wait4; g.arg[0] = (uint64_t)-1; g.arg[1] = UBASE;
+      check("wait4_copies_status", ax_syscall_dispatch(&g) == 7 && um[0] == 0 && um[1] == 3);
+      g.arg[0] = 99; check("wait4_echild_no_copy", ax_syscall_dispatch(&g) == -AX_ECHILD);
+      g.arg[0] = (uint64_t)-1; g.arg[1] = 0x5000; check("wait4_efault_before_wait", ax_syscall_dispatch(&g) == -AX_EFAULT); }
+    { /* writev: two iovecs, then bad ones */
+      uint64_t iov[4] = { UBASE + 3000, 3, UBASE + 3100, 4 }; conlen = 0;
+      memcpy(um + 3000, "abc", 3); memcpy(um + 3100, "defg", 4); memcpy(um + 3200, iov, sizeof iov);
+      check("writev_ok", call(AX_SYS_writev, 1, UBASE + 3200, 2) == 7 && memcmp(conout, "abcdefg", 7) == 0);
+      check("writev_badfd", call(AX_SYS_writev, 5, UBASE + 3200, 2) == -AX_EBADF);
+      check("writev_cnt_too_big", call(AX_SYS_writev, 1, UBASE + 3200, 1025) == -AX_EINVAL);
+      check("writev_iovec_array_efault", call(AX_SYS_writev, 1, 0x5000, 2) == -AX_EFAULT);
+      check("writev_zero_cnt", call(AX_SYS_writev, 1, UBASE, 0) == 0);
+      uint64_t bad[4] = { UBASE + 3000, 3, 0x5000, 4 }; conlen = 0; memcpy(um + 3300, bad, sizeof bad);
+      check("writev_second_iov_faults_returns_partial", call(AX_SYS_writev, 1, UBASE + 3300, 2) == 3 && conlen == 3);
+      uint64_t huge[2] = { UBASE, (uint64_t)INT64_MAX }; memcpy(um + 3400, huge, sizeof huge);
+      check("writev_len_beyond_user_top_efault", call(AX_SYS_writev, 1, UBASE + 3400, 1) == -AX_EFAULT);
+    }
+    { uint64_t zv[6] = { 0x5000, 0, UBASE + 3000, 3, UBASE, 0 }; conlen = 0; memcpy(um + 3500, zv, sizeof zv);
+      check("writev_zero_length_entries_skipped_even_with_bad_base", call(AX_SYS_writev, 1, UBASE + 3500, 3) == 3 && conlen == 3);
+      uint64_t first_bad[2] = { 0x5000, 4 }; memcpy(um + 3600, first_bad, sizeof first_bad);
+      check("writev_first_iov_bad_efault", call(AX_SYS_writev, 1, UBASE + 3600, 1) == -AX_EFAULT);
+      uint64_t two_big[4] = { UBASE, 0x4000000000000000ULL, UBASE, 0x4000000000000000ULL }; memcpy(um + 3700, two_big, sizeof two_big);
+      check("writev_huge_lengths_efault_no_overflow", call(AX_SYS_writev, 1, UBASE + 3700, 2) == -AX_EFAULT); }
+    check("unlink_without_backend_enosys", call(AX_SYS_unlink, UBASE, 0, 0) == -AX_ENOSYS);
+    { const ax_syscall_entry_t *pe = ax_syscall_lookup(4096);
+      check("procinfo_slot_registered_native", pe && pe->name && strcmp(pe->name, "ax_procinfo") == 0 && (pe->flags & AX_SCF_NATIVE));
+      ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = 4096; g.arg[0] = 7; g.arg[1] = UBASE; g.arg[2] = 160;
+      check("procinfo_4096_dispatches", ax_syscall_dispatch(&g) == 3 && pi_calls == 1 && pi_after == 7 && pi_buf == UBASE && pi_bytes == 160);
+      g.nr = 4097; check("procinfo_4097_enosys", ax_syscall_dispatch(&g) == -AX_ENOSYS && pi_calls == 1);
+      g.nr = 4095; check("procinfo_4095_enosys", ax_syscall_dispatch(&g) == -AX_ENOSYS && pi_calls == 1);
+      g.nr = 4096; g.arg[3] = 1; check("procinfo_bad_flags_einval_no_backend_call", ax_syscall_dispatch(&g) == -AX_EINVAL && pi_calls == 1);
+      g.arg[3] = 0; g.arg[0] = 0x100000000ULL; check("procinfo_after_pid_over_u32_einval", ax_syscall_dispatch(&g) == -AX_EINVAL && pi_calls == 1);
+      g.arg[0] = 0; g.arg[1] = AX_USER_TOP - 8; g.arg[2] = 80; check("procinfo_range_efault_no_backend_call", ax_syscall_dispatch(&g) == -AX_EFAULT && pi_calls == 1);
+      g.arg[1] = UBASE; g.arg[2] = 80; g.nr = 4096 + (1ULL << 32); check("procinfo_64bit_alias_enosys", ax_syscall_dispatch(&g) == -AX_ENOSYS && pi_calls == 1);
+      ax_syscall_ops_t none = ops; none.procinfo = NULL; ax_syscall_init(&none);
+      g.nr = 4096; check("procinfo_no_backend_enosys", ax_syscall_dispatch(&g) == -AX_ENOSYS);
+      ax_syscall_init(&ops); }
+    { memset(um, 0xEE, 16);
+      check("pipe_ok_writes_two_fds", call(AX_SYS_pipe, UBASE, 0, 0) == 0 && um[0] == 3 && um[4] == 4);
+      check("pipe2_ok_cloexec", call(AX_SYS_pipe2, UBASE + 8, AX_O_CLOEXEC, 0) == 0);
+      check("pipe2_bad_flags_einval", call(AX_SYS_pipe2, UBASE, 0x1, 0) == -AX_EINVAL);
+      check("pipe2_backend_error_passthrough", call(AX_SYS_pipe2, UBASE, AX_O_NONBLOCK, 0) == -AX_EMFILE);
+      check("pipe_range_efault_before_backend", call(AX_SYS_pipe, AX_USER_TOP - 4, 0, 0) == -AX_EFAULT);
+      nclosed = 0;
+      check("pipe_copy_fault_closes_both_fds", call(AX_SYS_pipe, 0x5000, 0, 0) == -AX_EFAULT && nclosed == 2 && closed[0] == 3 && closed[1] == 4);
+      check("dup3_same_fd_einval", call(AX_SYS_dup3, 5, 5, 0) == -AX_EINVAL);
+      check("dup3_bad_flags_einval", call(AX_SYS_dup3, 5, 6, 0x1) == -AX_EINVAL);
+      check("dup3_no_op_falls_back_to_dup2", call(AX_SYS_dup3, 5, 6, 0) == 1006);
+      check("dup3_cloexec_without_op_enosys", call(AX_SYS_dup3, 5, 6, AX_O_CLOEXEC) == -AX_ENOSYS);
+      ax_syscall_ops_t with3 = ops; with3.dup3 = b_dup3; ax_syscall_init(&with3);
+      check("dup3_backend_gets_flags", call(AX_SYS_dup3, 5, 6, AX_O_CLOEXEC) == 6 && d3_flags == AX_O_CLOEXEC);
+      ax_syscall_ops_t nopipe = ops; nopipe.pipe2 = NULL; ax_syscall_init(&nopipe);
+      check("pipe_without_backend_enosys", call(AX_SYS_pipe, UBASE, 0, 0) == -AX_ENOSYS);
+      ax_syscall_init(&ops); }
+    { ax_syscall_ops_t o2 = ops; o2.brk = r_brk; o2.mmap = r_mmap; o2.fd_close = r_close; o2.dup = r_dup;
+      o2.open = r_open; o2.execve = r_exec; o2.fork = r_fork; o2.clone = r_fork;
+      ax_syscall_ops_t o1 = ops; o1.fd_close = NULL; o1.dup = NULL; o1.dup2 = NULL; ax_syscall_init(&o1);
+      check("close_without_backend_ebadf", call(AX_SYS_close, 3, 0, 0) == -AX_EBADF);
+      check("dup_without_backend_ebadf", call(AX_SYS_dup, 3, 0, 0) == -AX_EBADF);
+      check("dup2_without_backend_ebadf", call(AX_SYS_dup2, 3, 4, 0) == -AX_EBADF);
+      ax_syscall_init(&o2);
+      check("brk_passthrough", call(AX_SYS_brk, 0x500000, 0, 0) == 0x600000 && rec[0] == 0x500000);
+      check("brk_kernel_addr_asks_current_break", call(AX_SYS_brk, AX_USER_TOP + 5, 0, 0) == 0x600000 && rec[0] == 0);
+      memset(rec, 0, sizeof rec);
+      { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_mmap; g.arg[0] = 0; g.arg[1] = 8192; g.arg[2] = 3; g.arg[3] = 0x22; g.arg[4] = (uint64_t)-1; g.arg[5] = 0;
+        check("mmap_passthrough_with_fd_minus1", ax_syscall_dispatch(&g) == 0x7000 && rec[1] == 8192 && rec[2] == 3 && rec[3] == 0x22 && (int64_t)rec[4] == -1);
+        g.arg[1] = 0; check("mmap_zero_len_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[0] = AX_USER_TOP - 4096; g.arg[1] = 8192; check("mmap_hint_range_einval", ax_syscall_dispatch(&g) == -AX_EINVAL); }
+      check("close_passthrough", call(AX_SYS_close, 9, 0, 0) == 0 && rec[0] == 9);
+      check("dup_passthrough", call(AX_SYS_dup, 4, 0, 0) == 104);
+      memcpy(um + 3800, "/bin/sh", 8);
+      check("open_copies_path", call(AX_SYS_open, UBASE + 3800, 2, 0644) == 9 && strcmp(recpath, "/bin/sh") == 0 && rec[0] == 2 && rec[1] == 0644);
+      check("open_bad_ptr_efault", call(AX_SYS_open, 0x5000, 0, 0) == -AX_EFAULT);
+      memset(um + 3900, 0, 4); check("open_empty_path_enoent", call(AX_SYS_open, UBASE + 3900, 0, 0) == -AX_ENOENT);
+      { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_execve; g.arg[0] = UBASE + 3800; g.arg[1] = 0xAAA0; g.arg[2] = 0xBBB0;
+        check("execve_copies_path_and_forwards_argv_envp_frame", ax_syscall_dispatch(&g) == 0 && strcmp(recpath, "/bin/sh") == 0 && rec[0] == 0xAAA0 && rec[1] == 0xBBB0 && recframe == &g);
+        g.arg[0] = 0x5000; check("execve_bad_path_efault", ax_syscall_dispatch(&g) == -AX_EFAULT);
+        g.nr = AX_SYS_fork; check("fork_forwards_frame", ax_syscall_dispatch(&g) == 55 && recframe == &g);
+        g.nr = AX_SYS_clone; recframe = NULL; check("clone_forwards_frame", ax_syscall_dispatch(&g) == 55 && recframe == &g); }
+      ax_syscall_init(&ops); }
+    { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_reboot;
+      g.arg[0] = 0xfee1dead; g.arg[1] = 672274793u; g.arg[2] = 0x4321FEDCu; g.arg[3] = 5;
+      check("reboot_poweroff_ok_status_forwarded", ax_syscall_dispatch(&g) == 0 && sd_how == AX_SHUTDOWN_POWEROFF && sd_status == 5 && sd_calls == 1);
+      g.arg[2] = 0xCDEF0123u; check("reboot_halt", ax_syscall_dispatch(&g) == 0 && sd_how == AX_SHUTDOWN_HALT);
+      g.arg[2] = 0x01234567u; g.arg[1] = AX_REBOOT_MAGIC2C; check("reboot_restart_alt_magic2", ax_syscall_dispatch(&g) == 0 && sd_how == AX_SHUTDOWN_RESTART);
+      int c = sd_calls;
+      g.arg[1] = AX_REBOOT_MAGIC2A; g.arg[2] = AX_REBOOT_CMD_POWER_OFF; check("reboot_magic2a_85072278_accepted", ax_syscall_dispatch(&g) == 0 && sd_calls == c + 1); c = sd_calls;
+      g.arg[1] = 852072454u; check("reboot_old_wrong_magic_852072454_rejected", ax_syscall_dispatch(&g) == -AX_EINVAL && sd_calls == c);
+      g.arg[1] = AX_REBOOT_MAGIC2B; g.arg[2] = AX_REBOOT_CMD_HALT; check("reboot_magic2b_accepted", ax_syscall_dispatch(&g) == 0); c = sd_calls;
+      g.arg[1] = 672274793u;
+      g.arg[0] = 0xfee1deae; check("reboot_bad_magic1_einval", ax_syscall_dispatch(&g) == -AX_EINVAL && sd_calls == c);
+      g.arg[0] = 0xfee1dead; g.arg[1] = 12345; check("reboot_bad_magic2_einval", ax_syscall_dispatch(&g) == -AX_EINVAL && sd_calls == c);
+      g.arg[1] = 672274793u; g.arg[2] = 0x89ABCDEFu; check("reboot_cad_on_unsupported_einval", ax_syscall_dispatch(&g) == -AX_EINVAL && sd_calls == c);
+      g.arg[2] = 0xA1B2C3D4u; check("reboot_restart2_unsupported_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+      g.arg[2] = 0x1234; check("reboot_unknown_cmd_einval", ax_syscall_dispatch(&g) == -AX_EINVAL && sd_calls == c);
+      g.arg[0] = 0xfee1dead | (1ULL << 32); g.arg[2] = 0x4321FEDCu; check("reboot_magic_low32_compared_like_int", ax_syscall_dispatch(&g) == 0);
+      check("test_debug_exit_value", ax_test_debug_exit_value(0) == 0x10 && ax_test_debug_exit_value(1) == 0x11 && ax_test_debug_exit_value(-1) == 0x11);
+      ax_syscall_ops_t nosd = ops; nosd.shutdown = NULL; ax_syscall_init(&nosd); g.arg[0] = 0xfee1dead;
+      check("reboot_no_backend_enosys", ax_syscall_dispatch(&g) == -AX_ENOSYS);
+      g.arg[2] = 0x1234; check("reboot_bad_cmd_einval_even_without_backend", ax_syscall_dispatch(&g) == -AX_EINVAL);
+      ax_syscall_init(&ops); }
+    { ax_syscall_ops_t o3 = ops; o3.fd_read = b_fdread; o3.fd_write = b_fdwrite; o3.lseek = b_lseek; o3.getdents64 = b_getdents; o3.mkdir = b_mkdir;
+      ax_syscall_init(&o3); conlen = 0; memset(um, 'w', 64);
+      check("write_real_fd_goes_to_fd_write", call(AX_SYS_write, 6, UBASE, 20) == 20 && fdw_last_fd == 6 && conlen == 0);
+      check("write_console_fd_still_console_while_unbound", call(AX_SYS_write, 1, UBASE, 4) == 4 && conlen == 4 && fdw_last_fd == 6);
+      check("write_huge_fd_ebadf", call(AX_SYS_write, 0x100000001ULL, UBASE, 4) == -AX_EBADF);
+      check("write_lying_backend_count_clamped", call(AX_SYS_write, 77, UBASE, 8) == 8);
+      check("write_big_real_fd_chunked", call(AX_SYS_write, 6, UBASE, 6000) == 6000 && fdw_len >= 6000);
+      check("read_real_fd", call(AX_SYS_read, 6, UBASE + 100, 25) == 10 && um[100] == 'r' && um[109] == 'r' && um[110] != 'r');
+      check("read_real_fd_ebadf_passthrough", call(AX_SYS_read, 8, UBASE + 100, 25) == -AX_EBADF);
+      check("read_console_fd0_still_console_while_unbound", call(AX_SYS_read, 0, UBASE, 3) == 3);
+      check("lseek_passthrough", call(AX_SYS_lseek, 6, 7, 1) == 71);
+      check("lseek_bad_whence_einval", call(AX_SYS_lseek, 6, 0, 9) == -AX_EINVAL);
+      check("lseek_huge_fd_ebadf", call(AX_SYS_lseek, 1ULL << 40, 0, 0) == -AX_EBADF);
+      memset(um + 2000, 0, 64);
+      check("getdents64_ok", call(AX_SYS_getdents64, 6, UBASE + 2000, 100) == 24 && um[2000] == 'd' && um[2023] == 'd' && um[2024] == 0);
+      check("getdents64_small_buffer_backend_einval", call(AX_SYS_getdents64, 6, UBASE + 2000, 10) == -AX_EINVAL);
+      check("getdents64_range_efault", call(AX_SYS_getdents64, 6, AX_USER_TOP - 8, 100) == -AX_EFAULT);
+      check("getdents64_unmapped_copy_efault", call(AX_SYS_getdents64, 6, 0x5000, 100) == -AX_EFAULT);
+      check("getdents64_ebadf", call(AX_SYS_getdents64, 9, UBASE + 2000, 100) == -AX_EBADF);
+      memcpy(um + 2200, "/tmp/newdir", 12);
+      check("mkdir_copies_path_and_mode", call(AX_SYS_mkdir, UBASE + 2200, 0755, 0) == 0 && strcmp(mkpath, "/tmp/newdir") == 0 && mkmode == 0755);
+      check("mkdir_bad_ptr_efault", call(AX_SYS_mkdir, 0x5000, 0755, 0) == -AX_EFAULT);
+      ax_syscall_ops_t o4 = o3; o4.getdents64 = b_getdents_lie; ax_syscall_init(&o4);
+      check("getdents64_lying_backend_refused", call(AX_SYS_getdents64, 6, UBASE + 2000, 100) == -AX_EINVAL);
+      /* fd table bound: console fds also go through fd_read/fd_write */
+      ax_syscall_ops_t o5 = o3; o5.fds_bound = 1; ax_syscall_init(&o5); conlen = 0; fdw_last_fd = -1;
+      check("bound_write_fd1_uses_fd_write_not_console", call(AX_SYS_write, 1, UBASE, 4) == 4 && fdw_last_fd == 1 && conlen == 0);
+      check("bound_read_fd0_uses_fd_read", call(AX_SYS_read, 0, UBASE + 100, 3) == -AX_EBADF);
+      { uint64_t iv[2] = { UBASE, 5 }; memcpy(um + 2400, iv, 16);
+        check("bound_writev_fd2_uses_fd_write", call(AX_SYS_writev, 2, UBASE + 2400, 1) == 5 && fdw_last_fd == 2 && conlen == 0); }
+      ax_syscall_ops_t o6 = o5; o6.fd_write = NULL; o6.fd_read = NULL; ax_syscall_init(&o6);
+      check("bound_without_fd_ops_enosys", call(AX_SYS_write, 1, UBASE, 4) == -AX_ENOSYS && call(AX_SYS_read, 0, UBASE, 4) == -AX_ENOSYS);
+      ax_syscall_ops_t o7 = ops; o7.fd_write = NULL; o7.fd_read = NULL; ax_syscall_init(&o7);
+      check("unbound_unknown_fd_without_fd_ops_ebadf", call(AX_SYS_write, 6, UBASE, 4) == -AX_EBADF && call(AX_SYS_read, 6, UBASE, 4) == -AX_EBADF);
+      check("lseek_without_backend_enosys", call(AX_SYS_lseek, 6, 0, 0) == -AX_ENOSYS && call(AX_SYS_getdents64, 6, UBASE, 8) == -AX_ENOSYS && call(AX_SYS_mkdir, UBASE, 0, 0) == -AX_ENOSYS);
+      ax_syscall_init(&ops); }
+    check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
+    printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
+    return fail != 0;
+}
