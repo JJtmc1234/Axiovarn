@@ -17,9 +17,17 @@ mkdir -p "$SB/out"; echo x > "$SB/out/kernel.elf"; populate; mk BUILD=out clean
 [ ! -e "$SB/out" ] && pass "clean with BUILD=out removes out/" || fail "clean ignored BUILD=out (out/ still exists)"
 [ -d "$SB/build" ] && pass "clean with BUILD=out leaves default build/ alone" || fail "clean BUILD=out removed build/ instead of out/"
 mk clean >/dev/null; : > "$LOG"; mk clean; assert_eq "clean runs no delegate" 0 "$(wc -l < "$LOG")"
+# ---- safety gate: the shim only intercepts a command literally named rm. If any recipe deletes another way,
+# running the dangerous-value loops would delete for real, so refuse to run them (and fail loudly).
+hits=$(rm_safety_scan)
+if [ -n "$hits" ]; then
+  fail "DANGER: recipes delete without a plain rm; dangerous-value loops NOT run (see test_rm_safety.sh)" "$hits"; finish; exit 1
+fi
 # ---- safety: clean must refuse dangerous BUILD values and must not even call rm for them ----
 # A shim rm first on PATH records its arguments and deletes nothing, so a missing guard can never hurt the host.
 mkdir -p "$SB/shim"; printf '#!/bin/sh\necho "$@" >> "%s/rm.log"\nexit 0\n' "$SB" > "$SB/shim/rm"; chmod +x "$SB/shim/rm"
+# positive control: the shim sees a legitimate clean
+: > "$SB/rm.log"; OUT=$(cd "$SB" && PATH="$SB/shim:$PATH" make clean 2>&1); [ "$(wc -l < "$SB/rm.log")" -ge 1 ] && pass "shim rm intercepts a normal make clean (control)" || fail "shim rm did not see a normal clean: dangerous-value results would be meaningless"
 for bad in "/" "" "." ".." "/usr" "$HOME"; do
   : > "$SB/rm.log"
   OUT=$(cd "$SB" && PATH="$SB/shim:$PATH" STUB_LOG=$LOG make clean BUILD="$bad" 2>&1); RC=$?
