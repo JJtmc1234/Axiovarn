@@ -1,0 +1,6 @@
+# Pinned toybox source (W07 decision, W04 license check: 0BSD).
+# sha256 was taken from landley.net on first use by W07; no signed checksum
+# was compared. W07 and W06 each re-ran sha256sum on the same tarball.
+TOYBOX_VERSION=0.8.12
+TOYBOX_URL=https://landley.net/toybox/downloads/toybox-0.8.12.tar.gz
+TOYBOX_SHA256=ad88a921133ae2231d9f2df875ec0bd42af4429145caea7d7db9e02208a6fd2e

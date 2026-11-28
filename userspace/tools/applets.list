@@ -1,0 +1,8 @@
+# Applets enabled on top of `make allnoconfig` (one toybox CONFIG_ name each).
+# PS is not here: /bin/ps is axps (PS-PLAN.md). TOYBOX is the multicall main. MKDIR_Z (SELinux -Z) stays off: it depends on
+# !TOYBOX_LSM_NONE and Axiovarn has no LSM.
+TOYBOX
+LS
+CAT
+ECHO
+MKDIR

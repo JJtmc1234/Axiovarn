@@ -1,0 +1,32 @@
+Axiovarn rootfs: third-party notices
+====================================
+This image contains the following third-party software. The license texts in
+this directory are copied unmodified from the upstream source tarballs
+(see SOURCES for versions and sha256).
+
+musl libc 1.2.6 (statically linked into every program)
+    MIT license. Full text: musl-COPYRIGHT
+    Third-party code inside libc.a, with its own notices: musl-third-party.txt
+    (TRE, Sun/FreeBSD/ARM math, Burren DES, Kamp MD5, Blowfish, others).
+
+dash 0.5.12 (/bin/sh, if shipped)
+    BSD-style licenses. Full text: dash-COPYING
+
+toybox 0.8.12 (/bin/ls /bin/cat /bin/echo /bin/mkdir, if shipped)
+    0BSD. Full text: toybox-LICENSE
+
+Axiovarn's own programs (init, axps) are MIT-licensed original code.
+
+Review status
+-------------
+The notice texts are verbatim copies from upstream. Which notices apply to
+which binary, and whether this set is complete, has had NO legal review
+(userspace/LICENSES.md says it is not legal advice).
+Hand review by the licensing audit (L05-W04, LICENSES.md "Update 4" and
+"Update 5"): all 45 blocks were checked verbatim against musl 1.2.6 in every
+listed file (121 distinct files; two files carry two notices). The Kain x86_64
+assembly notices and qsort.c were gaps in the first version and are now
+included. Files without notices left out are public domain (crypt_sha256/512,
+fmtmsg) or belong to other architectures. About a dozen math files in the list
+are replaced by x86_64 assembly and are not compiled in; they stay as a
+harmless over-inclusion. This was a text check, not a legal review.
