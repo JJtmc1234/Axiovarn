@@ -23,6 +23,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --negative) NEG="verdict"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_NEG_VERDICT"; shift ;;
   --negative-random) NEG="random"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_NEG_RANDOM"; shift ;;
   --negative-kill) NEG="kill"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_NEG_KILL"; shift ;;
+  --negative-fixup) NEG="fixup"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_NEG_FIXUP"; shift ;;
   --negative-dispatch) NEG="dispatch"; EXTRA_CFLAGS="${EXTRA_CFLAGS:+$EXTRA_CFLAGS }-DAX_NEG_DISPATCH"; shift ;;
   -*) echo "unknown option $1" >&2; exit 2 ;;
   *) break ;; esac; done
