@@ -141,8 +141,9 @@ def run_case(case, base, stamp, parse):
     ok, reason, suites, problems = judge_log(case, text, parse)
     kw = dict(exit_code=rc, dur=dur, run_dir=run_dir, suites=suites,
               problems=problems)
-    if rc == 125:
-        return _result(case, "harness_error", "supervisor/runner harness error (125)", **kw)
+    if rc not in (0, 124, 126):
+        return _result(case, "harness_error",
+                       "supervisor/runner harness error (exit %s)" % rc, **kw)
     if rc == 124:
         return _result(case, "timeout", "timed out after %ss" % case.timeout, **kw)
     if rc == 126:
@@ -203,7 +204,7 @@ def build_parser():
     ap.add_argument("--json", action="store_true", help="JSON report on stdout")
     ap.add_argument("-j", type=int, default=1, metavar="N", help="parallel cases")
     ap.add_argument("--run-dir", default=None, metavar="D",
-                    help="base dir for run dirs (default build/test-runs)")
+                    help="base dir for run dirs (default ${AXV_BUILD:-build}/test-run)")
     ap.add_argument("--list", action="store_true", help="list cases and exit")
     ap.add_argument("--image")
     ap.add_argument("--name", default=None)
@@ -243,7 +244,7 @@ def main(argv=None):
             paths = a.cases or [os.path.join(HERE, "cases")]
             try:
                 cases = axv_case.load_cases(paths)
-            except axv_case.CaseError as e:
+            except (axv_case.CaseError, OSError) as e:
                 raise HarnessError("bad case: %s" % e)
         if not cases:
             raise HarnessError("no cases found")
@@ -258,7 +259,7 @@ def main(argv=None):
             print(c.name)
         return EXIT_OK
 
-    base = a.run_dir or os.path.join(os.getcwd(), "build", "test-runs")
+    base = a.run_dir or os.path.join(os.getcwd(), os.environ.get("AXV_BUILD", "build"), "test-run")
     stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
     try:
         os.makedirs(base, exist_ok=True)
