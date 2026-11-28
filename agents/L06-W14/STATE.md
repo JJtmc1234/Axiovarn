@@ -41,3 +41,8 @@ W06 (kmain, after the banner, using the serial driver or printk):
 Output must come from the real response; never hardcode it.
 
 Matrix pass rule (my follow-up): run BIOS and UEFI with the same ISO, each log must contain `Axiovarn kernel booted` and the matching firmware line; the other run's firmware string must NOT appear. No debugcon.
+
+## Matrix result (agent/L06 @67c5c75 merged, Limine 12.9.4, QEMU 11.1.2, q35, 256M)
+Script: tests/boot/matrix.sh (RUNS=3). Same ISO build/axiovarn.iso on every cell. 12/12 PASS: BIOS and UEFI x KVM and TCG x 3 runs.
+Each run: Limine line shows the expected firmware, the other firmware's line is absent, banner `Axiovarn kernel booted` present. Kernel does not print its own firmware line yet (column n/a, not tested).
+Caveat: kernel halts after the banner so QEMU is killed by timeout (rc=124 is expected, not a failure).
