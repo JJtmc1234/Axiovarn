@@ -37,6 +37,15 @@ int main(void){
  T("%q 7 9", "%q %d %d", 7, 9);
  T("%5q 1", "%5q %d", 1);
  T("%lly 3", "%lly %d", 3);
+ /* '#' flag: 0x prefix for nonzero %x, no argument shifted (a literal %#x used to feed the next %s an integer) */
+ T("0xff", "%#x", 255u);
+ T("0", "%#x", 0u);
+ T("[0xff hi]", "[%#x %s]", 255u, "hi");
+ T("0xdeadbeef", "%#lx", 0xdeadbeefUL);
+ T("0x00ff", "%#06x", 255u);
+ T("  0xff", "%#6x", 255u);
+ T("0xff  |", "%-#6x|", 255u);
+ T("5", "%#u", 5u);
  T("100%", "100%%");
  T("end%", "end%");
  T("end%05", "end%05");

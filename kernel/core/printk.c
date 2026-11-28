@@ -81,7 +81,7 @@ void ax_vprintk(const char *fmt, va_list ap)
 {
 	for (; *fmt; fmt++) {
 		const char *start = fmt;
-		int pad0 = 0, left = 0, width = 0, lng = 0;
+		int pad0 = 0, left = 0, alt = 0, width = 0, lng = 0;
 
 		if (*fmt != '%') {
 			sink(*fmt);
@@ -93,6 +93,8 @@ void ax_vprintk(const char *fmt, va_list ap)
 				pad0 = 1;
 			else if (*fmt == '-')
 				left = 1;
+			else if (*fmt == '#')
+				alt = 1;	/* "0x" prefix for a nonzero %x (C semantics) */
 			else
 				break;
 		}
@@ -134,6 +136,23 @@ void ax_vprintk(const char *fmt, va_list ap)
 			if (d && (s64)v < 0) {
 				neg = 1;
 				v = -v;
+			}
+			if (alt && base == 16 && v) {
+				int nd = 0, pad;
+				u64 t = v;
+
+				for (; t; t >>= 4)
+					nd++;
+				pad = width > nd + 2 ? width - nd - 2 : 0;
+				if (!left && !pad0)
+					for (int i = 0; i < pad; i++)
+						sink(' ');
+				puts_s("0x");
+				put_num(v, 0, 16, pad0 && !left ? (width > 2 ? width - 2 : 0) : 0, pad0 && !left, 0);
+				if (left)
+					for (int i = 0; i < pad; i++)
+						sink(' ');
+				break;
 			}
 			put_num(v, neg, base, width, pad0 && !left, left);
 			break;
