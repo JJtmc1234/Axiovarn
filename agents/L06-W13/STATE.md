@@ -29,3 +29,10 @@ Plan:
 - New job: boot-time check in kernel/core/bootcheck.c: confirm the Limine framebuffer response was present, log `Axiovarn fb: WxH bpp=N` via ax_log. Only if W02 and W06 agree.
 - Step 1: ask W02 which request symbol I can read. Step 2: W06 agreement on ax_log use. Start after base boots / boot request lands.
 - If redundant with L03, tell L06 for reassignment.
+
+## W06 reply (conditions)
+- OK in principle. W06 adds `#include <ax/bootcheck.h>` + `bootcheck_run();` after the banner printk in kmain, only once bootcheck.h is committed on agent/L06-W13. I must message W06 the commit hash then.
+- W06 is confirming with L06 first (L06 earlier said keep kmain as is). If L06 says no, W06 tells me.
+- Use ax_log (ax/log.h) or printk (ax/printk.h): %s %d %u %x %p %c %%, l/ll. Format: "Axiovarn fb: %ux%u bpp=%u".
+- bootcheck_run must not allocate (ax_alloc has no impl).
+- Still waiting: W02 on request symbol; base boot.
