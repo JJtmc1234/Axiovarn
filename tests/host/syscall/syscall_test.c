@@ -490,6 +490,26 @@ int main(void)
       #undef IOC
       ax_syscall_init(&ops);
     }
+    /* getrandom flag matrix, oracle = host Linux 7.2.15 (probe program run on the dev machine) */
+    {
+      memset(um + 100, 0, 16);
+      check("getrandom_flags_0_ok", call(AX_SYS_getrandom, UBASE + 100, 8, 0) == 8);
+      check("getrandom_nonblock_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_NONBLOCK) == 8);
+      check("getrandom_random_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_RANDOM) == 8);
+      check("getrandom_insecure_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_INSECURE) == 8);
+      check("getrandom_random_nonblock_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_RANDOM | AX_GRND_NONBLOCK) == 8);
+      check("getrandom_insecure_nonblock_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_INSECURE | AX_GRND_NONBLOCK) == 8);
+      check("getrandom_random_and_insecure_einval", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_RANDOM | AX_GRND_INSECURE) == -AX_EINVAL);
+      check("getrandom_all_three_flags_einval", call(AX_SYS_getrandom, UBASE + 100, 8, 7) == -AX_EINVAL);
+      check("getrandom_unknown_bit_einval", call(AX_SYS_getrandom, UBASE + 100, 8, 8) == -AX_EINVAL && call(AX_SYS_getrandom, UBASE + 100, 8, 0x80000000ULL) == -AX_EINVAL);
+      check("getrandom_flags_upper_32_bits_ignored", call(AX_SYS_getrandom, UBASE + 100, 8, 1ULL << 32) == 8 && call(AX_SYS_getrandom, UBASE + 100, 8, (1ULL << 32) | 6) == -AX_EINVAL);
+      check("getrandom_count_0_returns_0", call(AX_SYS_getrandom, UBASE + 100, 0, 0) == 0);
+      check("getrandom_count_0_ptr_0x1_ok", call(AX_SYS_getrandom, 1, 0, 0) == 0);
+      check("getrandom_bad_ptr_efault", call(AX_SYS_getrandom, 0x5000, 8, 0) == -AX_EFAULT && call(AX_SYS_getrandom, AX_USER_TOP, 8, 0) == -AX_EFAULT);
+      check("getrandom_count_0_kernel_ptr_efault_user_top_ok", call(AX_SYS_getrandom, 0xffff800000000000ULL, 0, 0) == -AX_EFAULT && call(AX_SYS_getrandom, AX_USER_TOP, 0, 0) == 0);
+      check("getrandom_flags_checked_before_pointer", call(AX_SYS_getrandom, 0x5000, 8, 6) == -AX_EINVAL && call(AX_SYS_getrandom, 0x5000, 8, 8) == -AX_EINVAL);
+      check("getrandom_huge_count_bad_ptr_efault", call(AX_SYS_getrandom, 1, 1ULL << 40, 0) == -AX_EFAULT);
+    }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
     return fail != 0;

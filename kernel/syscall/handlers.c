@@ -550,11 +550,13 @@ ax_sysret_t ax_do_set_tid_address(const ax_syscall_frame_t *f)
 
 ax_sysret_t ax_do_getrandom(const ax_syscall_frame_t *f)
 {
-    uint64_t ubuf = f->arg[0], n = f->arg[1], fl = f->arg[2];
+    uint64_t ubuf = f->arg[0], n = f->arg[1];
+    uint32_t fl = (uint32_t)f->arg[2];   /* Linux: unsigned int flags, the upper 32 bits of the register are ignored */
     char kbuf[256];
     int64_t total = 0;
     if (!OPS || !OPS->random_fill) return ENOSYS_R;
     if (fl & ~(uint64_t)(AX_GRND_NONBLOCK | AX_GRND_RANDOM | AX_GRND_INSECURE)) return AX_ERR(AX_EINVAL);
+    if ((fl & (AX_GRND_RANDOM | AX_GRND_INSECURE)) == (AX_GRND_RANDOM | AX_GRND_INSECURE)) return AX_ERR(AX_EINVAL); /* mutually exclusive, as Linux */
     if (!ax_user_range_ok(ubuf, n)) return AX_ERR(AX_EFAULT);
     if (n > 33554431) n = 33554431; /* Linux caps one call */
     while (n) {
