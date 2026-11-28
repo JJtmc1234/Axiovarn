@@ -3,4 +3,5 @@
 - Draft/unconfirmed: native ax_procinfo (4096).
 - merge2: rt_sigsuspend (130) and setrlimit (160) added for interactive dash.
 - merge3: remaining AX_O_* flags and AX_SEEK_* added (based on merge2).
+- merge4: tty ioctls, termios flags, signals, ax_sigaction (stacked on merge3 e186f50).
 - Scratch: ~/.cache/axiovarn/ only.

@@ -58,7 +58,7 @@ struct ax_winsize { uint16_t ws_row, ws_col, ws_xpixel, ws_ypixel; };
 /* Signals: raw kernel interface used by rt_sigaction (sigsetsize arg must be 8). 32 bytes. */
 #define AX_NSIG 64
 typedef uint64_t ax_sigset_t;
-struct ax_ksigaction {
+struct ax_sigaction {
     void    *handler;     /* or SIG_DFL 0 / SIG_IGN 1 */
     uint64_t flags;
     void    *restorer;
@@ -213,5 +213,152 @@ struct ax_procinfo {
 #define AX_MINOR(d) ((uint32_t)(((uint64_t)(d) & 0xffULL) | (((uint64_t)(d) >> 12) & ~0xffULL)))
 #define AX_MKDEV(ma, mi) ((uint64_t)((((uint64_t)(ma) & 0xfffULL) << 8) | (((uint64_t)(ma) & ~0xfffULL) << 32) | \
                                      ((uint64_t)(mi) & 0xffULL) | (((uint64_t)(mi) & ~0xffULL) << 12)))
+
+
+/* tty ioctl request numbers (asm-generic/ioctls.h). Linux values. */
+#define AX_TIOCSCTTY 0x540E
+#define AX_TIOCGPGRP 0x540F
+#define AX_TIOCSPGRP 0x5410
+#define AX_FIONREAD 0x541B
+#define AX_TIOCNOTTY 0x5422
+#define AX_TIOCGSID 0x5429
+
+/* termios c_iflag. Linux values. */
+#define AX_IGNBRK 01
+#define AX_BRKINT 02
+#define AX_IGNPAR 04
+#define AX_PARMRK 010
+#define AX_INPCK 020
+#define AX_ISTRIP 040
+#define AX_INLCR 0100
+#define AX_IGNCR 0200
+#define AX_ICRNL 0400
+#define AX_IUCLC 01000
+#define AX_IXON 02000
+#define AX_IXANY 04000
+#define AX_IXOFF 010000
+#define AX_IMAXBEL 020000
+#define AX_IUTF8 040000
+
+/* termios c_oflag. Linux values. */
+#define AX_OPOST 01
+#define AX_OLCUC 02
+#define AX_ONLCR 04
+#define AX_OCRNL 010
+#define AX_ONOCR 020
+#define AX_ONLRET 040
+#define AX_OFILL 0100
+#define AX_OFDEL 0200
+
+/* termios c_cflag (CBAUD = baud mask, B* speeds). Linux values. */
+#define AX_CSIZE 060
+#define AX_CS5 0
+#define AX_CS6 020
+#define AX_CS7 040
+#define AX_CS8 060
+#define AX_CSTOPB 0100
+#define AX_CREAD 0200
+#define AX_PARENB 0400
+#define AX_PARODD 01000
+#define AX_HUPCL 02000
+#define AX_CLOCAL 04000
+#define AX_CBAUD 010017
+#define AX_B0 0
+#define AX_B9600 015
+#define AX_B19200 016
+#define AX_B38400 017
+#define AX_B57600 010001
+#define AX_B115200 010002
+
+/* termios c_lflag. Linux values. */
+#define AX_ISIG 01
+#define AX_ICANON 02
+#define AX_XCASE 04
+#define AX_ECHO 010
+#define AX_ECHOE 020
+#define AX_ECHOK 040
+#define AX_ECHONL 0100
+#define AX_NOFLSH 0200
+#define AX_TOSTOP 0400
+#define AX_ECHOCTL 01000
+#define AX_ECHOPRT 02000
+#define AX_ECHOKE 04000
+#define AX_FLUSHO 010000
+#define AX_PENDIN 040000
+#define AX_IEXTEN 0100000
+#define AX_EXTPROC 0200000
+
+/* termios c_cc indexes. Linux values. */
+#define AX_VINTR 0
+#define AX_VQUIT 1
+#define AX_VERASE 2
+#define AX_VKILL 3
+#define AX_VEOF 4
+#define AX_VTIME 5
+#define AX_VMIN 6
+#define AX_VSWTC 7
+#define AX_VSTART 8
+#define AX_VSTOP 9
+#define AX_VSUSP 10
+#define AX_VEOL 11
+#define AX_VREPRINT 12
+#define AX_VDISCARD 13
+#define AX_VWERASE 14
+#define AX_VLNEXT 15
+#define AX_VEOL2 16
+
+/* signal numbers (x86-64; realtime signals are 32..AX_SIGRTMAX). Linux values. */
+#define AX_SIGHUP 1
+#define AX_SIGINT 2
+#define AX_SIGQUIT 3
+#define AX_SIGILL 4
+#define AX_SIGTRAP 5
+#define AX_SIGABRT 6
+#define AX_SIGBUS 7
+#define AX_SIGFPE 8
+#define AX_SIGKILL 9
+#define AX_SIGUSR1 10
+#define AX_SIGSEGV 11
+#define AX_SIGUSR2 12
+#define AX_SIGPIPE 13
+#define AX_SIGALRM 14
+#define AX_SIGTERM 15
+#define AX_SIGSTKFLT 16
+#define AX_SIGCHLD 17
+#define AX_SIGCONT 18
+#define AX_SIGSTOP 19
+#define AX_SIGTSTP 20
+#define AX_SIGTTIN 21
+#define AX_SIGTTOU 22
+#define AX_SIGURG 23
+#define AX_SIGXCPU 24
+#define AX_SIGXFSZ 25
+#define AX_SIGVTALRM 26
+#define AX_SIGPROF 27
+#define AX_SIGWINCH 28
+#define AX_SIGIO 29
+#define AX_SIGPWR 30
+#define AX_SIGSYS 31
+#define AX_SIGRTMIN 32
+
+/* sigaction flags. Linux values. */
+#define AX_SA_NOCLDSTOP 0x1
+#define AX_SA_NOCLDWAIT 0x2
+#define AX_SA_SIGINFO 0x4
+#define AX_SA_RESTORER 0x4000000
+#define AX_SA_ONSTACK 0x8000000
+#define AX_SA_RESTART 0x10000000
+#define AX_SA_NODEFER 0x40000000
+#define AX_SA_RESETHAND 0x80000000
+
+/* rt_sigprocmask 'how'. Linux values. */
+#define AX_SIG_BLOCK 0
+#define AX_SIG_UNBLOCK 1
+#define AX_SIG_SETMASK 2
+
+#define AX_SIGRTMAX 64  /* == AX_NSIG; the uapi SIGRTMAX is _NSIG, not exported to userspace headers */
+#define AX_SIG_DFL 0UL
+#define AX_SIG_IGN 1UL
+#define AX_SIG_ERR (~0UL)
 
 #endif /* AX_ABI_TYPES_H */

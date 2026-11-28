@@ -16,7 +16,7 @@ check() { # $1 include dir; prints failures
 }
 if [ "$1" = "--negative" ]; then
   D=${AXV_TMPDIR:-$HOME/.cache/axiovarn/abi-check}; mkdir -p "$D"; T=$(mktemp -d "$D/neg.XXXXXX"); mkdir -p "$T/ax"; cp $INC/ax/*.h "$T/ax/"
-  sed -i 's/int32_t si_code;/int16_t si_code;/; s/uint64_t st_ino;/uint32_t st_ino;/; s/#define AX_TCGETS     0x5401/#define AX_TCGETS     0x5499/; s/AX_O_NOFOLLOW  0400000/AX_O_NOFOLLOW  0400001/; s/AX_O_SYNC      04010000/AX_O_SYNC      04000000/' "$T/ax/abi_types.h"
+  sed -i 's/int32_t si_code;/int16_t si_code;/; s/uint64_t st_ino;/uint32_t st_ino;/; s/#define AX_TCGETS     0x5401/#define AX_TCGETS     0x5499/; s/AX_O_NOFOLLOW  0400000/AX_O_NOFOLLOW  0400001/; s/AX_O_SYNC      04010000/AX_O_SYNC      04000000/; s/AX_TIOCSPGRP 0x5410/AX_TIOCSPGRP 0x5411/; s/AX_ICANON 02/AX_ICANON 03/; s/AX_SIGTSTP 20/AX_SIGTSTP 21/; s/AX_SA_RESTORER 0x4000000/AX_SA_RESTORER 0x4000001/; s/AX_VMIN 6/AX_VMIN 7/' "$T/ax/abi_types.h"
   echo "AXV-TEST BEGIN abi_layout_negative"
   check "$T"; n=$?; rm -rf "$T"
   [ "$n" -ge 1 ] && echo "AXV-TEST PASS abi_layout_negative.detects_mutation" || echo "AXV-TEST FAIL abi_layout_negative.detects_mutation"
