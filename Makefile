@@ -121,7 +121,7 @@ endif
 # Config-derived variables (CONFIG_FOO=...) when present. Absent before `make defconfig`.
 # Only included once .config exists, so `make help` etc. work before `make defconfig`.
 # Skipped for goals that must work even when it is missing or corrupt (clean, help, config tools).
-ax_nocfg := $(filter clean distclean help doctor menuconfig oldconfig defconfig %_defconfig,$(MAKECMDGOALS))
+ax_nocfg := $(filter clean distclean help modules doctor menuconfig oldconfig defconfig %_defconfig,$(MAKECMDGOALS))
 ifeq ($(ax_nocfg),)
 ifneq ($(wildcard $(CONFIG)),)
 -include $(AX_CONFIG_MK)
