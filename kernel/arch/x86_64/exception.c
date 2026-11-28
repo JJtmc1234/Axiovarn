@@ -19,14 +19,24 @@
 
 #define COM1 0x3F8
 
-/* L03 console emergency writer (lock-free, no allocation). Weak so this
- * builds without it; exact name pending L03's console.h. */
+/* L03 console emergency writers (lock-free, no allocation). Weak so this builds without them.
+ * The dump below ALSO writes COM1 itself (it must work before and without any console), so it
+ * must not use a console path that writes the serial sink too: that doubled every character
+ * ("AAXXIIOOVVAARRNN") once console_bringup attached a serial sink. ax_console_emergency_write_nonserial
+ * skips serial sinks (framebuffer and others still get the text).
+ * If the nonserial writer is absent (a console without it), the old writer is used: that is the
+ * old behaviour, duplicate serial output included, and nothing here can tell whether a serial sink
+ * is attached. */
+extern void ax_console_emergency_write_nonserial(const char *s, size_t n)
+	__attribute__((weak));
 extern void ax_console_emergency_write(const char *s, size_t n)
 	__attribute__((weak));
 
 static void panic_putc(char c)
 {
-	if (ax_console_emergency_write)
+	if (ax_console_emergency_write_nonserial)
+		ax_console_emergency_write_nonserial(&c, 1);
+	else if (ax_console_emergency_write)
 		ax_console_emergency_write(&c, 1);
 	/* Bounded wait for THR empty so a dead UART cannot hang a panic. */
 	for (int i = 0; i < 100000 && !(inb(COM1 + 5) & 0x20); i++)
