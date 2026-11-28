@@ -263,7 +263,7 @@ class TestCLI(Base):
         r = self.run_cli("oldconfig")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("new symbol CONFIG_NAME", r.stdout)
-        self.assertIn("dropped unknown CONFIG_GONE", r.stdout)
+        self.assertIn("CONFIG_GONE is not defined by any Kconfig", r.stderr)
         got = axconfig.read_config_file(cfgp)
         self.assertEqual(got["BASE"], "0x30")      # kept
         self.assertEqual(got["DEBUG"], "n")        # kept
@@ -303,6 +303,53 @@ class TestCLI(Base):
         a = rd(os.path.join(self.dir, ".config"))
         self.run_cli("defconfig", d)
         self.assertEqual(a, rd(os.path.join(self.dir, ".config")))
+
+
+class TestGlobAndUnknown(Base):
+    def test_source_glob_sorted_and_empty(self):
+        self.w("kernel/b/Kconfig", 'config B_OPT\n\tbool "b"\n\tdefault y\n')
+        self.w("kernel/a/Kconfig", 'config A_OPT\n\tbool "a"\n')
+        self.w("kernel/c/NOTKconfig", 'config C_OPT\n\tbool "c"\n')
+        root = self.w("R", 'source "kernel/*/Kconfig"\nsource "nomatch/*/Kconfig"\n')
+        kc = axconfig.parse(root)
+        self.assertEqual(list(kc.syms), ["A_OPT", "B_OPT"])
+
+    def test_missing_nonglob_source_is_error(self):
+        root = self.w("R2", 'source "kernel/missing/Kconfig"\n')
+        with self.assertRaises(ConfigError):
+            axconfig.parse(root)
+
+    def test_cross_unit_dependency_via_glob(self):
+        # mirrors kernel/console/Kconfig (agent/L03-W13): unit depends on a root symbol
+        self.w("kernel/console/Kconfig",
+               'menu "Console"\nconfig CONSOLE_SERIAL\n\tbool "s"\n\tdepends on SERIAL_CONSOLE\n\tdefault y\n'
+               'config CONSOLE_SHELL\n\tbool "sh"\n\tdepends on CONSOLE_SERIAL || CONSOLE_FB\n\tdefault y\n'
+               'config CONSOLE_FB\n\tbool "fb"\n\tdefault y\nendmenu\n')
+        root = self.w("R3", 'config SERIAL_CONSOLE\n\tbool "x"\n\tdefault y\nsource "kernel/*/Kconfig"\n')
+        c = axconfig.Config(axconfig.parse(root))
+        self.assertEqual(c.get("CONSOLE_SHELL"), "y")
+        c.set("SERIAL_CONSOLE", "n")
+        self.assertEqual(c.get("CONSOLE_SERIAL"), "n")
+        self.assertEqual(c.get("CONSOLE_SHELL"), "y")      # via CONSOLE_FB
+
+    def test_unknown_symbol_warns_and_is_dropped(self):
+        k = self.kpath
+        cfgp = os.path.join(self.dir, ".config")
+        run = lambda *a: subprocess.run(
+            [sys.executable, "-I", os.path.join(ROOT, "scripts", "axconfig.py"),
+             "--kconfig", k, "--config", cfgp, "-q", *a], capture_output=True, text=True)
+        d = self.w("d", "CONFIG_BASE=0x20\nCONFIG_BOGUS_ONE=y\n")
+        r = run("defconfig", d)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("warning", r.stderr)
+        self.assertIn("CONFIG_BOGUS_ONE", r.stderr)
+        self.assertNotIn("BOGUS_ONE", rd(cfgp))
+        with open(cfgp, "a") as f:
+            f.write("CONFIG_BOGUS_TWO=3\n")
+        r = run("oldconfig")                               # -q must not hide the warning
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("CONFIG_BOGUS_TWO", r.stderr)
+        self.assertNotIn("BOGUS", rd(cfgp))
 
 
 if __name__ == "__main__":
