@@ -1,7 +1,7 @@
 /* ax/usermode.h - ring 3 entry and SYSCALL/SYSRET on x86-64 (T008, L05-W12).
  *
  * Depends on <ax/gdt.h> (L04-W01): selector order KCODE 0x08, KDATA 0x10, UDATA 0x1B,
- * UCODE 0x23, which is the order SYSRET needs (STAR[63:48] = 0x10).
+ * UCODE 0x23, which is the order SYSRET needs (STAR[63:48] = 0x13: user base 0x10 WITH RPL 3, see AX_STAR_VALUE).
  * Syscall ABI: Linux x86-64 (nr rax; args rdi rsi rdx r10 r8 r9; result rax; rcx and r11
  * clobbered). Every other register is preserved across SYSCALL. The stub calls
  * ax_syscall_dispatch() from <ax/syscall_dispatch.h> (W10). If W10's dispatcher is not linked,
@@ -16,7 +16,11 @@
 
 #define AX_USER_RFLAGS     0x202ULL                 /* IF set, DF clear (ELF contract) */
 #define AX_SFMASK          0x47700ULL               /* clear IF DF TF NT AC IOPL on SYSCALL entry */
-#define AX_STAR_VALUE      ((0x10ULL << 48) | (0x08ULL << 32))   /* user base 0x10, kernel CS 0x08 */
+/* STAR[63:48] must be 0x13 (UDATA 0x1b - 8), not 0x10: on AMD (Ryzen/Threadripper, seen under KVM) SYSRET loads
+ * SS = STAR[63:48] + 8 WITHOUT forcing RPL 3, so 0x10 leaves SS = 0x18 in ring 3 and the first interrupt taken after
+ * a SYSRET pushes SS = 0x18, and the isr_common iretq then takes #GP(0x18). Intel ORs in the RPL, which hid it.
+ * With 0x13 both CPUs give SS = 0x1b and CS = 0x13 + 16 = 0x23 (CS has RPL 3 forced; the base carries it anyway). */
+#define AX_STAR_VALUE      ((0x13ULL << 48) | (0x08ULL << 32))   /* user base 0x13 (0x10 | RPL 3), kernel CS 0x08 */
 
 /* Per-CPU block reached through GS after SWAPGS. Offsets are used by the asm stub. */
 struct ax_usermode_percpu {

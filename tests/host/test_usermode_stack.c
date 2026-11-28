@@ -11,9 +11,9 @@ static int fails;
 int main(void)
 {
 	printf("AXV-TEST BEGIN host-usermode\n");
-	CHECK("star", AX_STAR_VALUE == 0x0010000800000000ULL);
-	CHECK("sysret_ss", (((AX_STAR_VALUE >> 48) + 8) | 3) == AX_SEL_UDATA);
-	CHECK("sysret_cs", (((AX_STAR_VALUE >> 48) + 16) | 3) == AX_SEL_UCODE);
+	CHECK("star", AX_STAR_VALUE == 0x0013000800000000ULL);
+	CHECK("sysret_ss", ((AX_STAR_VALUE >> 48) + 8) == AX_SEL_UDATA);   /* exact: AMD does not OR in RPL 3 */
+	CHECK("sysret_cs", ((AX_STAR_VALUE >> 48) + 16) == AX_SEL_UCODE);
 	CHECK("syscall_cs", ((AX_STAR_VALUE >> 32) & 0xFFFF) == AX_SEL_KCODE);
 	CHECK("syscall_ss", (((AX_STAR_VALUE >> 32) & 0xFFFF) + 8) == AX_SEL_KDATA);
 	CHECK("sfmask_clears_if_df_tf", (AX_SFMASK & 0x200) && (AX_SFMASK & 0x400) && (AX_SFMASK & 0x100));
