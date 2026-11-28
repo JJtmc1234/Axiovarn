@@ -21,6 +21,8 @@ TABLE=(
   "pass:pass:0"
   "skip:pass:0"
   "fail:fail:1"
+  "exit-ok:pass:0"
+  "exit-fail:fail:1"
   "badcount:fail:1"
   "triple-fault:fail:1"
   "no-end:timeout:2"
@@ -56,4 +58,21 @@ print(c[0]["outcome"] if len(c)==1 else "bad-case-count:%d" % len(c))
 done
 
 echo "selftest: $npass ok, $nfail failed (artifacts in $OUT)"
+
+# Negative proof of the selftest itself: against a broken "axv-test" that
+# reports pass and exits 0 for everything, this script must fail. Skipped in
+# the nested run (SELFTEST_NESTED=1) to avoid recursion.
+if [ -z "${SELFTEST_NESTED:-}" ]; then
+  fake="$OUT/fake-axv-test"
+  printf '%s\n' '#!/bin/sh' \
+    'echo '"'"'{"schema":1,"ok":true,"cases":[{"name":"x","outcome":"pass"}]}'"'"'' \
+    'exit 0' >"$fake"
+  chmod +x "$fake"
+  if SELFTEST_NESTED=1 AXV_TEST="$fake" SELFTEST_OUT="$OUT/neg" "$0" >"$OUT/neg.log" 2>&1; then
+    echo "FAIL negative proof: selftest passed against an axv-test that always says pass"
+    nfail=$((nfail+1))
+  else
+    echo "ok   negative proof: selftest rejects an axv-test that always says pass"
+  fi
+fi
 [ "$nfail" -eq 0 ]
