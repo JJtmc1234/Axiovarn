@@ -98,12 +98,12 @@ struct ax_thread *ax_thread_create_suspended(const char *name, void (*entry)(voi
 	if (!ax_alloc) return NULL;
 	struct ax_thread *t = ax_alloc(sizeof *t);
 	if (!t) return NULL;
-	t->kstack = ax_alloc(AX_KSTACK_SIZE);
+	t->kstack = ax_alloc(AX_THREAD_KSTACK_SIZE);
 	if (!t->kstack) { ax_free(t); return NULL; }
 	t->entry = entry; t->arg = arg;
 	copy_name(t->name, name);
-	t->rsp = ax_ctx_prepare(t->kstack, AX_KSTACK_SIZE, entry, arg);
-	t->kstack_top = ((uint64_t)(uintptr_t)t->kstack + AX_KSTACK_SIZE) & ~15ULL;
+	t->rsp = ax_ctx_prepare(t->kstack, AX_THREAD_KSTACK_SIZE, entry, arg);
+	t->kstack_top = ((uint64_t)(uintptr_t)t->kstack + AX_THREAD_KSTACK_SIZE) & ~15ULL;
 	ax_thread_fpu_reset(t);
 	uint64_t f = ax_sched_irq_save();
 	t->id = next_id++;
