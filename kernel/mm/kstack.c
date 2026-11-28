@@ -14,6 +14,23 @@
 #include <stdint.h>
 #include <ax/pmm.h>
 #include <ax/paging.h>
+#include <ax/log.h>
+
+/* T042 follow-up (L04-W03): the first stack must not sit at a known address. On the first allocation the bump
+ * pointer is moved to a random page-aligned offset inside the lower half of the arena (2^23 pages = 23 bits for
+ * the 64 GiB arena). If the RNG is not seeded yet the offset stays 0 and ONE log line says so (it never prints the
+ * offset or any address). Pinned to 0 (no RNG reference at all) for host tests, AX_KSTACK_TEST_SIZE builds and
+ * with -DAX_KSTACK_NO_RAND=1 (the control build of tests/qemu/kstack-rand.sh). */
+#if !defined(AX_KSTACK_RAND)
+#if defined(AX_HOST_TEST) || defined(AX_KSTACK_TEST_SIZE) || defined(AX_KSTACK_NO_RAND)
+#define AX_KSTACK_RAND 0
+#else
+#define AX_KSTACK_RAND 1
+#endif
+#endif
+#if AX_KSTACK_RAND
+#include <ax/random.h>
+#endif
 
 /* Arena VA and size come from ax/paging.h (AX_KSTACK_BASE/SIZE, recorded by
  * W06 with static asserts against the MMIO region and kernel image). */
@@ -48,6 +65,35 @@ static void irq_restore(uint64_t f)
 		__asm__ volatile("sti" ::: "memory");
 }
 #endif
+
+static int start_done;
+
+/* Once, before the first VA is handed out: random start offset (see top of file). */
+static void rand_start_once(void)
+{
+#if AX_KSTACK_RAND
+	uint64_t f, r = 0;
+	int rc = 0, did = 0;
+
+	if (start_done)
+		return;
+	f = irq_save();
+	if (!start_done) {
+		start_done = 1;
+		did = 1;
+		if (bump == KSTACK_ARENA_BASE) {          /* nothing handed out yet */
+			rc = rng_get_bytes(&r, sizeof r);
+			if (rc == 0)
+				bump += (r % ((KSTACK_ARENA_SIZE / 2) / AX_PAGE_SIZE)) * AX_PAGE_SIZE;
+		}
+	}
+	irq_restore(f);
+	r = 0;
+	__asm__ volatile("" : : "r"(r) : "memory");     /* do not let the wipe be optimised away */
+	if (did && rc != 0)
+		ax_log(AX_LOG_WARN, "kstack: RNG not seeded, stack arena start not randomised");
+#endif
+}
 
 /* Take VA for guard + pages; returns the guard page address or 0. */
 static uint64_t va_take(size_t total)
@@ -108,6 +154,7 @@ void *ax_kstack_alloc(size_t pages)
 		return NULL;
 	size_t total = pages + 1;
 
+	rand_start_once();
 	uint64_t f = irq_save();
 	uint64_t guard = va_take(total);
 	irq_restore(f);
