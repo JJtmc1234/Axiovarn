@@ -3,8 +3,10 @@
 # Writes only under the build directory. Never touches physical disks.
 #
 # Variables (environment or VAR=value arguments):
-#   KERNEL       kernel ELF           (default build/kernel.elf)
-#   OUT          output ISO           (default build/axiovarn.iso)
+#   KERNEL       kernel ELF           (default $BUILD/kernel.elf)
+#   OUT          output ISO           (default $ISO, else $BUILD/axiovarn.iso)
+#   BUILD        build directory      (default build)
+#   ISO          output ISO, as set by the Makefile (OUT wins over ISO)
 #   LIMINE_CONF  Limine config        (default boot/limine.conf)
 #   LIMINE_DIR   Limine data files    (default /usr/share/limine)
 #   LIMINE       limine binary        (default limine)
@@ -19,8 +21,9 @@ for arg in "$@"; do
     esac
 done
 
-KERNEL=${KERNEL:-build/kernel.elf}
-OUT=${OUT:-build/axiovarn.iso}
+BUILD=${BUILD:-build}
+KERNEL=${KERNEL:-$BUILD/kernel.elf}
+OUT=${OUT:-${ISO:-$BUILD/axiovarn.iso}}
 LIMINE_CONF=${LIMINE_CONF:-boot/limine.conf}
 LIMINE_DIR=${LIMINE_DIR:-/usr/share/limine}
 LIMINE=${LIMINE:-limine}
@@ -39,10 +42,13 @@ for f in limine-bios-cd.bin limine-uefi-cd.bin limine-bios.sys BOOTX64.EFI; do
 done
 
 # Safety: output and staging must be relative to a build dir, never a device.
-case "$OUT$ISO_ROOT" in
-    /dev/*|*/dev/*) die "refusing device path" ;;
-esac
-[ ! -b "$OUT" ] || die "OUT is a block device: $OUT"
+for p in "$OUT" "$ISO_ROOT"; do
+    rp=$(realpath -m -- "$p")
+    case "$rp" in
+        /dev|/dev/*) die "refusing device path: $p" ;;
+    esac
+    [ ! -b "$rp" ] || die "refusing block device: $p"
+done
 
 mkdir -p "$BUILD_DIR"
 rm -rf "$ISO_ROOT"

@@ -53,3 +53,17 @@ Planned job: T002 iso, run, debug targets (QEMU/OVMF).
 - I own boot/limine.conf and scripts/mkiso.sh (build/axiovarn.iso, hybrid BIOS+UEFI, xorriso + Limine). Makefile (L02, T002) will call the script.
 - DONE: both written and committed. Tested with a stub ELF (outside repo): ISO builds; boots in QEMU/KVM via OVMF (UEFI) and via SeaBIOS (BIOS); stub serial line seen in both logs. QEMU exits by timeout (rc 124) since stub halts.
 - Not tested: real kernel (W01/W02), Limine config options beyond basics, non-KVM TCG.
+
+### Update: env defaults, TCG, BIOS/UEFI how-to (2026-11-28)
+- mkiso.sh env contract (L02): BUILD (default build), KERNEL (default $BUILD/kernel.elf), OUT (default $ISO, else $BUILD/axiovarn.iso). Command-line KERNEL=/OUT=/ISO= args beat env. AXV_* vars are ignored.
+- Device-path refusal hardened: realpath -m on OUT and ISO_ROOT, so /dev/* and symlinks into /dev are refused, as are block devices. Tested /dev/null, /dev/zero, symlink to /dev/null: all refused, rc 1.
+- Tested: ISO+KERNEL env, BUILD-only env, arg-over-env, missing-kernel error. All as designed.
+- TCG (-accel tcg, stub ISO): BIOS boot shows the stub serial line; UEFI boot (OVMF) shows it too (slow, not timed precisely). QEMU ran to timeout since the stub halts.
+- Observation: with `serial: yes`, Limine's own console output (escape codes plus "limine: ..." lines) goes to COM1 before kernel output. Smoke tests must grep for the banner, not expect a clean log. `serial: no` or `verbose: no` would quiet it if L06 wants.
+
+### How W14 runs BIOS vs UEFI against build/axiovarn.iso
+Hybrid ISO: limine-bios-cd.bin (El Torito) + `limine bios-install` MBR stage for BIOS; limine-uefi-cd.bin + EFI/BOOT/BOOTX64.EFI for UEFI.
+- BIOS: qemu-system-x86_64 -M q35 -m 256M -display none -serial file:bios.log -no-reboot -cdrom build/axiovarn.iso   (SeaBIOS default; add -enable-kvm or -accel tcg)
+- UEFI: cp /usr/share/edk2/x64/OVMF_VARS.4m.fd to a temp file, then add -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd -drive if=pflash,format=raw,file=<temp vars copy>
+- Which path ran: Limine's version line in the serial log ends "(x86-64, BIOS)" or "(x86-64, UEFI)" (seen: "Limine 12.9.4 (x86-64, UEFI)").
+- The stub halts: use a timeout or isa-debug-exit; rc 124 is not a failure with the stub.
