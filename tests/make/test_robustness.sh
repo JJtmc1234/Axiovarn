@@ -130,6 +130,27 @@ a=$(cat "$SB/build/.cflags.stamp" "$SB/build/.isoflags.stamp"); k=$(kcount); m=$
 mk -j8 iso test-iso
 assert_eq "second -j8 run rebuilds nothing (kernels)" "$k" "$(kcount)"; assert_eq "second -j8 run rebuilds nothing (mkiso)" "$m" "$(calls mkiso)"
 assert_eq "stamp content unchanged across runs" "$a" "$(cat "$SB/build/.cflags.stamp" "$SB/build/.isoflags.stamp")"
+# ---- empty BOOT_TIMEOUT is NOT handed to mkiso (the real mkiso.sh rejects a set-but-empty value)
+cat > "$SB/scripts/mkiso.sh" <<EOF
+#!/bin/sh
+echo "mkiso ISO=\$ISO BOOT_TIMEOUT=\${BOOT_TIMEOUT-unset}" >> "$LOG"
+[ -n "\${BOOT_TIMEOUT+set}" ] && [ -z "\$BOOT_TIMEOUT" ] && { echo "mkiso: BOOT_TIMEOUT must be 1 to 4 digits, got ''" >&2; exit 64; }
+mkdir -p "\$(dirname "\$ISO")" && echo iso > "\$ISO"
+EOF
+for tgt in iso test-iso test; do
+  reset; mk_env BOOT_TIMEOUT= -- $tgt
+  assert_rc_zero "BOOT_TIMEOUT= (empty) make $tgt works with a strict mkiso" $RC
+  assert_not_contains "empty BOOT_TIMEOUT: mkiso never sees a set-empty var ($tgt)" "$OUT" "must be 1 to 4 digits"
+done
+reset; mk_env BOOT_TIMEOUT= -- test-iso
+assert_contains "empty BOOT_TIMEOUT keeps the config value (mkiso sees it unset) for test-iso" "$(grep '^mkiso ' "$LOG")" "BOOT_TIMEOUT=unset"
+reset; mk_env BOOT_TIMEOUT= -- iso
+assert_contains "empty BOOT_TIMEOUT: mkiso sees it unset for iso" "$(grep '^mkiso ' "$LOG")" "BOOT_TIMEOUT=unset"
+reset; mk iso BOOT_TIMEOUT=
+assert_rc_zero "BOOT_TIMEOUT= on the make command line works too" $RC
+# empty and unset are the same value for the stamp (no pointless rebuild)
+reset; mk iso; n=$(calls mkiso); mk_env BOOT_TIMEOUT= -- iso
+assert_eq "empty vs unset BOOT_TIMEOUT does not rebuild the ISO" "$n" "$(calls mkiso)"
 mk clean; assert_rc_zero "make clean after stamps" $RC
 assert_eq "clean removed stamps with build/" "no" "$([ -e "$SB/build" ] && echo yes || echo no)"
 finish

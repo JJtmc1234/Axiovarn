@@ -82,7 +82,7 @@ $(AX_CFLAGS_STAMP): ax-stamp-force
 
 $(AX_ISOFLAGS_STAMP): ax-stamp-force
 	@mkdir -p $(call ax_sq,$(BUILD)) && \
-	printf '%s\n' "BOOT_TIMEOUT=$${BOOT_TIMEOUT-<unset>}" 'LIMINE_DIR=$(subst ','\'',$(LIMINE_DIR))' 'LIMINE_CONF=$(subst ','\'',$(LIMINE_CONF))' > $(call ax_sq,$@.new) && \
+	printf '%s\n' "BOOT_TIMEOUT=$${BOOT_TIMEOUT:-<unset>}" 'LIMINE_DIR=$(subst ','\'',$(LIMINE_DIR))' 'LIMINE_CONF=$(subst ','\'',$(LIMINE_CONF))' > $(call ax_sq,$@.new) && \
 	if cmp -s $(call ax_sq,$@.new) $(call ax_sq,$@); then rm -f $(call ax_sq,$@.new); else mv -f $(call ax_sq,$@.new) $(call ax_sq,$@); fi
 
 # Kernel objects and the kernel itself are rebuilt when the compile/link flags change. (KOBJ comes from
@@ -118,6 +118,8 @@ endef
 # delegate's code (make exits 2); the real code is on the "exited with status N" line.
 # Optional 5th arg: a status treated as success with "guest reported pass (isa-debug-exit N)".
 # Used for run/debug only (run-qemu.sh documents 33 = guest pass); never for test.
+# A set-but-EMPTY BOOT_TIMEOUT is unset before the delegate runs (mkiso.sh rejects an empty value;
+# empty means "keep the config value").
 # Optional 6th arg: env set name (AX_ENV_<name>). Optional 7th arg: a line printed LAST (stdout), pass or fail.
 define ax_delegate
 	@if [ ! -e $(call ax_sq,$(2)) ]; then \
@@ -125,6 +127,7 @@ define ax_delegate
 	elif [ ! -x $(call ax_sq,$(2)) ]; then \
 		printf 'make %s: not yet available: %s is not executable (owner %s)\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) $(call ax_sq,$(3)) >&2; exit $(AX_MISSING_RC); \
 	fi; \
+	if [ -z "$${BOOT_TIMEOUT-x}" ]; then unset BOOT_TIMEOUT; fi; \
 	$(or $(AX_ENV_$(or $(6),$(1))),$(AX_DELEGATE_ENV)) $(call ax_sq,$(2)) $(4); rc=$$?; \
 	if [ -n $(call ax_sq,$(5)) ] && [ "$$rc" -eq $(call ax_sq,$(5)) ]; then \
 		printf 'guest reported pass (isa-debug-exit %s)\n' $(call ax_sq,$(5)); exit 0; \
@@ -167,7 +170,7 @@ debug: $(AX_ISO_DEP)
 ax-axv-test-ready:
 	$(call ax_check_script,test,$(AXV_TEST),$(AXV_OWNER))
 
-test-iso: $(if $(filter test,$(MAKECMDGOALS)),ax-axv-test-ready)
+test-iso: $(if $(filter test,$(MAKECMDGOALS)),ax-axv-test-ready ax-check-cases)
 	$(call ax_check_boot_timeout,test-iso)
 	@BOOT_TIMEOUT="$${BOOT_TIMEOUT-0}" $(MAKE) BUILD=$(call ax_sq,$(TEST_BUILD)) KERNEL=$(call ax_sq,$(TEST_BUILD)/kernel.elf) \
 		ISO=$(call ax_sq,$(TEST_BUILD)/axiovarn.iso) CFLAGS=$(call ax_sq,$(CFLAGS) $(TEST_CFLAGS)) iso; rc=$$?; \
@@ -181,9 +184,50 @@ test-iso: $(if $(filter test,$(MAKECMDGOALS)),ax-axv-test-ready)
 SMOKE_SH    ?= tests/boot/smoke.sh
 SMOKE_OWNER ?= L06
 SMOKE_TIMEOUT ?= 60
+
+# ---- running ONE (or a few) axv-test case(s): make test CASE=kernel-smp[,other] -----------------------
+# CASE: comma or space separated case names. Each must be letters, digits and dashes only (no paths, no
+# shell characters) and match $(CASES_DIR)/<name>.case. Checked BEFORE anything is built; an unknown or
+# malformed name lists the available cases and fails (make exits 2). CASE unset: axv-test gets no case
+# arguments and runs every case in its default directory, exactly as before.
+CASES_DIR ?= $(dir $(AXV_TEST))cases
+ax_comma := ,
+AX_CASE_NAMES = $(strip $(subst $(ax_comma), ,$(CASE)))
+AX_CASE_ARGS  = $(foreach n,$(AX_CASE_NAMES),$(call ax_abs,$(CASES_DIR)/$(n).case))
+
+define ax_check_cases
+	@dir=$(call ax_sq,$(CASES_DIR)); names=$(call ax_sq,$(AX_CASE_NAMES)); \
+	avail=$$(for f in "$$dir"/*.case; do [ -e "$$f" ] && basename "$$f" .case; done | sort | tr '\n' ' '); \
+	if [ -z "$$names" ]; then \
+		printf 'make test: CASE is empty (give case names, e.g. CASE=kernel-smp); available cases: %s\n' "$$avail" >&2; exit 1; \
+	fi; \
+	set -f; \
+	for n in $$names; do \
+		case "$$n" in \
+			*[!A-Za-z0-9-]*) printf 'make test: bad case name %s: use letters, digits and dashes only; available cases: %s\n' "'$$n'" "$$avail" >&2; exit 1;; \
+		esac; \
+		if [ ! -f "$$dir/$$n.case" ]; then \
+			printf 'make test: unknown case %s; available cases: %s\n' "'$$n'" "$$avail" >&2; exit 1; \
+		fi; \
+	done
+endef
+
+.PHONY: ax-check-cases ax-no-case-fallback test-list
+ax-check-cases:
+	$(if $(strip $(CASE)),$(call ax_check_cases),@:)
+
+ax-no-case-fallback:
+	$(if $(strip $(CASE)),@printf 'make test: CASE=%s needs tests/boot/axv-test (not available); the smoke fallback cannot run single cases\n' $(call ax_sq,$(CASE)) >&2; exit 1,@:)
+
+# Prints the available case names, one per line (no build, no QEMU).
+test-list:
+	@dir=$(call ax_sq,$(CASES_DIR)); \
+	if [ ! -d "$$dir" ]; then printf 'make test-list: not yet available: %s does not exist (owner %s)\n' "$$dir" $(call ax_sq,$(AXV_OWNER)) >&2; exit $(AX_MISSING_RC); fi; \
+	for f in "$$dir"/*.case; do [ -e "$$f" ] && basename "$$f" .case; done | sort
+
 ifeq ($(wildcard $(AXV_TEST)),)
 AX_SMOKE_ONLY_MSG = make test: SMOKE ONLY (banner check, axv-test missing)
-test: ax-check-smoke-timeout $(AX_ISO_DEP)
+test: ax-no-case-fallback ax-check-smoke-timeout $(AX_ISO_DEP)
 	$(call ax_check_script,test,$(SMOKE_SH),$(SMOKE_OWNER))
 	$(call ax_check_boot_timeout,test)
 	@mkdir -p $(call ax_abs,$(BUILD)/test-run)
@@ -192,8 +236,8 @@ test: ax-check-smoke-timeout $(AX_ISO_DEP)
 	$(call ax_delegate,test,$(SMOKE_SH),$(SMOKE_OWNER),-i $(call ax_abs,$(ISO)) -t $(call ax_sq,$(SMOKE_TIMEOUT)) -l $(call ax_abs,$(BUILD)/test-run/smoke.log),,smoke,$(AX_SMOKE_ONLY_MSG))
 else
 # `make test` (axv-test present) = fail-fast check of axv-test, then test-iso, then axv-test.
-test: ax-axv-test-ready test-iso
-	$(call ax_delegate,test,$(AXV_TEST),$(AXV_OWNER),)
+test: ax-axv-test-ready ax-check-cases test-iso
+	$(call ax_delegate,test,$(AXV_TEST),$(AXV_OWNER),$(AX_CASE_ARGS))
 endif
 
 # APPROVED STUB (L02): there are no loadable modules yet.
