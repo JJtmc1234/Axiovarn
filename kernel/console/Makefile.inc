@@ -10,6 +10,7 @@
 # Naming scheme (path relative to kernel/console/):
 #   serial_*.c                                  CONFIG_CONSOLE_SERIAL
 #   fb_*.c font*.c term_*.c kbd_*.c             CONFIG_CONSOLE_FB   (fb.c itself is always built, L03 ruling)
+#   fb_cursor*.c                                CONFIG_CONSOLE_FB_CURSOR (default n, in addition to CONSOLE_FB)
 #   shell*.c                                    CONFIG_CONSOLE_SHELL
 #   selftest/*_suite.c (in-kernel AXV-TEST)    CONFIG_CONSOLE_SELFTEST (symbol owned by W11)
 #   test/ and tests/ (host tests, have main())  never part of the kernel
@@ -27,6 +28,7 @@ CONSOLE_SUITE_C      := $(filter $(CONSOLE_DIR)/selftest/%,$(CONSOLE_ALL_C))
 CONSOLE_GATED_SERIAL := $(wildcard $(CONSOLE_DIR)/serial_*.c)
 CONSOLE_GATED_FB     := $(wildcard $(CONSOLE_DIR)/fb_*.c $(CONSOLE_DIR)/font*.c \
                                    $(CONSOLE_DIR)/term_*.c $(CONSOLE_DIR)/kbd_*.c)
+CONSOLE_GATED_FBCURSOR := $(wildcard $(CONSOLE_DIR)/fb_cursor*.c)
 CONSOLE_GATED_SHELL  := $(wildcard $(CONSOLE_DIR)/shell*.c)
 
 CONSOLE_GATED_IRQ    := $(CONSOLE_DIR)/kbd_irq.c $(CONSOLE_DIR)/serial_irq.c
@@ -39,6 +41,9 @@ KSRC_EXCLUDE += $(CONSOLE_GATED_SERIAL)
 endif
 ifneq ($(CONFIG_CONSOLE_FB),y)
 KSRC_EXCLUDE += $(CONSOLE_GATED_FB)
+endif
+ifneq ($(CONFIG_CONSOLE_FB_CURSOR),y)
+KSRC_EXCLUDE += $(CONSOLE_GATED_FBCURSOR)
 endif
 ifneq ($(CONFIG_CONSOLE_SHELL),y)
 KSRC_EXCLUDE += $(CONSOLE_GATED_SHELL)

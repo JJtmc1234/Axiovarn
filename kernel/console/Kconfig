@@ -23,6 +23,14 @@ config CONSOLE_FB
 	  cells, cursor, scrolling, ANSI colour and PS/2 keyboard input.
 	  Needs the framebuffer handed over by the bootloader. If unsure, say Y.
 
+config CONSOLE_FB_CURSOR
+	bool "Software mouse cursor on the framebuffer console"
+	depends on CONSOLE_FB
+	default n
+	help
+	  XOR arrow sprite for a mouse pointer (fb_cursor.c). Nothing moves it
+	  until a mouse driver calls ax_fb_cursor_move_rel(). Off by default.
+
 config CONSOLE_SHELL
 	bool "Minimal debug shell on the console"
 	depends on CONSOLE_SERIAL || CONSOLE_FB
