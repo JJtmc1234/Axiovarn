@@ -17,8 +17,10 @@
 
 #ifdef AX_A64_CASE_EL2
 #define CASE "aarch64-el2-drop"
+#define PASSNAME "aarch64-el2-drop.uart-from-dtb"
 #else
 #define CASE "aarch64-boot"
+#define PASSNAME "aarch64.uart-from-dtb"
 #endif
 
 #define PSCI_SYSTEM_OFF 0x84000008u
@@ -83,7 +85,7 @@ void arch_a64_main(const void *dtb, uint64_t entry_el)
 	else
 #endif
 #ifndef AX_A64_TEST_NO_BANNER
-		printk("AXV-TEST PASS " CASE ".uart-from-dtb base=0x%016llx\n", (unsigned long long)base);
+		printk("AXV-TEST PASS " PASSNAME " base=0x%016llx\n", (unsigned long long)base);
 #endif
 	printk("AXV-TEST END " CASE "\n");
 	a64_poweroff();
