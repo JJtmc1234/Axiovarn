@@ -58,6 +58,25 @@ case("errno_below_max", all(v <= 4095 for _, v in errs), "errno above 4095")
 case("required_musl_startup_syscalls", all(n in names for n in
      ["arch_prctl", "set_tid_address", "brk", "mmap", "exit_group", "write", "execve", "wait4", "clone", "fork", "reboot", "rt_sigsuspend"]),
      "missing core syscall")
+# Kernel-internal restart codes (kernel/include/ax/errno_internal.h): must not collide with any real errno,
+# must be above every Linux errno (host max) and below the AX_MAX_ERRNO boundary, and must not appear in the
+# user-visible headers.
+ei = os.path.join(os.path.dirname(hdr), "errno_internal.h")
+if os.path.exists(ei):
+    etext = read(ei)
+    restart = {n: int(v) for n, v in re.findall(r"#define\s+AX_(ERESTART\w+)\s+(\d+)", etext)}
+    maxerr = max(linux_err.values())
+    ours = {v for _, v in errs}
+    case("restart_codes_parsed", len(restart) == 4, f"parsed {restart}")
+    case("restart_codes_above_all_errnos", all(v > maxerr for v in restart.values()), f"errno max {maxerr}, restart {restart}")
+    case("restart_codes_no_collision", not (set(restart.values()) & (ours | set(linux_err.values()))), "collides with a real errno")
+    case("restart_codes_below_max_errno", all(v <= 4095 for v in restart.values()), "above AX_MAX_ERRNO")
+    case("restart_codes_not_in_user_headers",
+         not re.search(r"ERESTART(SYS|NOINTR|NOHAND|_RESTARTBLOCK)", text + read(os.path.join(os.path.dirname(hdr), "abi_types.h"))),
+         "internal restart code appears in syscall.h or abi_types.h")
+else:
+    case("restart_codes_parsed", False, f"missing {ei}")
+
 # W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
 TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
          "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "
