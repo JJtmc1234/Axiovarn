@@ -86,7 +86,13 @@ static void world(const struct fx_cfg *cfg)
 }
 /* bring the controller up with whatever is attached; returns xhci_bringup's result */
 static int er;   /* last xhci_enumerate_ports() result */
-static int bring(void) { int r = xhci_bringup(&X); up = (r == 0); return r; }
+static int last_bring;   /* raw xhci_bringup result: 0, or AX_XHCI_E_ENUM (-3) when attached devices failed (controller keeps running) */
+static int bring(void)
+{
+	int r = xhci_bringup(&X);
+	last_bring = r; up = (r == 0 || r == -3);
+	return r == -3 ? 0 : r;
+}
 static void done(void)
 {
 	if (up) { xhci_ports_free(&X); xhci_rings_free(&X); }
