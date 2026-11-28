@@ -278,7 +278,8 @@ static void release(struct ax_xhci *x, struct port_rec *pr, u8 slot, bool slot_e
 	pr->info.valid = false;
 }
 
-static void enumerate_one(struct ax_xhci *x, int i)
+/* Returns 0 when the port is empty or its device enumerated, 1 when a device was attached but enumeration failed. */
+static int enumerate_one(struct ax_xhci *x, int i)
 {
 	struct port_rec *pr = &g_port[i];
 	int port = i + 1;
@@ -290,16 +291,18 @@ static void enumerate_one(struct ax_xhci *x, int i)
 	uint64_t in_phys = 0, buf_phys = 0;
 	size_t in_size = 33u * cs;
 	volatile u8 *d;
+	int rc;
 
-	if (port_reset(x, i, &speed))
-		return;
+	rc = port_reset(x, i, &speed);
+	if (rc)
+		return rc > 0 ? 0 : 1;   /* 1 = empty port, a normal result */
 
 	if (run_cmd(x, port, "Enable Slot", XHCI_TRB_MK(XHCI_CMD_ENABLE_SLOT, 0), 0, &res))
-		return;
+		return 1;
 	if (res.slot_id == 0 || res.slot_id > x->max_slots_en) {
 		ax_log(AX_LOG_WARN, "xhci: port %d: Enable Slot returned invalid slot id %u (max %u)",
 		       port, res.slot_id, x->max_slots_en);
-		return;
+		return 1;
 	}
 	slot = res.slot_id;
 	slot_enabled = true;
@@ -377,7 +380,7 @@ static void enumerate_one(struct ax_xhci *x, int i)
 	ax_dma_free(buf, 64);
 	ax_log(AX_LOG_INFO, "xhci: port %d: slot %u speed %u device %04x:%04x class %02x", port, slot, speed,
 	       pr->info.vendor, pr->info.product, pr->info.dev_class);
-	return;
+	return 0;
 
 fail:
 	if (in)
@@ -385,12 +388,16 @@ fail:
 	if (buf)
 		ax_dma_free(buf, 64);
 	release(x, pr, slot, slot_enabled);
+	return 1;
 }
 
-void xhci_enumerate_ports(struct ax_xhci *x)
+/* Returns the number of ports where a device was attached but enumeration failed (0 when everything attached
+ * enumerated, and when nothing is attached), or -1 when the controller halted or reported a host system error, which
+ * makes the remaining ports unreachable. An empty port is a normal result and is not counted. */
+int xhci_enumerate_ports(struct ax_xhci *x)
 {
 	int n = x->max_ports;
-	int i;
+	int i, failed = 0;
 
 	for (i = 0; i < AX_XHCI_MAX_PORTS; i++)
 		g_port[i] = (struct port_rec){ 0 };
@@ -402,9 +409,10 @@ void xhci_enumerate_ports(struct ax_xhci *x)
 	g_dead_logged = false;
 	for (i = 0; i < n; i++) {
 		if (!ctrl_alive(x, i + 1, "scanning the port"))
-			break;
-		enumerate_one(x, i);
+			return -1;
+		failed += enumerate_one(x, i);
 	}
+	return ctrl_dead(x) ? -1 : failed;
 }
 
 /* Release everything the enumerated devices hold (EP0 rings, output contexts, DCBAA entries) and forget them.

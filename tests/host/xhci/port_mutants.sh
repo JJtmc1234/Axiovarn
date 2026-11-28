@@ -55,6 +55,8 @@ no health check before each command|s/^\tif (!ctrl_alive(x, port, what))$/\tif (
 no health check before the EP0 doorbell|s/^\tif (!ctrl_alive(x, port, "ringing the EP0 doorbell"))$/\tif (0)/
 no health check before each port|s/^\t\tif (!ctrl_alive(x, i + 1, "scanning the port"))$/\t\tif (0)/
 Disable Slot sent to a dead controller|s/^\t\tif (!ctrl_dead(x))$/\t\tif (1)/
+failed device not counted|s/failed += enumerate_one(x, i);/(void)enumerate_one(x, i);/
+empty port counted as failure|s/return rc > 0 ? 0 : 1;/return 1;/
 dev_info returns -2 for no device|s/!out || !g_port\[n\].info.valid)/!out) return -1; if (!g_port[n].info.valid) return -2; if (0)/
 LIST
 echo "mutants: killed=$killed killed_by_crash=$crashed survived_known=$known missed=$missed bad=$bad"

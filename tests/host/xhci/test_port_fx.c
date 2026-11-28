@@ -85,6 +85,7 @@ static void world(const struct fx_cfg *cfg)
 	memset(&X, 0, sizeof X); X.hw = &HW; X.mmio_len = 0x10000;
 }
 /* bring the controller up with whatever is attached; returns xhci_bringup's result */
+static int er;   /* last xhci_enumerate_ports() result */
 static int bring(void) { int r = xhci_bringup(&X); up = (r == 0); return r; }
 static void done(void)
 {
@@ -241,15 +242,15 @@ static void t_xfer_faults(void)
 		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 		CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
 		fx_fault(FX_CUR, c[k].f, c[k].arg, 1);
-		xhci_enumerate_ports(&X);
-		NOINFO(0); CHECK(n_warn >= 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0);
+		er = xhci_enumerate_ports(&X);
+		NOINFO(0); CHECK(n_warn >= 1); CHECK_EQ(er, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0);
 		clean(); done(); CHECK_EQ(live, 0);
 	}
 	printf("MOCK TEST transfer event reports a residual larger than the request (fake xHCI model, not hardware)\n");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
 	fx_fault(FX_CUR, FX_F_XFER_RESIDUAL, 1000, 1);
-	xhci_enumerate_ports(&X); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0); clean(); done(); CHECK_EQ(live, 0);
+	er = xhci_enumerate_ports(&X); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(er, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0); clean(); done(); CHECK_EQ(live, 0);
 	printf("MOCK TEST stale transfer event for a TRB we did not enqueue (fake xHCI model, not hardware)\n");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
@@ -257,13 +258,13 @@ static void t_xfer_faults(void)
 		uint32_t ev[4] = { 0xdead0000u, 0, (FX_CC_SUCCESS << 24), (FX_TRB_EV_TRANSFER << 10) | (1u << 16) | (1u << 24) };
 		CHECK_EQ(fx_inject_event_valid(FX_CUR, ev), 0);
 	}
-	xhci_enumerate_ports(&X);
-	NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0); clean(); done(); CHECK_EQ(live, 0);
+	er = xhci_enumerate_ports(&X);
+	NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(er, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0); clean(); done(); CHECK_EQ(live, 0);
 	printf("MOCK TEST transfer completion code error (fake xHCI model, not hardware)\n");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
 	fx_script_xfer(FX_CUR, FX_CC_USB_TRANSACTION, 1);
-	xhci_enumerate_ports(&X); NOINFO(0); CHECK_EQ(n_warn, 1); clean(); done(); CHECK_EQ(live, 0);
+	er = xhci_enumerate_ports(&X); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(er, 1); clean(); done(); CHECK_EQ(live, 0);
 }
 
 static void t_hse(void)
@@ -276,8 +277,9 @@ static void t_hse(void)
 		CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
 		hse_after_info = k;
 		if (!k) fx_fault(FX_CUR, FX_F_HSE, 0, 0);
-		xhci_enumerate_ports(&X);
+		er = xhci_enumerate_ports(&X);
 		hse_after_info = 0;
+		CHECK_EQ(er, -1);                                                 /* controller-wide failure */
 		CHECK_EQ(n_warn, 1);                                              /* one line says why, none per skipped port */
 		CHECK(strstr(last_warn, "host system error") != NULL);
 		CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, k ? 2 : 0);            /* k=1: Enable Slot + Address Device of port 1 only */
@@ -302,7 +304,8 @@ static void t_hse(void)
 			CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
 			if (c[k].script_addr_fail) fx_script_cmd(FX_CUR, FX_TRB_CMD_ADDRESS_DEVICE, FX_CC_USB_TRANSACTION, 1);
 			trig_db0_n = c[k].db0; trig_slot_n = c[k].slot; seen_db0 = seen_slot = 0;
-			xhci_enumerate_ports(&X);
+			er = xhci_enumerate_ports(&X);
+			CHECK_EQ(er, -1);
 			CHECK_EQ(n_warn, 1 + c[k].script_addr_fail);                      /* the HSE line (plus the scripted failure's own line) */
 			CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, c[k].cmds);
 			NOINFO(0); NOINFO(1);
@@ -325,6 +328,26 @@ static void t_mps_update(void)
 	SUITE("invalid bMaxPacketSize0 for the speed");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(12, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 	CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); clean(); done(); CHECK_EQ(live, 0);
+}
+
+static void t_count(void)
+{
+	uint8_t desc[18]; int k;
+	for (k = 0; k < 4; k++) {
+		static const char *nm[4] = { "nothing attached", "two good devices", "one good, one stuck reset, one empty", "two stuck, one good" };
+		static const int want[4] = { 0, 0, 1, 2 };
+		printf("MOCK TEST enumerate_ports count: %s (fake xHCI model, not hardware)\n", nm[k]);
+		fx_cfg_default(&CFG); CFG.max_ports = 4; world(&CFG); desc_for(64, 0, 5, 6, desc);
+		if (k == 1) { fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc); fx_port_attach(FX_CUR, 3, FX_SPEED_HIGH, desc); }
+		if (k == 2) { fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc); fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc); fx_port_set_reset(FX_CUR, 2, FX_PR_NEVER, 50000); }
+		if (k == 3) { fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc); fx_port_set_reset(FX_CUR, 1, FX_PR_FAIL, 0);
+			      fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc); fx_port_set_reset(FX_CUR, 2, FX_PR_NEVER, 50000);
+			      fx_port_attach(FX_CUR, 4, FX_SPEED_HIGH, desc); }
+		CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+		er = xhci_enumerate_ports(&X);
+		CHECK_EQ(er, want[k]);
+		clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
+	}
 }
 
 static void t_multi(void)
@@ -351,6 +374,6 @@ int main(void)
 	arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	CHECK(arena != MAP_FAILED);
 	t_no_device(); t_good(0); t_good(1); t_reset(); t_reset_timing_and_speed(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults(); t_hse();
-	t_mps_update(); t_multi();
+	t_mps_update(); t_count(); t_multi();
 	return FBT_END();
 }
