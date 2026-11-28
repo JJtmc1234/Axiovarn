@@ -11,6 +11,11 @@
 #include <ax/printk.h>
 #include <ax/gdt.h>
 #include <ax/limine.h>
+#ifdef AX_NEG_VERDICT
+#define VERDICT_INSN "\tmovl $1, %r10d\n"   /* mutation: guest reports failure through reboot(2) */
+#else
+#define VERDICT_INSN "\txorl %r10d, %r10d\n"
+#endif
 
 extern volatile struct limine_hhdm_request limine_hhdm_request;
 
@@ -181,7 +186,7 @@ __asm__(
 	"	movl $0xfee1dead, %edi\n"
 	"	movl $672274793, %esi\n"
 	"	movl $0x4321fedc, %edx\n"
-	"	xorl %r10d, %r10d\n"            /* r10 = verdict; the negative control sets it to 1 */
+	VERDICT_INSN                    /* r10 = verdict; --negative sets it to 1 */
 	"	syscall\n"
 	"	movl $22, %edi\n"               /* reboot returned: failure */
 	"fail:	movl $60, %eax\n"            /* exit(edi) */
