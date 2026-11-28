@@ -21,8 +21,8 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-# Appended (not prepended) so tests can shadow siblings via PYTHONPATH.
-sys.path.append(HERE)
+# sys.path[0] is already this script's dir, so the sibling modules in tests/boot
+# always win over PYTHONPATH (siblings cannot be shadowed from outside).
 
 OUTCOMES = ("pass", "fail", "timeout", "crash", "harness_error")
 EXIT_OK, EXIT_FAIL, EXIT_TIMEOUT, EXIT_HARNESS = 0, 1, 2, 3
@@ -46,6 +46,15 @@ def _import_siblings():
     return axv_case, axv_parse
 
 
+def warn_overrides():
+    for var in ("AXV_RUN_SH", "AXV_SUPERVISE"):
+        if os.environ.get(var):
+            print("axv-test: WARNING: %s=%s overrides the real %s; this BYPASSES "
+                  "guard.py's disk-safety checks. Test use only."
+                  % (var, os.environ[var], "runner" if var == "AXV_RUN_SH" else "supervisor"),
+                  file=sys.stderr)
+
+
 def _supervise_cmd():
     return [sys.executable, os.environ.get("AXV_SUPERVISE",
                                            os.path.join(HERE, "supervise.py"))]
@@ -64,8 +73,21 @@ def _result(case, outcome, reason, exit_code=None, dur=0.0, run_dir="",
             "problems": problems or [], "note": note}
 
 
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+
+
+def strip_ansi(text):
+    return _ANSI.sub("", text).replace("\r", "")
+
+
+def banner_only(case):
+    return bool(getattr(case, "expect_banner", None)) and \
+        not getattr(case, "expect_suites", None)
+
+
 def judge_log(case, text, parse):
     """Return (ok, reason, suites, problems) from serial text + expectations."""
+    clean = strip_ansi(text)
     res = parse(text)
     suites = {}
     for name, s in res.suites.items():
@@ -73,7 +95,7 @@ def judge_log(case, text, parse):
                         "pass": s.pass_n, "fail": s.fail_n, "skip": s.skip_n}
     problems = list(res.all_problems() if hasattr(res, "all_problems") else res.problems)
     reasons = []
-    if not res.suites:
+    if not res.suites and not banner_only(case):
         reasons.append("no AXV-TEST output on serial")
     for name, s in res.suites.items():
         if not s.ok:
@@ -82,9 +104,9 @@ def judge_log(case, text, parse):
         if want not in res.suites:
             reasons.append("expected suite %s missing" % want)
     banner = getattr(case, "expect_banner", None)
-    if banner and banner not in text:
+    if banner and banner not in clean:
         reasons.append("expected banner %r not found" % banner)
-    if not res.ok and not reasons:
+    if not res.ok and not reasons and not (banner_only(case) and not res.suites):
         reasons.append("parser reports failure")
     return (not reasons), "; ".join(reasons) or "ok", suites, problems
 
@@ -95,6 +117,9 @@ def prepare_job(case):
     if unresolved:
         return _result(case, "harness_error",
                        "unresolved variable(s) in case: %s" % ", ".join(unresolved))
+    if not (getattr(case, "expect_suites", None) or getattr(case, "expect_banner", None)):
+        return _result(case, "harness_error",
+                       "case has neither expect_suites nor expect_banner (nothing to judge)")
     env = {
         "AXV_IMAGE": str(case.image),
         "AXV_ACCEL": str(getattr(case, "accel", "auto")),
@@ -108,9 +133,13 @@ def prepare_job(case):
     argv = sup + ["--timeout", str(case.timeout), "--run-dir", "{run_dir}"]
     # Guests idle in hlt after END: stop once every expected suite ended.
     # isa-debug-exit codes 0/33 are accepted; other exits are judged below.
+    # Banner-only cases (no suites, e.g. a kernel that just halts) stop as
+    # soon as the banner line appears; supervise matches the regex unanchored.
     n = len(getattr(case, "expect_suites", None) or []) or 1
-    argv += ["--ok-codes", "0,33",
-             "--watch", "{run_dir}/serial.log", "--until-count", str(n)]
+    argv += ["--ok-codes", "0,33", "--watch", "{run_dir}/serial.log",
+             "--until-count", str(n)]
+    if banner_only(case):
+        argv += ["--until-regex", re.escape(case.expect_banner)]
     env["AXV_DEBUG_EXIT"] = "1"
     argv += ["--", _run_sh()]
     return {"name": case.name, "argv": argv, "env": env}
@@ -135,18 +164,38 @@ def judge_case(case, jr, parse):
                        "supervisor/runner harness error (exit %s)" % rc, **kw)
     want = len(getattr(case, "expect_suites", None) or []) or 1
     done = sum(1 for v in suites.values() if v["complete"])
-    completed = done >= want
-    if rc == 124 and not completed:
-        return _result(case, "timeout", "timed out after %ss" % case.timeout, **kw)
-    if rc == 126 and not completed:
-        return _result(case, "crash", "guest crashed or reset-looped (126)", **kw)
-    # Every expected suite ended: the serial log decides (e.g. exit-fail, rc 35).
-    note = None
+    smoke = banner_only(case)
+    completed = (case.expect_banner in strip_ansi(text)) if smoke else done >= want
     if rc == 124:
-        note = "completed_before_timeout_kill"
+        if not completed:
+            return _result(case, "timeout", "timed out after %ss" % case.timeout, **kw)
+        # hlt-then-kill: guest finished but never exited; log decides, visibly.
+        return _verdict(case, ok, reason, smoke, "completed_before_timeout_kill", kw)
+    if rc == 126:
+        # Supervisor says the child exited badly (e.g. isa-debug-exit FAIL = 35)
+        # or crashed. The log must NEVER turn that into a pass.
+        ce = _child_exit(run_dir)
+        why = "guest exited with code %s" % ce if ce not in (None, 0) else \
+            "guest crashed or reset-looped (126)"
+        if completed and ce not in (None, 0):
+            return _result(case, "fail", why + (" after all expected output"), **kw)
+        return _result(case, "crash", why, **kw)
+    return _verdict(case, ok, reason, smoke, None, kw)
+
+
+def _child_exit(run_dir):
+    try:
+        with open(os.path.join(run_dir, "supervise.json")) as f:
+            return json.load(f).get("child_exit")
+    except (OSError, ValueError):
+        return None
+
+
+def _verdict(case, ok, reason, smoke, note, kw):
     if not ok:
         return _result(case, "fail", reason, note=note, **kw)
-    return _result(case, "pass", "ok", note=note, **kw)
+    return _result(case, "pass", "banner-only smoke: banner seen" if smoke else "ok",
+                   note=note, **kw)
 
 
 def run_all(cases, n_jobs, base, parse):
@@ -160,7 +209,10 @@ def run_all(cases, n_jobs, base, parse):
             idx.append(i)
         else:
             results[i] = j
-    for i, jr in zip(idx, axv_parallel.run_jobs(jobs, n_jobs, base)):
+    jrs = axv_parallel.run_jobs(jobs, n_jobs, base) if jobs else []
+    if len(jrs) != len(jobs):
+        raise HarnessError("runner returned %d results for %d jobs" % (len(jrs), len(jobs)))
+    for i, jr in zip(idx, jrs):
         try:
             results[i] = judge_case(cases[i], jr, parse)
         except Exception as e:  # a bug here must not look like a pass
@@ -283,20 +335,29 @@ def main(argv=None):
     except (ImportError, OSError, ValueError) as e:
         print("axv-test: harness error: %s" % e, file=sys.stderr)
         return EXIT_HARNESS
-    results = run_all(cases, n_jobs, base, axv_parse.parse)
-    point_latest(results)
-
-    rc = exit_code(results)
-    report = {"schema": SCHEMA, "ok": rc == EXIT_OK, "run_base": base,
-              "summary": summarize(results),
-              "cases": results}
+    warn_overrides()
+    try:
+        results = run_all(cases, n_jobs, base, axv_parse.parse)
+        point_latest(results)
+        rc = exit_code(results)
+        report = {"schema": SCHEMA, "ok": rc == EXIT_OK, "run_base": base,
+                  "summary": summarize(results), "cases": results}
+        out = json.dumps(report, indent=2) if a.json else None
+        txt = text_report(results)
+    except Exception as e:  # never let a harness bug look like a test failure (1)
+        print("axv-test: harness error: %r" % (e,), file=sys.stderr)
+        return EXIT_HARNESS
     if a.json:
-        print(json.dumps(report, indent=2))
-        print(text_report(results), file=sys.stderr)
+        print(out)
+        print(txt, file=sys.stderr)
     else:
-        print(text_report(results))
+        print(txt)
     return rc
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:  # a traceback must not exit 1 (= test failure)
+        print("axv-test: harness error: %r" % (e,), file=sys.stderr)
+        sys.exit(EXIT_HARNESS)
