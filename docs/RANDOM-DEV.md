@@ -35,6 +35,8 @@ Not present on main when this was written: any devfs code, any character device 
 - The pool seeds at 256 credited bits. Credit is capped at 8 bits per byte and is the caller's claim, never verified.
 - Concurrency: the core has no lock of its own. Callers use `RNG_LOCK`/`RNG_UNLOCK`. The device layer must therefore call only the `ax_rng_*`/`rng_*` entry points and must not hold the lock across a copy to user space.
 
+**Binding rule (L16):** when L07's devfs lands, device `read` must follow what `ax_rng_getrandom` does: same return values, same errors, same refusal to emit insecure bytes. If `ax_rng_getrandom` changes (for example when blocking is implemented), the device follows it; the device layer must not carry its own seed-state logic.
+
 ### 2.2 Chunking
 `ax_rng_getrandom` takes at most 256 bytes. A `read(2)` of any size is served by a loop of at most 256-byte calls into a kernel bounce buffer, each followed by a copy-out, with the bounce buffer wiped after the last chunk. No lock is held across a user copy. A fault on the user buffer after partial output returns the bytes already copied (short read), or `-AX_EFAULT` if none. A signal pending between chunks returns the short count, or `-AX_EINTR` if none (needs only the existing pending-signal check, not a waitqueue). Large reads give up the CPU between chunks so a huge read cannot hold a CPU (scheduler hook; see section 5, N4).
 
