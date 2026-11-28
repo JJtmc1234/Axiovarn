@@ -80,7 +80,7 @@ struct xhci_trb {
 #define XHCI_E_CC        (-3)  /* completion code != success (look at the completion TRB / xhci_cc_name) */
 #define XHCI_E_NOSLOTS   (-4)  /* completion code 9, no device slots available */
 #define XHCI_E_BADARG    (-5)  /* NULL, wrong TRB type, bad size, ring not initialised */
-#define XHCI_E_BUSY      (-6)  /* a previous command is still outstanding after a timeout */
+#define XHCI_E_BUSY      (-6)  /* an earlier command never completed: the command ring is wedged (see xhci_cmd) */
 #define XHCI_E_NOMEM     (-7)  /* ax_dma_alloc failed or placement rule violated */
 #define XHCI_E_PROTO     (-8)  /* controller returned something impossible (slot id out of range, ...) */
 #define XHCI_E_FULL      (-9)  /* ring has no free TRB (see xhci_ring_reclaim) */
@@ -89,6 +89,8 @@ struct xhci_trb {
 const char *xhci_cc_name(u32 cc);          /* never NULL, "unknown" for codes this file does not name */
 int xhci_cc_to_err(u32 cc);                /* 0 for success, XHCI_E_NOSLOTS for 9, XHCI_E_CC otherwise */
 
+/* ALL addresses in this API are BUS addresses (ax_phys_to_bus of the physical address): rings, TRB pointers
+ * returned through trb_phys, event pointers (xhci_xfer_result.trb_phys, completion param). Identity today. */
 /* ---- producer ring (command ring and transfer rings) ------------------------------------ */
 struct xhci_ring;
 /* One segment of ntrbs TRBs (16..256, last one is a Link TRB back to the start with Toggle Cycle),
@@ -96,8 +98,8 @@ struct xhci_ring;
  * Returns NULL on failure. x supplies DMA flags (32-bit memory when the controller lacks AC64). */
 struct xhci_ring *xhci_ring_new(struct ax_xhci *x, u32 ntrbs);
 void xhci_ring_free(struct ax_xhci *x, struct xhci_ring *r);
-u64 xhci_ring_phys(const struct xhci_ring *r);          /* physical address of TRB 0 (initial dequeue ptr) */
-u64 xhci_ring_enq_phys(const struct xhci_ring *r);      /* physical address of the next TRB to be written */
+u64 xhci_ring_phys(const struct xhci_ring *r);          /* BUS address of TRB 0 (what the controller sees; initial dequeue ptr) */
+u64 xhci_ring_enq_phys(const struct xhci_ring *r);      /* BUS address of the next TRB to be written */
 u8  xhci_ring_cycle(const struct xhci_ring *r);         /* producer cycle state for the next TRB */
 u32 xhci_ring_free_trbs(const struct xhci_ring *r);
 /* Write one TRB at the enqueue pointer. The caller passes control WITHOUT the cycle bit (it is
@@ -132,6 +134,7 @@ struct xhci_rings {
 	struct xhci_trb xfer_stash[XHCI_STASH_XFER];
 	u32 xfer_head, xfer_count;
 	/* counters, for tests and logs */
+	bool busy_logged;                      /* the "command ring wedged" line was printed */
 	bool dead_logged;                      /* the "controller dead" line was printed for this episode */
 	u32 n_events, n_cmd_ok, n_cmd_fail, n_timeouts;
 	u32 n_bad_cycle_stop, n_unknown_type, n_stale_cmd, n_bad_ptr, n_bad_slot, n_stash_drop, n_unexpected;
@@ -172,8 +175,11 @@ int xhci_ctrl_check(struct ax_xhci *x, const char *before);
  * code (logged with xhci_cc_name), XHCI_E_TIMEOUT, XHCI_E_BUSY, XHCI_E_PROTO (Enable Slot returned a slot id
  * outside 1..max_slots), XHCI_E_BADARG, XHCI_E_DEAD (controller halted / HSE / gone, checked BEFORE the TRB is
  * enqueued and the doorbell rung, and again on every empty poll pass, so a death after the doorbell returns at once
- * instead of waiting out the timeout). On timeout the command stays pending: the next call first looks for
- * the late completion for up to the timeout; a command that never completes keeps returning XHCI_E_BUSY. */
+ * instead of waiting out the timeout). On timeout the command stays pending and the ring is WEDGED:
+ * stage 1 has no CRCR.CA abort (not testable on the shared fake), so recovery is a controller reset plus
+ * xhci_rings_free/xhci_rings_init, which is W05's call. Every later xhci_cmd gives a late completion one look (no
+ * waiting): if it arrived the ring recovers by itself, otherwise it returns XHCI_E_BUSY at once (one log line), so N
+ * ports cost one timeout, not N. */
 int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *completion);
 
 struct xhci_cmd_result { u8 cc; u8 slot_id; u32 param_lo, param_hi; };

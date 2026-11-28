@@ -48,15 +48,20 @@ crcr-rcs-missing@xhci_ring_phys(r->cmd) | CRCR_RCS@xhci_ring_phys(r->cmd)
 timeout-reports-success@return XHCI_E_TIMEOUT;@return 0;
 completion-code-ignored@int err = xhci_cc_to_err(cc);@int err = 0;
 ring-full-not-checked@if (r->used >= r->n - 1)@if (0)
-boundary-rule-removed@|| ((p & 0xFFFFu) + size) > 0x10000u@
+boundary-rule-removed@|| ((b & 0xFFFFu) + size) > 0x10000u@
 misaligned-pointer-accepted@if (!r->cmd || (p & 15u))@if (!r->cmd)
 link-trb-accepted-as-completion@(u64)(r->cmd->n - 1) * XHCI_TRB_SIZE@(u64)(r->cmd->n) * XHCI_TRB_SIZE
 enable-slot-range-unchecked@if (slot == 0 || slot > x->max_slots_en) {\n\t\t\tr->n_cmd_fail++;@if (0) {\n\t\t\tr->n_cmd_fail++;
 late-completion-not-cleared-in-route@r->cmd_pending_phys = 0;               /* late completion of a timed-out command */@
 pending-not-cleared-on-success@r->cmd_pending_phys = 0;\n\tif (completion)@if (completion)
-busy-check-removed@if (r->cmd_pending_phys) {                     /* an earlier@if (0) {                     /* an earlier
+busy-check-removed@if (r->cmd_pending_phys) {@if (0) {
 bad-slot-transfer-stashed@if (slot == 0 || slot > x->max_slots_en) {\n\t\t\tif (++r->n_bad_slot@if (0) {\n\t\t\tif (++r->n_bad_slot
 stash-overflow-unchecked@if (r->xfer_count >= XHCI_STASH_XFER) {@if (0) {
+wedged-waits-full-timeout@poll_for(x, 0, match_cmd, &r->cmd_pending_phys, &ev)@poll_for(x, r->cmd_timeout_us, match_cmd, &r->cmd_pending_phys, &ev)
+bus-address-not-used@uint64_t b = ax_phys_to_bus(p);@uint64_t b = p;
+port-bound-removed@if (port == 0 || port > x->max_ports) {@if (port == 0) {
+poll-cap-20s@#define POLL_MAX_ITERS 3100000u@#define POLL_MAX_ITERS 1000000u
+free-leaves-regs@if (xhci_rd32(x, x->op_off + XHCI_OP_USBSTS) & XHCI_STS_HCH) {@if (0) {
 dead-check-before-doorbell-removed@if (xhci_ctrl_check(x, "ringing the command doorbell"))@if (0)
 dead-check-in-poll-removed@		if (sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS)))\n			return XHCI_E_DEAD;\n@
 dead-log-every-time@if (r && !r->dead_logged) {@if (r) {

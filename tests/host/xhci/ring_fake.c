@@ -15,11 +15,15 @@ struct rf *rf_new(void)
 }
 void rf_free(struct rf *f) { free(f); }
 
+/* addresses the driver programs are BUS addresses (ax_phys_to_bus); the host pointer is bus - bus_off */
+#define H(a) ((void *)(uintptr_t)((a) - rfmem.bus_off))
+
 static void ev_load(struct rf *f)             /* learn the event ring from ERSTBA when it is first needed */
 {
 	if (f->ev || !f->erstba) return;
-	const uint32_t *e = (const uint32_t *)(uintptr_t)f->erstba;
-	f->ev = (struct xhci_trb *)(uintptr_t)(((uint64_t)e[1] << 32) | e[0]);
+	const uint32_t *e = (const uint32_t *)H(f->erstba);
+	f->ev_bus = ((uint64_t)e[1] << 32) | e[0];
+	f->ev = (struct xhci_trb *)H(f->ev_bus);
 	f->ev_n = e[2] & 0xFFFF;
 	f->prod = 0; f->pcs = 1;
 }
@@ -29,7 +33,7 @@ int rf_post(struct rf *f, struct xhci_trb t)
 	ev_load(f);
 	if (!f->ev) return -1;
 	uint32_t next = (f->prod + 1) % f->ev_n;
-	uint64_t deq_idx = f->erdp ? ((f->erdp & ~0xFULL) - (uint64_t)(uintptr_t)f->ev) / 16 : 0;
+	uint64_t deq_idx = f->erdp ? ((f->erdp & ~0xFULL) - f->ev_bus) / 16 : 0;
 	if (next == deq_idx) { f->n_ev_full++; return -1; }       /* never overwrite what the driver has not consumed */
 	struct xhci_trb *p = &f->ev[f->prod];
 	p->param_lo = t.param_lo; p->param_hi = t.param_hi; p->status = t.status;
@@ -65,7 +69,7 @@ static void run_cmd_ring(struct rf *f)
 {
 	if (!f->cmd_armed) return;
 	for (int guard = 0; guard < 4096; guard++) {
-		volatile struct xhci_trb *t = (volatile struct xhci_trb *)(uintptr_t)f->cdeq;
+		volatile struct xhci_trb *t = (volatile struct xhci_trb *)H(f->cdeq);
 		if ((int)(t->control & 1) != f->ccs) { f->n_cmd_stalls++; return; }   /* the controller sees no new TRB */
 		uint32_t type = XHCI_TRB_TYPE(t->control);
 		if (type == XHCI_TRB_LINK) {
@@ -125,7 +129,7 @@ static void hw_write(void *ctx, uint32_t off, uint8_t width, uint64_t val)
 	if (off == RTOFF + 0x3C) {
 		f->erdp = (f->erdp & 0xFFFFFFFFULL) | ((uint64_t)v << 32);
 		if (f->ev) {
-			uint64_t p = f->erdp & ~0xFULL, b = (uint64_t)(uintptr_t)f->ev;
+			uint64_t p = f->erdp & ~0xFULL, b = f->ev_bus;
 			if (p < b || p >= b + (uint64_t)f->ev_n * 16) f->n_erdp_outside++;
 		}
 		return;
@@ -155,7 +159,7 @@ void rf_attach(struct rf *f, struct ax_xhci *x)
 	f->hw.read = hw_read; f->hw.write = hw_write; f->hw.delay_us = hw_delay; f->hw.now_us = hw_now; f->hw.ctx = f;
 	x->hw = &f->hw;
 	x->op_off = OPOFF; x->rt_off = RTOFF; x->db_off = DBOFF;
-	x->max_slots = 8; x->max_slots_en = 8; x->ac64 = true;
+	x->max_slots = 8; x->max_slots_en = 8; x->max_ports = 255; x->ac64 = true;
 	x->mmio_len = 0x10000;
 }
 

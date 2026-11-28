@@ -21,13 +21,13 @@
 #define RING_MIN_TRBS  16u
 #define RING_MAX_TRBS  256u             /* one 4 KiB segment: aligned, so it cannot cross 64 KiB */
 #define POLL_STEP_US   20u
-#define POLL_MAX_ITERS 1000000u         /* hard cap whatever the timeout is */
+#define POLL_MAX_ITERS 3100000u         /* hard cap, above the longest accepted timeout (60 s = 3 000 000 steps of 20 us) */
 #define CMD_TIMEOUT_US 5000000u
 #define LOG_LIMIT      8u               /* oddities logged per kind, after that only counted */
 
 struct xhci_ring {
 	struct xhci_trb *trbs;
-	u64 phys;
+	u64 phys;       /* BUS address of TRB 0 (what the controller sees) */
 	u32 n;          /* TRBs including the Link TRB at n-1 */
 	u32 enq;        /* index of the next TRB to write, always < n-1 */
 	u32 used;       /* TRBs written since the last reclaim */
@@ -43,20 +43,24 @@ static u32 dma_flags(const struct ax_xhci *x)
 	return x->ac64 ? 0u : AX_DMA_32BIT;
 }
 
-/* Allocate zeroed 64-byte aligned memory that does not cross a 64 KiB boundary (xHCI 4.9, 6.5). */
-static void *ring_mem(const struct ax_xhci *x, size_t size, u64 *phys)
+/* Allocate zeroed 64-byte aligned memory that does not cross a 64 KiB boundary (xHCI 4.9, 6.5). *bus receives the
+ * address the CONTROLLER must use (ax_phys_to_bus of the physical address, identity today, different behind an
+ * IOMMU); everything this file programs into a register, a Link TRB, an ERST entry or compares with an event
+ * pointer is such a bus address. The CPU keeps using the virtual pointer. */
+static void *ring_mem(const struct ax_xhci *x, size_t size, u64 *bus)
 {
 	uint64_t p = 0;                                 /* the DMA API uses uint64_t (unsigned long), u64 is long long */
 	void *v = ax_dma_alloc_flags(size, 64, dma_flags(x), &p);
 	if (!v)
 		return NULL;
-	if ((p & 63u) || ((p & 0xFFFFu) + size) > 0x10000u) {
-		printk("xhci: ring memory at 0x%llx size %zu violates alignment/64K rule\n",
-		       (unsigned long long)p, size);
+	uint64_t b = ax_phys_to_bus(p);
+	if ((p & 63u) || (b & 63u) || ((b & 0xFFFFu) + size) > 0x10000u) {
+		printk("xhci: ring memory at bus 0x%llx size %zu violates the alignment/64K rule\n",
+		       (unsigned long long)b, size);
 		ax_dma_free(v, size);
 		return NULL;
 	}
-	*phys = p;
+	*bus = b;
 	return v;
 }
 
@@ -220,6 +224,13 @@ void xhci_rings_free(struct ax_xhci *x)
 	if (!x || !x->rings)
 		return;
 	struct xhci_rings *r = XHCI_RINGS(x);
+	if (xhci_rd32(x, x->op_off + XHCI_OP_USBSTS) & XHCI_STS_HCH) {
+		/* halted: stop the controller pointing at memory we are about to free */
+		xhci_wr64(x, x->op_off + OP_CRCR, 0);
+		xhci_wr32(x, x->rt_off + IR_ERSTSZ, 0);
+		xhci_wr64(x, x->rt_off + IR_ERDP, 0);
+		xhci_wr64(x, x->rt_off + IR_ERSTBA, 0);
+	}
 	xhci_ring_free(x, r->cmd);
 	if (r->ev)
 		ax_dma_free(r->ev, (size_t)r->ev_n * XHCI_TRB_SIZE);
@@ -285,7 +296,7 @@ u32 xhci_event_route(struct ax_xhci *x, const struct xhci_trb *ev)
 	switch (type) {
 	case XHCI_EV_PORT_STATUS: {
 		u32 port = (ev->param_lo >> 24) & 0xFFu;
-		if (port == 0) {
+		if (port == 0 || port > x->max_ports) {          /* a port the controller does not have */
 			r->n_unexpected++;
 			break;
 		}
@@ -441,12 +452,20 @@ int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *comp
 	struct xhci_trb ev;
 	if (xhci_ctrl_check(x, "ringing the command doorbell"))
 		return XHCI_E_DEAD;                    /* nothing enqueued, doorbell untouched */
-	if (r->cmd_pending_phys) {                     /* an earlier command timed out: wait for its late completion */
-		int pr = poll_for(x, r->cmd_timeout_us, match_cmd, &r->cmd_pending_phys, &ev);
-		if (pr == XHCI_E_DEAD)
+	if (r->cmd_pending_phys) {
+		/* An earlier command timed out and the ring is wedged (no CRCR.CA abort in stage 1: the controller must
+		 * be reset and the rings re-created, W05's call). Give a late completion ONE look (no waiting), then fail
+		 * at once: N ports must not cost N x timeout. */
+		int pr = poll_for(x, 0, match_cmd, &r->cmd_pending_phys, &ev);
+		if (pr == XHCI_E_DEAD) {
+			xhci_ctrl_check(x, "checking an earlier command");   /* logs once */
 			return XHCI_E_DEAD;
+		}
 		if (pr == 0) {
-			printk("xhci: command ring still busy with an earlier command\n");
+			if (!r->busy_logged) {
+				r->busy_logged = true;
+				printk("xhci: command ring wedged by a command that never completed, reset the controller\n");
+			}
 			return XHCI_E_BUSY;
 		}
 		r->cmd_pending_phys = 0;

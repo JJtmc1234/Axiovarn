@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* MOCK: xhci_ring.c against a minimal fake xHCI controller (ring_fake.c). Not hardware. Owner: L01-W06. */
+/* AXSRC: kernel/drivers/usb/xhci_ring.c tests/host/xhci/ring_mem.c tests/host/xhci/ring_fake.c */
+/* AXFLAGS: -Ikernel/drivers/usb */
 #include <stdio.h>
 #include <string.h>
 #include <ax/dma.h>
@@ -13,9 +15,10 @@ static int pass_n, fail_n;
 
 struct T { struct rf *f; struct ax_xhci x; struct xhci_rings *r; };
 
+static uint64_t g_bus_off;                                    /* survives rfmem_reset: set by a test that wants bus != phys */
 static int setup(struct T *t, u32 cmd_n, u32 ev_n)
 {
-	rfmem_reset();
+	rfmem_reset(); rfmem.bus_off = g_bus_off;
 	t->f = rf_new();
 	rf_attach(t->f, &t->x);
 	int rc = xhci_rings_init(&t->x, cmd_n, ev_n);
@@ -250,7 +253,7 @@ static void test_timeout(void)
 	u64 late = t.r->cmd_pending_phys;
 	unsigned long d0 = t.f->delay_calls;
 	CHECK_EQ(noop(&t, NULL), XHCI_E_BUSY);                         /* the earlier command is still outstanding */
-	CHECK_EQ(t.f->delay_calls - d0, 51);
+	CHECK(t.f->delay_calls - d0 <= 2);                             /* ...and the ring is known to be wedged: no second timeout */
 	CHECK_EQ(t.f->n_cmds, 1);                                      /* and the second command was NOT submitted */
 	CHECK_EQ(t.f->n_db0, 1);
 	CHECK_EQ(rf_post(t.f, ev_of(XHCI_EV_CMD_COMPLETE, 0, 0, 1, late)), 0);   /* the controller finally answers */
@@ -278,7 +281,7 @@ static void test_timeout(void)
 	t.r->cmd_timeout_us = 0xFFFFFFFFu;
 	t.f->swallow_n = 1; d1 = t.f->delay_calls;
 	CHECK_EQ(noop(&t, NULL), XHCI_E_TIMEOUT);
-	CHECK(t.f->delay_calls - d1 <= 1000000);
+	CHECK(t.f->delay_calls - d1 <= 3100000);                       /* iteration cap above the 60 s maximum */
 	teardown(&t);
 }
 
@@ -495,6 +498,38 @@ static void test_dead_controller(void)
 	teardown(&t);
 }
 
+static void test_review_fixes(void)
+{
+	printf(" bus addresses, port bound, long timeout, free clears registers\n");
+	struct T t; struct xhci_trb comp;
+	/* bus != phys: the controller must be given bus addresses everywhere */
+	g_bus_off = 1ull << 32;
+	setup(&t, 16, 16);
+	for (int i = 0; i < 40; i++) CHECK_EQ(noop(&t, &comp), 0);     /* wraps both rings; Link TRB and events use bus addresses */
+	CHECK(xhci_ring_phys(t.r->cmd) >= (1ull << 32));
+	teardown(&t); g_bus_off = 0; rfmem.bus_off = 0;
+
+	/* port id above MaxPorts is not recorded */
+	setup(&t, 16, 16); t.x.max_ports = 4;
+	rf_post(t.f, ev_of(XHCI_EV_PORT_STATUS, 0, 0, 1, (u64)200 << 24));
+	rf_post(t.f, ev_of(XHCI_EV_PORT_STATUS, 0, 0, 1, (u64)4 << 24));
+	xhci_events_drain(&t.x);
+	u8 ports[8]; CHECK_EQ(xhci_port_events_take(&t.x, ports, 8), 1); CHECK_EQ(ports[0], 4);
+
+	/* a 30 s timeout really waits 30 s (no silent cut at 20 s) */
+	struct xhci_cmd_result res; t.f->swallow_n = 1;
+	unsigned long d0 = t.f->delay_calls;
+	CHECK_EQ(xhci_cmd_submit(&t.x, 0, 0, XHCI_TRB_MK(XHCI_CMD_NOOP, 0), &res, 30000), XHCI_E_TIMEOUT);
+	CHECK(t.f->delay_calls - d0 >= 1400000);                       /* 30 s / 20 us = 1.5 M steps */
+	teardown(&t);
+
+	/* freeing halted rings clears CRCR/ERSTBA/ERDP */
+	setup(&t, 16, 16); t.f->usbsts = 1;
+	xhci_rings_free(&t.x);
+	CHECK_EQ(t.f->erstba, 0); CHECK_EQ(t.f->erdp, 0);
+	rf_free(t.f);
+}
+
 int main(void)
 {
 	printf("MOCK TEST xhci_ring (fake xHCI controller model, not hardware)\n");
@@ -508,6 +543,7 @@ int main(void)
 	test_unexpected_events();
 	test_ring_api();
 	test_dead_controller();
+	test_review_fixes();
 	printf("MOCK TEST result: %d checks passed, %d failed\n", pass_n, fail_n);
 	return fail_n ? 1 : 0;
 }

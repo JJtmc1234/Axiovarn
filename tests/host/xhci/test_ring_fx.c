@@ -34,7 +34,7 @@ static int env_up(struct E *e, const struct fx_cfg *cfg, u32 cmd_n, u32 ev_n)
 	x->hw = &e->hw;
 	x->op_off = e->hw.read(e->hw.ctx, 0, 1);
 	x->db_off = RD(e, 0x14); x->rt_off = RD(e, 0x18);
-	x->max_slots = RD(e, 4) & 0xFF; x->max_slots_en = x->max_slots;
+	x->max_slots = RD(e, 4) & 0xFF; x->max_slots_en = x->max_slots; x->max_ports = (RD(e, 4) >> 24) & 0xFF;
 	x->ac64 = RD(e, 0x10) & 1; x->mmio_len = 0x10000;
 	WR(e, x->op_off + FX_USBCMD, FX_CMD_HCRST);                 /* reset like W05's core does, then the rest */
 	for (int i = 0; i < 1000 && (RD(e, x->op_off + FX_USBCMD) & FX_CMD_HCRST); i++) e->hw.delay_us(e->hw.ctx, 10);
@@ -154,12 +154,12 @@ int main(void)
 
 	/* other events while a command runs: nothing is lost */
 	CHECK_EQ(env_up(&e, &cfg, 16, 64), 0);
-	uint32_t psc[4] = { 7u << 24, 0, 0x01000000u, XHCI_TRB_MK(XHCI_EV_PORT_STATUS, 0) };
+	uint32_t psc[4] = { 3u << 24, 0, 0x01000000u, XHCI_TRB_MK(XHCI_EV_PORT_STATUS, 0) };
 	uint32_t xfer[4] = { 0x1000, 0, 0x01000000u, XHCI_TRB_MK(XHCI_EV_TRANSFER, 0) | (2u << 24) | (3u << 16) };
 	CHECK_EQ(fx_inject_event_valid(e.fx, psc), 0);
 	CHECK_EQ(fx_inject_event_valid(e.fx, xfer), 0);
 	CHECK_EQ(noop(&e, &c), 0);
-	u8 ports[4]; CHECK_EQ(xhci_port_events_take(&e.x, ports, 4), 1); CHECK_EQ(ports[0], 7);
+	u8 ports[4]; CHECK_EQ(xhci_port_events_take(&e.x, ports, 4), 1); CHECK_EQ(ports[0], 3);
 	struct xhci_xfer_result xr;
 	CHECK_EQ(xhci_xfer_wait(&e.x, 2, 3, &xr, 1), 0);
 	CHECK_EQ(xr.trb_phys, 0x1000);

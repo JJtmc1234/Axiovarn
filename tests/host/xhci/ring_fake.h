@@ -22,7 +22,7 @@ struct rf {
 	/* command ring consumer */
 	uint64_t cdeq; int ccs; int cmd_armed;
 	/* event ring producer */
-	struct xhci_trb *ev; uint32_t ev_n, prod; int pcs;
+	struct xhci_trb *ev; uint64_t ev_bus; uint32_t ev_n, prod; int pcs;
 	/* knobs */
 	int script_cc, script_cc_n;       /* next n commands complete with this code */
 	int swallow_n;                    /* next n completions are never posted (timeout) */

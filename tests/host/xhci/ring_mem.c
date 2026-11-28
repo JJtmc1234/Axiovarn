@@ -56,3 +56,6 @@ void printk(const char *fmt, ...)
 
 /* The kernel path of xhci_core.h (no hw hooks) must never run in a host test: fail loudly if it does. */
 void ax_udelay(uint32_t us) { (void)us; fprintf(stderr, "MOCK: ax_udelay called, the test is not using the hw hooks\n"); abort(); }
+
+/* Identity unless a test sets rfmem.bus_off. Weak so a test that wants its own mapping (W13's) can define it. */
+__attribute__((weak)) uint64_t ax_phys_to_bus(uint64_t phys) { return phys + rfmem.bus_off; }
