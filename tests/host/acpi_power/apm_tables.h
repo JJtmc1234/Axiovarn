@@ -351,6 +351,10 @@ static inline size_t apm_build_dsdt(uint8_t *buf, size_t cap, const struct apm_d
 	default:
 		break;
 	}
+	/* ACPI PM1 control: SLP_TYPx is bits 12:10, 3 bits wide, so an _S5_ value above 7 can never be written
+	 * to the register. A table carrying one is not usable (spec expectation, ACPI 6.x section 4.8.3.2.1). */
+	if (ex.found != APM_FOUND_NO && (c->slp_a > 7 || c->slp_b > 7))
+		ex = (struct apm_expect){ APM_FOUND_NO, 0, 0, "SLP_TYP above 7 does not fit the 3-bit register field" };
 	if (cut) {
 		n = cut;
 		ex = (struct apm_expect){ APM_FOUND_NO, 0, 0, "truncated _S5_ package" };
