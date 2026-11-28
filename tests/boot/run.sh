@@ -53,7 +53,9 @@ extra=("$@")
 [ -n "$iso$kernel$disk" ] || die "need --iso, --kernel or --disk (or AXV_IMAGE)"
 img=${iso:-${kernel:-$disk}}
 case $fwtype in uefi|bios) ;; *) die "bad --firmware: $fwtype (uefi|bios)" ;; esac
-[ -n "$kernel" ] && [ "$fwtype" = bios ] && die "--kernel needs --firmware uefi"
+if [ -n "$kernel" ] && [ "$fwtype" = uefi ] && [ "$(head -c4 -- "$kernel" | od -An -c | tr -d ' ')" = '177ELF' ]; then
+  die "--kernel $kernel is an ELF (multiboot) image: -kernel loads it only through SeaBIOS, OVMF/UEFI cannot boot it. Use --firmware bios, or boot an ISO with --iso under UEFI."
+fi
 [ -f "$img" ] || die "not a regular file: $img"
 img=$(realpath -- "$img")
 case $img in /dev/*) die "refusing device path: $img" ;; esac
@@ -143,4 +145,10 @@ while :; do
   # wait returns >128 when interrupted by a trapped signal; loop until qemu is really gone
   kill -0 "$qpid" 2>/dev/null || break
 done
+# qemu exits 1 when it cannot start (bad option, unusable path, ...). A guest never causes
+# that (isa-debug-exit gives odd codes >= 33), so with an empty serial log call it a harness error.
+if [ "$rc" = 1 ] && [ ! -s "$AXV_SERIAL_LOG" ]; then
+  echo "run.sh: qemu failed to start (exit 1, no serial output); harness error" >&2
+  exit 125
+fi
 exit "$rc"
