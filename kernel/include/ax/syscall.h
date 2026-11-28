@@ -1,0 +1,417 @@
+/* Axiovarn syscall ABI, x86-64. Spec: docs/SYSCALL-ABI.md. Shared by kernel and userspace.
+ * Linux-compatible subset uses Linux x86-64 numbers and errno values unchanged.
+ * Verified against the host's Linux headers by userspace/tests/abi-check. */
+#ifndef AX_SYSCALL_H
+#define AX_SYSCALL_H
+
+/* Register convention: `syscall` instruction. rax = number; args rdi, rsi, rdx, r10, r8, r9.
+ * Return in rax: value, or -errno when rax is in [-4095, -1]. rcx and r11 are clobbered. */
+#define AX_SYSCALL_MAX_ARGS 6
+#define AX_MAX_ERRNO 4095
+
+/* Limits shared by kernel and libc (Linux values). */
+#define AX_PATH_MAX 4096   /* including the terminating NUL */
+#define AX_NAME_MAX 255    /* one path component, excluding NUL */
+
+/* Number space. 0..511 Linux-compatible (only the subset below may be implemented).
+ * 512..4095 reserved, always ENOSYS. 4096..8191 Axiovarn native. Above: reserved. */
+#define AX_SYS_LINUX_FIRST   0
+#define AX_SYS_LINUX_LAST    511
+#define AX_SYS_NATIVE_FIRST  4096
+#define AX_SYS_NATIVE_LAST   8191
+#define AX_SYS_NATIVE_BASE   AX_SYS_NATIVE_FIRST
+#define AX_SYS_MAX           AX_SYS_NATIVE_LAST /* highest number the dispatcher accepts */
+
+/* X(name, number). Linux-compatible subset. Name is the Linux name without __NR_. */
+#define AX_LINUX_SYSCALLS(X) \
+    X(read, 0) \
+    X(write, 1) \
+    X(open, 2) \
+    X(close, 3) \
+    X(stat, 4) \
+    X(fstat, 5) \
+    X(lstat, 6) \
+    X(poll, 7) \
+    X(lseek, 8) \
+    X(mmap, 9) \
+    X(mprotect, 10) \
+    X(munmap, 11) \
+    X(brk, 12) \
+    X(rt_sigaction, 13) \
+    X(rt_sigprocmask, 14) \
+    X(rt_sigreturn, 15) \
+    X(ioctl, 16) \
+    X(pread64, 17) \
+    X(pwrite64, 18) \
+    X(readv, 19) \
+    X(writev, 20) \
+    X(access, 21) \
+    X(pipe, 22) \
+    X(select, 23) \
+    X(sched_yield, 24) \
+    X(mremap, 25) \
+    X(madvise, 28) \
+    X(dup, 32) \
+    X(dup2, 33) \
+    X(nanosleep, 35) \
+    X(getpid, 39) \
+    X(clone, 56) \
+    X(fork, 57) \
+    X(vfork, 58) \
+    X(execve, 59) \
+    X(exit, 60) \
+    X(wait4, 61) \
+    X(kill, 62) \
+    X(uname, 63) \
+    X(fcntl, 72) \
+    X(flock, 73) \
+    X(fsync, 74) \
+    X(ftruncate, 77) \
+    X(getdents, 78) \
+    X(getcwd, 79) \
+    X(chdir, 80) \
+    X(fchdir, 81) \
+    X(rename, 82) \
+    X(mkdir, 83) \
+    X(rmdir, 84) \
+    X(creat, 85) \
+    X(link, 86) \
+    X(unlink, 87) \
+    X(symlink, 88) \
+    X(readlink, 89) \
+    X(chmod, 90) \
+    X(fchmod, 91) \
+    X(chown, 92) \
+    X(fchown, 93) \
+    X(lchown, 94) \
+    X(umask, 95) \
+    X(gettimeofday, 96) \
+    X(getrlimit, 97) \
+    X(getrusage, 98) \
+    X(times, 100) \
+    X(getuid, 102) \
+    X(getgid, 104) \
+    X(setuid, 105) \
+    X(setgid, 106) \
+    X(geteuid, 107) \
+    X(getegid, 108) \
+    X(setpgid, 109) \
+    X(getppid, 110) \
+    X(getpgrp, 111) \
+    X(setsid, 112) \
+    X(setreuid, 113) \
+    X(setregid, 114) \
+    X(getgroups, 115) \
+    X(setgroups, 116) \
+    X(getpgid, 121) \
+    X(getsid, 124) \
+    X(sigaltstack, 131) \
+    X(arch_prctl, 158) \
+    X(gettid, 186) \
+    X(futex, 202) \
+    X(set_tid_address, 218) \
+    X(getdents64, 217) \
+    X(clock_gettime, 228) \
+    X(clock_getres, 229) \
+    X(clock_nanosleep, 230) \
+    X(exit_group, 231) \
+    X(openat, 257) \
+    X(mkdirat, 258) \
+    X(unlinkat, 263) \
+    X(renameat, 264) \
+    X(newfstatat, 262) \
+    X(readlinkat, 267) \
+    X(faccessat, 269) \
+    X(fchmodat, 268) \
+    X(set_robust_list, 273) \
+    X(pipe2, 293) \
+    X(dup3, 292) \
+    X(prlimit64, 302) \
+    X(getrandom, 318) \
+    X(reboot, 169)
+
+
+/* Native range. Empty for now. X(name, number), numbers from AX_SYS_NATIVE_FIRST. */
+#define AX_NATIVE_SYSCALLS(X)
+
+enum {
+#define AX_X_ENUM(name, nr) AX_SYS_##name = nr,
+    AX_LINUX_SYSCALLS(AX_X_ENUM)
+#undef AX_X_ENUM
+};
+
+/* errno values: identical to Linux x86-64. X(name, number). */
+#define AX_ERRNOS(X) \
+    X(EPERM, 1) \
+    X(ENOENT, 2) \
+    X(ESRCH, 3) \
+    X(EINTR, 4) \
+    X(EIO, 5) \
+    X(ENXIO, 6) \
+    X(E2BIG, 7) \
+    X(ENOEXEC, 8) \
+    X(EBADF, 9) \
+    X(ECHILD, 10) \
+    X(EAGAIN, 11) \
+    X(ENOMEM, 12) \
+    X(EACCES, 13) \
+    X(EFAULT, 14) \
+    X(ENOTBLK, 15) \
+    X(EBUSY, 16) \
+    X(EEXIST, 17) \
+    X(EXDEV, 18) \
+    X(ENODEV, 19) \
+    X(ENOTDIR, 20) \
+    X(EISDIR, 21) \
+    X(EINVAL, 22) \
+    X(ENFILE, 23) \
+    X(EMFILE, 24) \
+    X(ENOTTY, 25) \
+    X(ETXTBSY, 26) \
+    X(EFBIG, 27) \
+    X(ENOSPC, 28) \
+    X(ESPIPE, 29) \
+    X(EROFS, 30) \
+    X(EMLINK, 31) \
+    X(EPIPE, 32) \
+    X(EDOM, 33) \
+    X(ERANGE, 34) \
+    X(EDEADLK, 35) \
+    X(ENAMETOOLONG, 36) \
+    X(ENOLCK, 37) \
+    X(ENOSYS, 38) \
+    X(ENOTEMPTY, 39) \
+    X(ELOOP, 40) \
+    X(ENOMSG, 42) \
+    X(EIDRM, 43) \
+    X(ECHRNG, 44) \
+    X(EL2NSYNC, 45) \
+    X(EL3HLT, 46) \
+    X(EL3RST, 47) \
+    X(ELNRNG, 48) \
+    X(EUNATCH, 49) \
+    X(ENOCSI, 50) \
+    X(EL2HLT, 51) \
+    X(EBADE, 52) \
+    X(EBADR, 53) \
+    X(EXFULL, 54) \
+    X(ENOANO, 55) \
+    X(EBADRQC, 56) \
+    X(EBADSLT, 57) \
+    X(EBFONT, 59) \
+    X(ENOSTR, 60) \
+    X(ENODATA, 61) \
+    X(ETIME, 62) \
+    X(ENOSR, 63) \
+    X(ENONET, 64) \
+    X(ENOPKG, 65) \
+    X(EREMOTE, 66) \
+    X(ENOLINK, 67) \
+    X(EADV, 68) \
+    X(ESRMNT, 69) \
+    X(ECOMM, 70) \
+    X(EPROTO, 71) \
+    X(EMULTIHOP, 72) \
+    X(EDOTDOT, 73) \
+    X(EBADMSG, 74) \
+    X(EOVERFLOW, 75) \
+    X(ENOTUNIQ, 76) \
+    X(EBADFD, 77) \
+    X(EREMCHG, 78) \
+    X(ELIBACC, 79) \
+    X(ELIBBAD, 80) \
+    X(ELIBSCN, 81) \
+    X(ELIBMAX, 82) \
+    X(ELIBEXEC, 83) \
+    X(EILSEQ, 84) \
+    X(ERESTART, 85) \
+    X(ESTRPIPE, 86) \
+    X(EUSERS, 87) \
+    X(ENOTSOCK, 88) \
+    X(EDESTADDRREQ, 89) \
+    X(EMSGSIZE, 90) \
+    X(EPROTOTYPE, 91) \
+    X(ENOPROTOOPT, 92) \
+    X(EPROTONOSUPPORT, 93) \
+    X(ESOCKTNOSUPPORT, 94) \
+    X(EOPNOTSUPP, 95) \
+    X(EPFNOSUPPORT, 96) \
+    X(EAFNOSUPPORT, 97) \
+    X(EADDRINUSE, 98) \
+    X(EADDRNOTAVAIL, 99) \
+    X(ENETDOWN, 100) \
+    X(ENETUNREACH, 101) \
+    X(ENETRESET, 102) \
+    X(ECONNABORTED, 103) \
+    X(ECONNRESET, 104) \
+    X(ENOBUFS, 105) \
+    X(EISCONN, 106) \
+    X(ENOTCONN, 107) \
+    X(ESHUTDOWN, 108) \
+    X(ETOOMANYREFS, 109) \
+    X(ETIMEDOUT, 110) \
+    X(ECONNREFUSED, 111) \
+    X(EHOSTDOWN, 112) \
+    X(EHOSTUNREACH, 113) \
+    X(EALREADY, 114) \
+    X(EINPROGRESS, 115) \
+    X(ESTALE, 116) \
+    X(EUCLEAN, 117) \
+    X(ENOTNAM, 118) \
+    X(ENAVAIL, 119) \
+    X(EISNAM, 120) \
+    X(EREMOTEIO, 121) \
+    X(EDQUOT, 122) \
+    X(ENOMEDIUM, 123) \
+    X(EMEDIUMTYPE, 124) \
+    X(ECANCELED, 125) \
+    X(ENOKEY, 126) \
+    X(EKEYEXPIRED, 127) \
+    X(EKEYREVOKED, 128) \
+    X(EKEYREJECTED, 129) \
+    X(EOWNERDEAD, 130) \
+    X(ENOTRECOVERABLE, 131) \
+    X(ERFKILL, 132) \
+    X(EHWPOISON, 133) \
+    X(EFTYPE, 134)
+
+
+/* Plain macros, not an enum, so other headers may repeat an identical #define (legal C)
+ * in any include order. The values must stay equal to AX_ERRNOS above (abi-check verifies). */
+#define AX_EPERM 1
+#define AX_ENOENT 2
+#define AX_ESRCH 3
+#define AX_EINTR 4
+#define AX_EIO 5
+#define AX_ENXIO 6
+#define AX_E2BIG 7
+#define AX_ENOEXEC 8
+#define AX_EBADF 9
+#define AX_ECHILD 10
+#define AX_EAGAIN 11
+#define AX_ENOMEM 12
+#define AX_EACCES 13
+#define AX_EFAULT 14
+#define AX_ENOTBLK 15
+#define AX_EBUSY 16
+#define AX_EEXIST 17
+#define AX_EXDEV 18
+#define AX_ENODEV 19
+#define AX_ENOTDIR 20
+#define AX_EISDIR 21
+#define AX_EINVAL 22
+#define AX_ENFILE 23
+#define AX_EMFILE 24
+#define AX_ENOTTY 25
+#define AX_ETXTBSY 26
+#define AX_EFBIG 27
+#define AX_ENOSPC 28
+#define AX_ESPIPE 29
+#define AX_EROFS 30
+#define AX_EMLINK 31
+#define AX_EPIPE 32
+#define AX_EDOM 33
+#define AX_ERANGE 34
+#define AX_EDEADLK 35
+#define AX_ENAMETOOLONG 36
+#define AX_ENOLCK 37
+#define AX_ENOSYS 38
+#define AX_ENOTEMPTY 39
+#define AX_ELOOP 40
+#define AX_ENOMSG 42
+#define AX_EIDRM 43
+#define AX_ECHRNG 44
+#define AX_EL2NSYNC 45
+#define AX_EL3HLT 46
+#define AX_EL3RST 47
+#define AX_ELNRNG 48
+#define AX_EUNATCH 49
+#define AX_ENOCSI 50
+#define AX_EL2HLT 51
+#define AX_EBADE 52
+#define AX_EBADR 53
+#define AX_EXFULL 54
+#define AX_ENOANO 55
+#define AX_EBADRQC 56
+#define AX_EBADSLT 57
+#define AX_EBFONT 59
+#define AX_ENOSTR 60
+#define AX_ENODATA 61
+#define AX_ETIME 62
+#define AX_ENOSR 63
+#define AX_ENONET 64
+#define AX_ENOPKG 65
+#define AX_EREMOTE 66
+#define AX_ENOLINK 67
+#define AX_EADV 68
+#define AX_ESRMNT 69
+#define AX_ECOMM 70
+#define AX_EPROTO 71
+#define AX_EMULTIHOP 72
+#define AX_EDOTDOT 73
+#define AX_EBADMSG 74
+#define AX_EOVERFLOW 75
+#define AX_ENOTUNIQ 76
+#define AX_EBADFD 77
+#define AX_EREMCHG 78
+#define AX_ELIBACC 79
+#define AX_ELIBBAD 80
+#define AX_ELIBSCN 81
+#define AX_ELIBMAX 82
+#define AX_ELIBEXEC 83
+#define AX_EILSEQ 84
+#define AX_ERESTART 85
+#define AX_ESTRPIPE 86
+#define AX_EUSERS 87
+#define AX_ENOTSOCK 88
+#define AX_EDESTADDRREQ 89
+#define AX_EMSGSIZE 90
+#define AX_EPROTOTYPE 91
+#define AX_ENOPROTOOPT 92
+#define AX_EPROTONOSUPPORT 93
+#define AX_ESOCKTNOSUPPORT 94
+#define AX_EOPNOTSUPP 95
+#define AX_EPFNOSUPPORT 96
+#define AX_EAFNOSUPPORT 97
+#define AX_EADDRINUSE 98
+#define AX_EADDRNOTAVAIL 99
+#define AX_ENETDOWN 100
+#define AX_ENETUNREACH 101
+#define AX_ENETRESET 102
+#define AX_ECONNABORTED 103
+#define AX_ECONNRESET 104
+#define AX_ENOBUFS 105
+#define AX_EISCONN 106
+#define AX_ENOTCONN 107
+#define AX_ESHUTDOWN 108
+#define AX_ETOOMANYREFS 109
+#define AX_ETIMEDOUT 110
+#define AX_ECONNREFUSED 111
+#define AX_EHOSTDOWN 112
+#define AX_EHOSTUNREACH 113
+#define AX_EALREADY 114
+#define AX_EINPROGRESS 115
+#define AX_ESTALE 116
+#define AX_EUCLEAN 117
+#define AX_ENOTNAM 118
+#define AX_ENAVAIL 119
+#define AX_EISNAM 120
+#define AX_EREMOTEIO 121
+#define AX_EDQUOT 122
+#define AX_ENOMEDIUM 123
+#define AX_EMEDIUMTYPE 124
+#define AX_ECANCELED 125
+#define AX_ENOKEY 126
+#define AX_EKEYEXPIRED 127
+#define AX_EKEYREVOKED 128
+#define AX_EKEYREJECTED 129
+#define AX_EOWNERDEAD 130
+#define AX_ENOTRECOVERABLE 131
+#define AX_ERFKILL 132
+#define AX_EHWPOISON 133
+#define AX_EFTYPE 134
+#define AX_ENOTSUP AX_EOPNOTSUPP /* glibc alias; Linux has only EOPNOTSUPP (95) */
+#define AX_EWOULDBLOCK AX_EAGAIN
+#define AX_EDEADLOCK AX_EDEADLK
+
+#endif /* AX_SYSCALL_H */
