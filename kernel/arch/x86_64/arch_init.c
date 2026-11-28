@@ -13,19 +13,31 @@
 #include <ax/cpu.h>
 #include "arch_internal.h"
 
+#ifndef AX_ARCH_MM_SELFTEST
+#define AX_ARCH_MM_SELFTEST 0   /* 1: run the mm_nx AXV-TEST suite at boot (needs the gate on) */
+#endif
+
 #if AX_ARCH_ENABLE_INTERRUPTS
 /* These headers come from sibling units not on every tree; only needed when enabled. */
-#include <ax/alloc.h>        /* W06 T005: ax_pmm_init, struct ax_mem_region */
 #include <ax/boot.h>
-#include <ax/early_alloc.h>  /* W06 T005 */
+#include <ax/early_alloc.h>  /* W06 T005: ax_early_alloc_pool */
+#include <ax/mm.h>           /* W06 T005: ax_mm_early_init */
+#include <ax/mm_cpu.h>        /* W05 T005: ax_mm_cpu_probe/init (PAT, EFER.NXE, CR0.WP) */
+#include <ax/paging.h>        /* W06/W02: ax_paging_init */
+#include <ax/mm_nx_test.h>    /* W14: ax_mm_nx_selftest */
 #include <ax/irq.h>
 #include <ax/lapic_timer.h>
+#include <ax/memmap.h>       /* W11: ax_memmap_boot, struct ax_region */
 #include <ax/mmio.h>         /* W06 T005 */
+#include <ax/pmm.h>          /* W04: ax_pmm_init */
 #include <ax/refclk.h>
 #include <ax/time.h>
 #include "madt_glue.h"   /* W06: ax_acpi_madt_init, ax_acpi_apply_nmi */
 #include "lapic.h"       /* W05 (arch-private) */
 #include "pic.h"         /* W04 */
+#ifdef AXV_SELFTEST
+#include "test_axv.h"     /* W13: ax_arch_selftest */
+#endif
 #endif
 
 #include <stdint.h>
@@ -35,15 +47,6 @@
  * init is gated off; it returns NULL, so IOAPIC/xAPIC init fail cleanly instead of faulting. */
 __attribute__((weak)) void *ax_mmio_map(uint64_t phys, size_t len)
 { (void)phys; (void)len; return NULL; }
-
-/* SLICE1 (W15): irq.c (W10) is not in this slice but idt.c always calls ax_irq_dispatch for
- * vectors >= 32. With the hardware path disabled no external interrupt is enabled, so reaching
- * this is a bug: report it loudly. Weak so irq.c's real dispatcher overrides it. */
-__attribute__((weak)) void ax_irq_dispatch(struct ax_regs *r)
-{
-	ax_panic("unexpected interrupt vector %u: IRQ dispatch is not built in this slice",
-	         (unsigned)r->vector);
-}
 
 #if AX_ARCH_ENABLE_INTERRUPTS
 static uint64_t hhdm;
@@ -55,32 +58,13 @@ static void lapic_spurious_irq(struct ax_regs *r, void *arg)
 	lapic_spurious_note();
 }
 
-/* T005 symbols (W06, kernel/mm/): weak references, so the kernel links before they exist;
+/* T005 symbols (W06/W04, kernel/mm/): weak references, so the kernel links before they exist;
  * if absent the T005 block in arch_init() is skipped with a log line. */
-extern __typeof__(ax_early_alloc_init) ax_early_alloc_init __attribute__((weak));
-extern __typeof__(ax_mmio_init) ax_mmio_init __attribute__((weak));
+extern __typeof__(ax_mm_early_init) ax_mm_early_init __attribute__((weak));
+extern __typeof__(ax_mm_cpu_init) ax_mm_cpu_init __attribute__((weak));   /* W05, T005 */
+extern __typeof__(ax_mm_cpu_probe) ax_mm_cpu_probe __attribute__((weak));
+extern __typeof__(ax_phys_map_ro) ax_phys_map_ro __attribute__((weak));   /* W06; see madt_glue.c */
 extern __typeof__(ax_pmm_init) ax_pmm_init __attribute__((weak));
-
-#define AX_MAX_REGIONS 128
-
-/* Convert L06's memmap (ax/boot.h) into W06's region list. ASSUMES W06 renames its
- * ax_mem_kind enumerators to AX_MEMK_* : today alloc.h and boot.h both define AX_MEM_USABLE
- * etc. and cannot be included together. The numeric values are identical by design. */
-static size_t build_regions(struct ax_mem_region *out, size_t max)
-{
-	size_t n = ax_boot_memmap_count(), i, k = 0;
-
-	for (i = 0; i < n && k < max; i++) {
-		const struct ax_memmap_entry *e = ax_boot_memmap_entry(i);
-		if (!e)
-			break;
-		out[k].base = e->base;
-		out[k].length = e->length;
-		out[k].kind = e->type;   /* same ordering for 0..7; see note above */
-		k++;
-	}
-	return k;
-}
 
 /* Under base revision 4 only USABLE-ish and ACPI regions are in the HHDM; plain RESERVED
  * is not. True if [phys, phys+len) lies inside one memmap entry that the HHDM covers. */
@@ -101,29 +85,6 @@ static int hhdm_covers(uint64_t phys, uint64_t len)
 
 #endif /* AX_ARCH_ENABLE_INTERRUPTS */
 
-/* Optional live-IDT check (default off): -DAX_ARCH_EXCEPTION_SELFTEST=1. Executes int3 (default
- * handler logs and resumes) and ud2 (hook skips it) and prints AXV-TEST markers. (W15) */
-#ifndef AX_ARCH_EXCEPTION_SELFTEST
-#define AX_ARCH_EXCEPTION_SELFTEST 0
-#endif
-#if AX_ARCH_EXCEPTION_SELFTEST
-#include <ax/exception.h>
-#include <ax/printk.h>
-static volatile int ud_hits;
-static int ud_hook(struct ax_regs *r) { ud_hits++; r->rip += 2; return 1; }
-static void exception_selftest(void)
-{
-	printk("AXV-TEST BEGIN arch_x86_64_idt\n");
-	__asm__ volatile("int3");
-	printk("AXV-TEST PASS arch_x86_64_idt.int3_resumes\n");
-	ax_exception_set_hook(6, ud_hook);
-	__asm__ volatile("ud2");
-	ax_exception_set_hook(6, 0);
-	printk("AXV-TEST %s arch_x86_64_idt.ud2_hook\n", ud_hits == 1 ? "PASS" : "FAIL");
-	printk("AXV-TEST END arch_x86_64_idt pass=%d fail=%d skip=0\n", ud_hits == 1 ? 2 : 1, ud_hits == 1 ? 0 : 1);
-}
-#endif
-
 void arch_init(void)
 {
 	ax_gdt_init();
@@ -132,30 +93,57 @@ void arch_init(void)
 #if !AX_ARCH_ENABLE_INTERRUPTS
 	ax_log(AX_LOG_INFO, "arch: GDT/IDT/exceptions live; PIC/LAPIC/IOAPIC/IRQ/timer/HPET/T005 "
 	       "disabled (AX_ARCH_ENABLE_INTERRUPTS=0)");
-#if AX_ARCH_EXCEPTION_SELFTEST
-	exception_selftest();
-#endif
 #else
 	const struct ax_boot_info *bi = ax_boot_info();
 
 	hhdm = bi->hhdm_offset;
 	/* T005 memory bring-up, before any MMIO user (LAPIC xAPIC, IOAPIC, HPET). */
-	if (ax_pmm_init && ax_early_alloc_init && ax_mmio_init) {
-		static struct ax_mem_region regions[AX_MAX_REGIONS];
-		size_t nreg = build_regions(regions, AX_MAX_REGIONS);
+	if (ax_mm_early_init && ax_pmm_init && ax_mm_cpu_init && ax_mm_cpu_probe) {
+		static struct ax_region regions[AX_MEMMAP_MAX_COPY];
+		struct ax_pmm_range early;
+		size_t n;
 
-		if (ax_early_alloc_init(regions, nreg, hhdm) != 0)
-			ax_panic("arch_init: no memory for early allocator");
-		ax_mmio_init(hhdm);
-		if (ax_pmm_init(regions, nreg, hhdm) != 0)
+		/* CPU paging features on the BSP first, interrupts still off: PAT, EFER.NXE, CR0.WP.
+		 * Later mappings (including ax_mm_early_init's MMIO ones, which only set NX when
+		 * EFER.NXE is already on) then see the final state. APs must call ax_mm_cpu_init()
+		 * too once SMP exists. -1 = no PAT (only default memory types): warn, carry on. */
+		ax_mm_cpu_probe();
+		{
+			int rc = ax_mm_cpu_init();
+
+			if (rc != 0)   /* -1 no PAT, -2 not probed */
+				ax_log(AX_LOG_WARN, "arch: ax_mm_cpu_init rc=%d, UC/WC mappings unavailable", rc);
+			if (!ax_mm_cpu_caps()->nx)
+				ax_log(AX_LOG_WARN, "arch: CPU has no NX: all mappings are executable");
+		}
+		/* W06: reads the memmap, ax_memmap_boot, ax_early_alloc_init, ax_mmio_init, HHDM check. */
+		if (ax_mm_early_init() != 0)
+			ax_panic("arch_init: early memory init failed");
+		/* Usable RAM only, normalised. The kernel image is its own memmap type, so no
+		 * carve-out (0,0). The reclaimable variant is NOT used until RSDP/memmap use is done. */
+		n = ax_memmap_boot(0, 0, regions, AX_MEMMAP_MAX_COPY);
+		if (n == (size_t)-1 || n == 0)
+			ax_panic("arch_init: no usable memory in the boot memory map");
+		/* The whole early pool stays reserved: early pages (MMIO page tables) can still be
+		 * handed out after the PMM is up. */
+		ax_early_alloc_pool(&early.base, &early.len);
+		if (ax_pmm_init(regions, n, ax_boot_info()->hhdm_offset, &early, early.len ? 1 : 0, 0)
+		    != AX_PMM_OK)
 			ax_panic("arch_init: PMM init failed");
-		/* heap (ax_kmalloc) is usable from here on */
+		/* Adopt Limine's tables as the kernel space (BSP, after the PMM); needed by ax_map*. */
+		if (ax_paging_init(ax_boot_info()->hhdm_offset) != 0)
+			ax_panic("arch_init: paging init failed");
+#if AX_ARCH_MM_SELFTEST
+		ax_mm_nx_selftest();
+#endif
+		/* heap (W07) is separate; the PMM needs no further call */
 	} else {
 		ax_log(AX_LOG_WARN, "arch: T005 memory manager not linked, MMIO unavailable");
 	}
 	/* ACPI is optional: any failure is logged and we carry on with x2APIC/xAPIC + PIT.
-	 * Never dereference the RSDP unless the memmap says the HHDM covers it. */
-	if (bi->rsdp_phys == 0 || !hhdm_covers(bi->rsdp_phys, 36))
+	 * With T005 linked, madt_glue maps tables via ax_phys_map_ro (failure = non-fatal).
+	 * Without it, never touch the RSDP unless the memmap says the HHDM covers it. */
+	if (bi->rsdp_phys == 0 || (!ax_phys_map_ro && !hhdm_covers(bi->rsdp_phys, 36)))
 		ax_log(AX_LOG_WARN, "arch: RSDP %#lx absent or outside the HHDM, skipping MADT/IOAPIC",
 		       (unsigned long)bi->rsdp_phys);
 	else if (ax_acpi_madt_init(bi->rsdp_phys, hhdm) != 0)
@@ -180,5 +168,9 @@ void arch_init(void)
 	ax_timer_init();   /* W11: starts the LAPIC timer via ax_lapic_timer_init() */
 	ax_log(AX_LOG_INFO, "arch: init done, enabling interrupts");
 	ax_sti();
+#ifdef AXV_SELFTEST
+	/* W15: build with -DAXV_SELFTEST=1 to run the T006 AXV-TEST suites (W13) after interrupts are on. */
+	ax_arch_selftest();
+#endif
 #endif /* AX_ARCH_ENABLE_INTERRUPTS */
 }
