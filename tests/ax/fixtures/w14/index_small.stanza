@@ -1,0 +1,22 @@
+Index-Format: 1
+Repo: core
+Channel: stable
+Arch: x86_64
+Packages: 3
+
+Name: app
+Version: 2.0
+Release: 1
+Arch: x86_64
+Depends: libfoo >= 1.0, sh | busybox
+
+Name: libfoo
+Version: 1.2
+Release: 3
+Arch: x86_64
+
+Name: busybox
+Version: 1.36
+Release: 1
+Arch: x86_64
+Provides: sh
