@@ -17,6 +17,8 @@ void ax_vprintk(const char *fmt, va_list ap);
 
 typedef void (*ax_log_sink_t)(char c);
 void ax_log_set_sink(ax_log_sink_t sink);
+/* Currently installed sink; the default serial sink counts. Lets sinks chain (klog, console). */
+ax_log_sink_t ax_log_get_sink(void);
 
 #endif /* !__ASSEMBLY__ */
 
