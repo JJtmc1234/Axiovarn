@@ -8,6 +8,8 @@
 #   CASE=5 hang       BEGIN, 1 PASS, then busy loop with interrupts on (no END)
 #   CASE=6 triple-fault BEGIN, 1 PASS, then zero-limit IDT + int3 => triple fault
 #   CASE=7 partial    BEGIN, 1 PASS, then a line cut off mid-marker, then hang
+#   CASE=9 exit-ok    like pass, then outb 0x10 to port 0xF4 (isa-debug-exit => QEMU rc 33)
+#   CASE=10 exit-fail like fail, then outb 0x11 to port 0xF4 (isa-debug-exit => QEMU rc 35)
 #   CASE=8 badcount   BEGIN, 1 PASS, END claims pass=2 (count mismatch)
         .code16
         .text
@@ -91,8 +93,30 @@ _start:
         movw    $s_end_2_0_0, %si
         call    puts
         jmp     halt
+.elseif CASE == 9
+        movw    $s_pass_a, %si
+        call    puts
+        movw    $s_pass_b, %si
+        call    puts
+        movw    $s_end_2_0_0, %si
+        call    puts
+        movw    $0xF4, %dx
+        movb    $0x10, %al
+        outb    %al, %dx
+        jmp     halt            # reached only if no isa-debug-exit device
+.elseif CASE == 10
+        movw    $s_pass_a, %si
+        call    puts
+        movw    $s_fail_b, %si
+        call    puts
+        movw    $s_end_1_1_0, %si
+        call    puts
+        movw    $0xF4, %dx
+        movb    $0x11, %al
+        outb    %al, %dx
+        jmp     halt
 .else
-        .error "set --defsym CASE=1..8"
+        .error "set --defsym CASE=1..10"
 .endif
 
 halt:   cli
