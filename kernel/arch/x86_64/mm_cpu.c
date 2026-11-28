@@ -9,6 +9,7 @@
 #define EFER_NXE       (1ull << 11)
 #define CR0_WP         (1ull << 16)
 #define CR4_PGE        (1ull << 7)
+#define CR4_SMEP       (1ull << 20)   /* supervisor mode execution prevention (T034 F3) */
 
 /* IA32_PAT: one byte per entry. 0 UC, 1 WC, 4 WT, 5 WP, 6 WB, 7 UC-. */
 #define PAT_UC   0x00ull
@@ -113,6 +114,20 @@ int ax_mm_cpu_init(void)
 
 	if (caps.pge)
 		cr4_write(cr4_read() | CR4_PGE);
+
+	/* T034 F3: SMEP. Ring 0 then faults (#PF, I/D bit) if it fetches an instruction from a user page.
+	 * Nothing in the kernel executes user memory. SMAP (CR4 bit 21) is NOT enabled here: it needs clac at
+	 * every kernel entry first (isr.S), see docs/wx-nx-audit.md F4. APs must call this too once SMP exists. */
+	{
+		uint32_t a, b, c, d, maxstd;
+
+		cpuid_(0, 0, &maxstd, &b, &c, &d);
+		if (maxstd >= 7) {
+			cpuid_(7, 0, &a, &b, &c, &d);
+			if (b & (1u << 7))
+				cr4_write(cr4_read() | CR4_SMEP);
+		}
+	}
 
 	int rc = 0;
 	if (caps.pat)
