@@ -24,7 +24,8 @@ int ax_arch_copy_to_user(uint64_t d, const void *s, size_t n) { copy_calls++; if
 static char serial_out[256]; static size_t serial_len;
 void serial_putc(char c) { if (serial_len < sizeof serial_out) serial_out[serial_len++] = c; }
 #ifdef AX_TEST_BUILD   /* the mutation build (-DAX_TEST_BUILD -DAX_NEG_BOOT_NO_RANDOM) also compiles the test-only shutdown slot */
-int64_t ax_test_shutdown(int how, int status) { (void)how; (void)status; return 0; }
+static int sd_calls, sd_how = -1, sd_status = -1;
+int64_t ax_test_shutdown(int how, int status) { sd_calls++; sd_how = how; sd_status = status; return 0; }
 #endif
 static uint64_t fsb;
 int ax_arch_set_fs_base(uint64_t b) { fsb = b; return 0; }
@@ -66,13 +67,14 @@ int main(void)
 	(void)bad;
 	check("no_unlisted_slot_is_non_null", nz == listed);
 #ifndef AX_BOOT_NO_CONSOLE
-	check("listed_slot_count_is_6", listed == 6 && nz == 6 && t->console_write != 0);
+	check("listed_slot_count_is_7", listed == 7 && nz == 7 && t->console_write != 0);
 #else
-	check("listed_slot_count_is_5_without_console", listed == 5 && nz == 5 && t->console_write == 0);
+	check("listed_slot_count_is_6_without_console", listed == 6 && nz == 6 && t->console_write == 0);
 #endif
+	check("slot_exit_is_present_boot_only_init_exit", t->exit != 0);
 	check("fds_bound_stays_0", t->fds_bound == 0);
 	/* absent backends stay NULL (named explicitly so an accidental wiring shows up by name) */
-	check("absent_proc_fs_mm_tty_slots_null", !t->getpid && !t->fork && !t->execve && !t->exit && !t->wait4 && !t->open && !t->fd_read && !t->fd_write
+	check("absent_proc_fs_mm_tty_slots_null", !t->getpid && !t->fork && !t->execve && !t->wait4 && !t->open && !t->fd_read && !t->fd_write
 	      && !t->brk && !t->mmap && !t->ioctl && !t->console_read && !t->console_winsize && !t->fstatat && !t->chdir && !t->getcwd);
 #ifndef AX_TEST_BUILD
 	check("shutdown_slot_null_in_normal_build", t->shutdown == 0);
@@ -107,6 +109,32 @@ int main(void)
 #else
 	check("write_fd1_enosys_without_console", call(AX_SYS_write, 1, UBASE + 200, 8) == -AX_ENOSYS && serial_len == 0);
 #endif
+	/* T043 boot-only exit: the slot prints "init: exit N" on serial, then (test build) ends the run through the shutdown slot */
+	{
+		size_t l0 = serial_len; (void)l0;
+		serial_len = 0; memset(serial_out, 0, sizeof serial_out);
+		(void)call(AX_SYS_exit, 0, 0, 0);
+		check("exit0_prints_init_exit_0", strstr(serial_out, "init: exit 0\n") != 0);
+		serial_len = 0; memset(serial_out, 0, sizeof serial_out);
+		(void)call(AX_SYS_exit_group, 7, 0, 0);
+		check("exit_group7_prints_init_exit_7", strstr(serial_out, "init: exit 7\n") != 0);
+		serial_len = 0; memset(serial_out, 0, sizeof serial_out);
+		(void)call(AX_SYS_exit_group, 0x1FF, 0, 0);
+		check("exit_status_keeps_low_8_bits_255", strstr(serial_out, "init: exit 255\n") != 0);
+		serial_len = 0; memset(serial_out, 0, sizeof serial_out);
+		(void)call(AX_SYS_exit, 42, 0, 0);
+		check("exit42_prints_two_digits", strstr(serial_out, "init: exit 42\n") != 0);
+#ifdef AX_TEST_BUILD
+		check("test_build_exit_calls_shutdown_poweroff_with_code", sd_calls == 4 && sd_how == 0 && sd_status == 42);
+		sd_calls = 0; (void)call(AX_SYS_exit_group, 0, 0, 0);
+		check("test_build_exit_group0_shutdown_status_0_rc33", sd_calls == 1 && sd_status == 0 && ax_test_debug_exit_value(sd_status) == 0x10);
+		sd_calls = 0; (void)call(AX_SYS_exit_group, 7, 0, 0);
+		check("test_build_exit_group7_shutdown_status_7_rc35", sd_calls == 1 && sd_status == 7 && ax_test_debug_exit_value(sd_status) == 0x11);
+#else
+		check("normal_build_prints_panic_style_line_and_never_calls_shutdown", strstr(serial_out, "PANIC: init exited 42, halting\n") != 0);
+#endif
+		serial_len = 0;
+	}
 	check("close_ebadf_no_fd_table", call(AX_SYS_close, 5, 0, 0) == -AX_EBADF);
 	check("fs_base_roundtrip_through_arch_prctl", call(AX_SYS_arch_prctl, 0x1002 /* ARCH_SET_FS */, 0x123000, 0) == 0 && fsb == 0x123000);
 	/* boot_ops.c must need neither heap nor pmm: its undefined symbols (nm -u of the freestanding object, collected by run.sh) are EXACTLY these;
@@ -115,7 +143,11 @@ int main(void)
 	 * an extra STRONG undefined symbol never gets here, it already fails at the link of this test. */
 	{
 		const char *u = getenv("AX_BOOT_NM_UNDEF");
+		#ifdef AX_TEST_BUILD
+		static const char want[] = "ax_arch_copy_from_user ax_arch_copy_to_user ax_arch_get_fs_base ax_arch_set_fs_base ax_rng_getrandom ax_syscall_init ax_test_shutdown serial_putc ";
+#else
 		static const char want[] = "ax_arch_copy_from_user ax_arch_copy_to_user ax_arch_get_fs_base ax_arch_set_fs_base ax_rng_getrandom ax_syscall_init serial_putc ";
+#endif
 		const char *allow = getenv("AX_ALLOW_SKIP_NM");
 		if (!u && allow && strcmp(allow, "1") == 0) { printf("AXV-TEST SKIP syscall_boot.no_heap_no_pmm_undefined_symbols_exact (no nm; skip ALLOWED by AX_ALLOW_SKIP_NM=1)\n"); skip++; }
 		else if (!u) { printf("# no nm in PATH: the no-heap/no-pmm check could not run; install binutils or set AX_ALLOW_SKIP_NM=1 to accept the skip\n"); check("no_heap_no_pmm_undefined_symbols_exact", 0); }

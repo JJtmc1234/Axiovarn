@@ -25,6 +25,18 @@
 #include <ax/syscall_boot.h>   /* the REAL boot ops table (kernel/syscall/boot_ops.c) is what ring 3 hits */
 #endif
 #include <ax/random.h>   /* real ax_rng_getrandom (kernel/core/random.c, L16 T020) */
+#ifdef AX_GUEST_EXIT_CODE   /* boot guest only: pass-path verdict N (default 0), ended by exit_group when AX_GUEST_EXIT_GROUP */
+#define AX_STR2(x) #x
+#define AX_STR(x) AX_STR2(x)
+#define BOOT_PASS_VERDICT "\tmovl $" AX_STR(AX_GUEST_EXIT_CODE) ", %r10d\n"
+#else
+#define BOOT_PASS_VERDICT "\txorl %r10d, %r10d\n"
+#endif
+#ifdef AX_GUEST_EXIT_GROUP   /* T043: end through exit_group(verdict) -> boot-only exit slot -> test shutdown, not reboot(2) */
+#define BOOT_END_INSN "\tmovl %r10d, %edi\n\tmovl $231, %eax\n\tsyscall\n"
+#else
+#define BOOT_END_INSN "\tmovl $169, %eax\n\tmovl $0xfee1dead, %edi\n\tmovl $672274793, %esi\n\tmovl $0x4321fedc, %edx\n\tsyscall\n"
+#endif
 #ifdef AX_NEG_VERDICT
 #define VERDICT_INSN "\tmovl $1, %r10d\n"   /* mutation: guest reports failure through reboot(2) */
 #else
@@ -93,15 +105,14 @@ __asm__(
 	"	movl $1, %eax\n"                  /* PASS line on the real console */
 	"	movl $1, %edi\n	leaq okmsg(%rip), %rsi\n	movl $(okmsg_end - okmsg), %edx\n"
 	"	syscall\n"
-	"	xorl %r10d, %r10d\n"
+	BOOT_PASS_VERDICT
 	"	jmp bye\n"
 	"fail:	movl $1, %eax\n"
 	"	movl $1, %edi\n	leaq badmsg(%rip), %rsi\n	movl $(badmsg_end - badmsg), %edx\n"
 	"	syscall\n"
 	"	movl %ebx, %r10d\n"               /* verdict = number of the failed check */
-	"bye:	movl $169, %eax\n"
-	"	movl $0xfee1dead, %edi\n	movl $672274793, %esi\n	movl $0x4321fedc, %edx\n"
-	"	syscall\n"
+	"bye:\n"
+	BOOT_END_INSN
 	"	ud2\n"
 	"okmsg:	.ascii \"AXV-TEST PASS syscall.boot_ops_ring3\\n\"\n"
 	"okmsg_end:\n"
@@ -473,8 +484,8 @@ static long rng_backend(void *b, size_t n, unsigned fl) { (void)fl; char *c = b;
 
 void ax_syscall_ring3_selftest(void)
 {
-	ax_exception_set_hook(14, pf_hook);
 #ifndef AX_SYSCALL_BOOT
+	ax_exception_set_hook(14, pf_hook);   /* pf_hook lives in the stub-guest block; the boot guest never faults on purpose */
 	static const ax_syscall_ops_t ops = {
 		.arch_copy_from_user = cp_from, .arch_copy_to_user = cp_to,
 		.console_write = con_write, .console_read = con_read, .getpid = stub_getpid, .exit = stub_exit,

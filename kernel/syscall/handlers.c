@@ -306,6 +306,9 @@ ax_sysret_t ax_do_getpid(const ax_syscall_frame_t *f)
     return (OPS && OPS->getpid) ? OPS->getpid() : ENOSYS_R;
 }
 
+/* exit/exit_group. OPS->exit(status & 0xFF, whole) must NOT return (ops contract, syscall_dispatch.h). Slot NULL -> -ENOSYS.
+ * If a backend returns anyway that is a backend bug, and the dispatcher reports -ENOSYS to ring 3 (there is nothing sensible to
+ * resume; Linux's exit never returns either). The boot table's slot (boot_ops.c, boot-only init exit) halts or ends the QEMU run. */
 static ax_sysret_t do_exit(const ax_syscall_frame_t *f, int whole)
 {
     if (!OPS || !OPS->exit) return ENOSYS_R;

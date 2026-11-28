@@ -29,9 +29,10 @@ which the dispatcher answers with -ENOSYS (EBADF for close/dup/dup2 and for unbo
 | set_fs_base, get_fs_base | **wired** | `ax_arch_set/get_fs_base`, same file, `<ax/arch_user.h>`. Same signatures, no adapter. |
 | random_fill | **wired** | `ax_rng_getrandom` (L16 T020, kernel/core/random.c). The RNG is UNSEEDED until `random_boot_init()` runs: flags without GRND_INSECURE give -EAGAIN, INSECURE gives best-effort bytes (NOT secure). |
 | console_write | **wired, INTERIM** | polled serial loop over `serial_putc` (fd 1 and 2 while `fds_bound == 0`); **the interim `console_write` is L06/L03's to replace** (T007 console); until then it is a polled `serial_putc` loop. Optional: `-DAX_BOOT_NO_CONSOLE` leaves it NULL. |
+| exit | **wired, BOOT-ONLY** | `boot_exit` in boot_ops.c (T043): prints `init: exit N` on serial, then in a test build `ax_test_shutdown(POWER_OFF, N)` (N=0 -> QEMU rc 33, else 35); in a normal build `PANIC: init exited N, halting` and `cli; hlt` (never a silent hang). Does not return. One init, no process table: **W11's `ax_proc_sys_exit` (AX_PROC_ENABLE=1) replaces it**. |
 | shutdown | NULL | only the test-only `ax_test_shutdown` behind `-DAX_TEST_BUILD` exists; there is no real reboot/power-off backend in main. |
 | console_read, console_winsize, ioctl | NULL | tty/console input: L07 T021, L03 T007 (not in main). |
-| getpid, getppid, exit, fork, clone, execve, wait4, fd_close, dup, dup2, set_tid_address, procinfo, fcntl, getid, umask, setuid, setgid | NULL | process model: W11 (`ax_proc_sys_*`, `<ax/proc.h>` not in main). |
+| getpid, getppid, fork, clone, execve, wait4, fd_close, dup, dup2, set_tid_address, procinfo, fcntl, getid, umask, setuid, setgid | NULL | process model: W11 (`ax_proc_sys_*`, `<ax/proc.h>` not in main). |
 | open, openat, fstat, fstatat, lseek, getdents64, mkdir, unlink, readlinkat, fd_read, fd_write, chdir, getcwd, pipe2 | NULL | VFS: L07 (not in main). |
 | brk, mmap, mprotect, munmap | NULL | mm adapter (L04: mm/aspace/pmm/map exist, but no op adapter to the dispatcher's signatures yet). |
 | unknown_syscall | NULL | optional hook. |
