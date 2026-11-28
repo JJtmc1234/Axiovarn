@@ -227,3 +227,15 @@ Every op returns -ENOSYS while its backend is NULL. Backends: L07 `ax_sys_fstata
 **rt_sigreturn stays unregistered (-ENOSYS) on purpose:** it is only reachable from a signal trampoline, and no signal is ever delivered (rt_sigaction is a stub). A stray call is a bug or abuse; Linux would force SIGSEGV, which needs the signal subsystem.
 Still open: tty ioctls TIOCGPGRP/TIOCSPGRP, /dev/tty, setpgid/getpgid/getpgrp, kill, rt_sigsuspend (nr 130 missing from W01's table), WSTOPPED, real signals.
 Tests: 178 host cases pass (30 new). Mutation checks (each makes exactly the named test fail): min-fd limit, unknown-cmd rejection, umask mask, stat buffer pre-check, getcwd length clamp, vfork->fork op, lstat flag.
+
+## 24. ioctl staging contract (rev 9)
+`ops->ioctl(int64_t fd, uint64_t cmd, void *kbuf)` is the dispatcher's layer above the fs op `int (*ioctl)(ax_inode*, ax_file*, unsigned long cmd, void *karg)` (L07). `kbuf` is **never a user address**. Four kinds of request (`ioc_table` and `ioc_classify` in handlers.c):
+| kind | requests | what the op gets |
+|---|---|---|
+| OUT (staged, copied out after a result >= 0) | TCGETS 36 B, TIOCGWINSZ 8, TIOCGPGRP 4, TIOCGSID 4, TIOCOUTQ 4, FIONREAD 4; generic `_IOC` dir=read | zeroed 8-byte-aligned kernel buffer of exactly that size |
+| IN (copied in before the call) | TCSETS/TCSETSW/TCSETSF 36, TIOCSWINSZ 8, TIOCSPGRP 4, FIONBIO 4; generic dir=write | kernel buffer holding the user's bytes |
+| NO-ARG | TIOCNOTTY, TIOCEXCL, TIOCNXCL, FIOCLEX, FIONCLEX | `kbuf == NULL`, the user value is ignored |
+| **BY VALUE** | TIOCSCTTY (steal flag), TCSBRK, TCXONC, TCFLSH, TIOCSIG | `kbuf = (void *)(uintptr_t)value`: **an integer, not a pointer**; nothing staged, copied or range checked (TIOCSIG has `_IOW` bits but Linux takes its int by value) |
+Generic decode (dir bits 30..31, size bits 16..29) covers FAT_IOCTL_*, FS_IOC_GETFLAGS/SETFLAGS, TCGETS2 (44 B out): staged size <= 4096 else -EINVAL, size 0 = no-arg. A legacy request (no dir bits) not in the table is -ENOTTY and the op is not called. Not by-value / not listed: TIOCMGET/TIOCMSET, TIOCGETD/SETD, TCGETA family: -ENOTTY until someone needs them (BY-VALUE membership of each listed request is from Linux's tty_ioctl semantics as I know them; TIOCSIG's by-value use I am less sure of than the others, unrun).
+Order of checks: fd > INT_MAX (so -1) -> -EBADF; console fast path (TCGETS/TIOCGWINSZ on fds 0..2) only while `fds_bound == 0`; no op: bound -> -ENOSYS, unbound console fd -> -ENOTTY, unbound fd 3.. -> -EBADF; classify (-ENOTTY/-EINVAL); IN/OUT: NULL or bad range -> -EFAULT **before the op runs**; copy-in fault -> -EFAULT before the op; OUT copy-out fault -> -EFAULT after the op ran (a prefix of the user buffer may already have been written); op error -> passed through, nothing copied out; results below -4095 -> -EINVAL. Request numbers missing from abi_types.h (merge9) are `#ifndef`-guarded fallbacks in syscall_dispatch.h with Linux's values.
+Status: HOST-TESTED only (stub op; no tty/vfs backend in main). The ring-3 selftest's fd 5 check now expects -EBADF.

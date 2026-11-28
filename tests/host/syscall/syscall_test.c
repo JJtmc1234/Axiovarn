@@ -1,4 +1,5 @@
 /* Host unit test for kernel/syscall pure logic. Prints AXV-TEST markers. HOST-TESTED only. */
+#include <sys/prctl.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -81,6 +82,20 @@ static const ax_syscall_frame_t *vf_frame; static int vf_calls;
 static int64_t b_vfork_fork(const ax_syscall_frame_t *f) { vf_frame = f; vf_calls++; return 77; }
 static ax_sysret_t call4(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
 { ax_syscall_frame_t f; memset(&f, 0, sizeof f); f.nr = nr; f.arg[0] = a0; f.arg[1] = a1; f.arg[2] = a2; f.arg[3] = a3; return ax_syscall_dispatch(&f); }
+static uint64_t io_cmd, io_kb_val; static int64_t io_fd; static int io_calls; static uint8_t io_in[64]; static int64_t io_ret;
+static void *io_kbuf;
+static int64_t b_ioctl(int64_t fd, uint64_t cmd, void *kbuf)
+{
+    io_calls++; io_fd = fd; io_cmd = cmd; io_kbuf = kbuf; io_kb_val = (uint64_t)(uintptr_t)kbuf;
+    if (io_ret) return io_ret;
+    if (kbuf && (cmd == AX_TCGETS || cmd == AX_TIOCGWINSZ || cmd == AX_TIOCGPGRP || cmd == AX_FIONREAD || cmd == AX_TIOCGSID || cmd == 0x802c542aU || cmd == 0x80086601U)) {
+        size_t n = cmd == AX_TCGETS ? 36 : cmd == AX_TIOCGWINSZ ? 8 : cmd == 0x802c542aU ? 44 : cmd == 0x80086601U ? 8 : 4;
+        memset(kbuf, 'T', n);
+    } else if (kbuf && (cmd == AX_TCSETS || cmd == AX_TIOCSWINSZ || cmd == AX_TIOCSPGRP || cmd == 0x40047211U || cmd == AX_FIONBIO)) {
+        size_t n = cmd == AX_TCSETS ? 36 : cmd == AX_TIOCSWINSZ ? 8 : 4; memcpy(io_in, kbuf, n);
+    }
+    return cmd == AX_FIONREAD ? 7 : 0;
+}
 static ax_sysret_t dummy(const ax_syscall_frame_t *f) { (void)f; return 0; }
 
 static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
@@ -92,6 +107,7 @@ static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
 
 int main(void)
 {
+    prctl(PR_SET_DUMPABLE, 0);   /* no core dumps from a crashing host test (L05 rule) */
     printf("AXV-TEST BEGIN syscall\n");
     ax_syscall_init(&ops);
 
@@ -401,6 +417,68 @@ int main(void)
       check("ioctl_fd_minus1_ebadf", call(AX_SYS_ioctl, (uint64_t)-1, AX_TCGETS, UBASE) == -AX_EBADF);
       check("ioctl_fd_int_max_plus1_ebadf", call(AX_SYS_ioctl, 1ULL << 31, AX_TCGETS, UBASE) == -AX_EBADF);
       check("ioctl_fd_minus1_ebadf_even_with_ioctl_op", call(AX_SYS_ioctl, (uint64_t)-1, 0x5401, UBASE) == -AX_EBADF);
+    }
+    /* ---- ioctl staging (dispatcher owns the kernel buffer; see ax_syscall_ops_t.ioctl) ---- */
+    {
+      ax_syscall_ops_t oi = ops; oi.ioctl = b_ioctl; ax_syscall_init(&oi);
+      #define IOC(cmd, arg) call(AX_SYS_ioctl, 5, (cmd), (arg))
+      io_calls = 0; io_ret = 0;
+      /* OUT: zero-filled staging, copied out only the exact size */
+      memset(um + 100, 'x', 64);
+      check("ioctl_out_tcgets_36_bytes_and_no_more", IOC(AX_TCGETS, UBASE + 100) == 0 && um[100] == 'T' && um[135] == 'T' && um[136] == 'x' && io_fd == 5 && io_kbuf != NULL && io_kbuf != (void *)(uintptr_t)(UBASE + 100));
+      check("ioctl_out_winsz_8_bytes", (memset(um + 100, 'x', 16), IOC(AX_TIOCGWINSZ, UBASE + 100)) == 0 && um[107] == 'T' && um[108] == 'x');
+      check("ioctl_out_pgrp_sid_4_bytes", (memset(um + 100, 'x', 16), IOC(AX_TIOCGPGRP, UBASE + 100)) == 0 && um[103] == 'T' && um[104] == 'x' && IOC(AX_TIOCGSID, UBASE + 100) == 0);
+      check("ioctl_positive_result_passed_and_copied_out", (memset(um + 100, 'x', 16), IOC(AX_FIONREAD, UBASE + 100)) == 7 && um[100] == 'T');
+      /* IN: user data reaches the backend in the staging buffer */
+      for (int i = 0; i < 36; i++) um[200 + i] = (uint8_t)(i + 1);
+      check("ioctl_in_tcsets_36_bytes_copied_in", IOC(AX_TCSETS, UBASE + 200) == 0 && io_in[0] == 1 && io_in[35] == 36);
+      um[300] = 9; um[301] = 0; um[302] = 0; um[303] = 0; um[304] = 0x77;
+      check("ioctl_in_pgrp_4_bytes_only", IOC(AX_TIOCSPGRP, UBASE + 300) == 0 && io_in[0] == 9 && io_in[4] != 0x77);
+      check("ioctl_in_winsz_fionbio", IOC(AX_TIOCSWINSZ, UBASE + 200) == 0 && IOC(AX_FIONBIO, UBASE + 300) == 0);
+      /* OUT never leaks old stack contents: after a call that filled 44 bytes, an op that writes nothing returns zeros */
+      memset(um + 100, 'x', 64);
+      (void)IOC(0x802c542aU, UBASE + 100);
+      check("ioctl_out_staging_is_zeroed_when_backend_writes_nothing", (memset(um + 100, 'x', 16), IOC(AX_TIOCOUTQ, UBASE + 100)) == 0 && um[100] == 0 && um[103] == 0 && um[104] == 'x');
+      /* no-arg: kbuf NULL, user pointer ignored (even garbage) */
+      check("ioctl_noarg_kbuf_null_pointer_ignored", IOC(AX_TIOCNOTTY, 0x5000) == 0 && io_kbuf == NULL && IOC(AX_FIOCLEX, 0xdeadbeef) == 0 && io_kbuf == NULL && IOC(AX_FIONCLEX, 0) == 0 && IOC(AX_TIOCEXCL, 1) == 0);
+      /* by value: the integer arrives as the 'pointer', no EFAULT even for values that are no valid address */
+      check("ioctl_byval_tiocsctty_value_not_staged", IOC(AX_TIOCSCTTY, 1) == 0 && io_kb_val == 1 && io_cmd == AX_TIOCSCTTY && IOC(AX_TIOCSCTTY, 0) == 0 && io_kb_val == 0);
+      check("ioctl_byval_tcsbrk_tcxonc_tcflsh_tiocsig", IOC(AX_TCFLSH, 2) == 0 && io_kb_val == 2 && IOC(AX_TCXONC, 1) == 0 && io_kb_val == 1 && IOC(AX_TCSBRK, 0) == 0 && IOC(AX_TIOCSIG, 15) == 0 && io_kb_val == 15);
+      check("ioctl_byval_huge_value_is_passed_unchanged", IOC(AX_TCFLSH, 0xdeadbeefcafeULL) == 0 && io_kb_val == 0xdeadbeefcafeULL);
+      /* generic _IOC decode */
+      memset(um + 100, 'x', 64);
+      check("ioctl_generic_fs_ioc_getflags_out_8", IOC(0x80086601U, UBASE + 100) == 0 && um[107] == 'T' && um[108] == 'x');
+      um[400] = 5; um[401] = um[402] = um[403] = 0;
+      check("ioctl_generic_fat_set_attributes_in_4", IOC(0x40047211U, UBASE + 400) == 0 && io_in[0] == 5);
+      memset(um + 100, 'x', 64);
+      check("ioctl_generic_tcgets2_out_44", IOC(0x802c542aU, UBASE + 100) == 0 && um[143] == 'T' && um[144] == 'x');
+      io_calls = 0;
+      check("ioctl_generic_size_4096_ok_4097_einval", IOC((2U << 30) | (4096U << 16) | 0x7700, UBASE) == 0 && io_calls == 1 && IOC((2U << 30) | (4097U << 16) | 0x7700, UBASE) == -AX_EINVAL && io_calls == 1);
+      check("ioctl_unknown_legacy_enotty_no_op_call", IOC(0x5499, UBASE) == -AX_ENOTTY && io_calls == 1);
+      /* errors before the op runs */
+      io_calls = 0;
+      check("ioctl_null_buffer_efault_no_op", IOC(AX_TCGETS, 0) == -AX_EFAULT && IOC(AX_TCSETS, 0) == -AX_EFAULT && io_calls == 0);
+      check("ioctl_bad_range_efault_no_op", IOC(AX_TCGETS, AX_USER_TOP - 8) == -AX_EFAULT && io_calls == 0);
+      check("ioctl_copy_in_fault_efault_no_op", IOC(AX_TCSETS, 0x5000) == -AX_EFAULT && io_calls == 0);
+      /* copy-out fault: the op ran */
+      check("ioctl_copy_out_fault_efault_op_ran", IOC(AX_TCGETS, 0x5000) == -AX_EFAULT && io_calls == 1);
+      /* op error: no copy-out, error passed; absurd result clamped */
+      memset(um + 100, 'x', 64); io_ret = -AX_EPERM;
+      check("ioctl_op_error_passthrough_no_copy_out", IOC(AX_TCGETS, UBASE + 100) == -AX_EPERM && um[100] == 'x');
+      io_ret = -5000;
+      check("ioctl_result_below_minus_4095_clamped", IOC(AX_TCGETS, UBASE + 100) == -AX_EINVAL);
+      io_ret = 0;
+      /* console fast path only while fds are unbound; unknown cmd on a console fd is ENOTTY */
+      io_calls = 0;
+      check("ioctl_console_fast_path_while_unbound", call(AX_SYS_ioctl, 1, AX_TCGETS, UBASE) == 0 && io_calls == 0);
+      { ax_syscall_ops_t ob = oi; ob.fds_bound = 1; ax_syscall_init(&ob); io_calls = 0;
+        check("ioctl_console_fd_goes_to_op_once_bound", call(AX_SYS_ioctl, 1, AX_TCGETS, UBASE + 100) == 0 && io_calls == 1);
+        ob.ioctl = NULL; ax_syscall_init(&ob);
+        check("ioctl_bound_without_op_enosys", call(AX_SYS_ioctl, 1, AX_TCGETS, UBASE) == -AX_ENOSYS); }
+      { ax_syscall_ops_t oc = ops; ax_syscall_init(&oc);
+        check("ioctl_unknown_cmd_on_console_fd_enotty", call(AX_SYS_ioctl, 1, 0x5499, UBASE) == -AX_ENOTTY); }
+      #undef IOC
+      ax_syscall_init(&ops);
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);

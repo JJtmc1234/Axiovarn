@@ -163,7 +163,17 @@ typedef struct ax_syscall_ops {
     /* Added in rev 2. */
     int64_t (*openat)(int64_t dirfd, const char *kpath, uint64_t flags, uint64_t mode);
     int64_t (*fstat)(int64_t fd, void *kstat, size_t size);   /* fills AX_STAT_SIZE bytes, Linux x86-64 struct stat layout */
-    int64_t (*ioctl)(int64_t fd, uint64_t cmd, uint64_t uarg); /* non-console ioctls; uarg is a USER pointer/value */
+    /* ioctl (everything except the console fast path while fds are unbound). kbuf is NOT a user address:
+     *  - request needs data in and/or out (legacy table or _IOC dir/size bits): kbuf is a zeroed, 8-byte aligned
+     *    KERNEL staging buffer of exactly that size, owned by the dispatcher. IN data was copied in before the call;
+     *    OUT data is copied out after a result >= 0. A bad user range, NULL, or copy-in fault returns -EFAULT
+     *    BEFORE this op runs; a copy-out fault returns -EFAULT after it ran (a prefix of the user buffer may have
+     *    been written).
+     *  - no-arg request (TIOCNOTTY, TIOCEXCL, TIOCNXCL, FIOCLEX, FIONCLEX): kbuf is NULL.
+     *  - BY-VALUE request (TIOCSCTTY, TCSBRK, TCXONC, TCFLSH, TIOCSIG): kbuf is NOT a pointer, it is the integer
+     *    argument cast to a pointer: (void *)(uintptr_t)value. Nothing is staged, copied or range checked.
+     * Results below -4095 are replaced by -EINVAL. */
+    int64_t (*ioctl)(int64_t fd, uint64_t cmd, void *kbuf);
     int (*console_winsize)(uint16_t *rows, uint16_t *cols);    /* optional; default 25x80 */
     int64_t (*mprotect)(uint64_t addr, uint64_t len, uint64_t prot);
     int64_t (*munmap)(uint64_t addr, uint64_t len);
@@ -242,6 +252,55 @@ typedef struct ax_syscall_ops {
 #define AX_AT_SYMLINK_NOFOLLOW 0x100
 #define AX_AT_NO_AUTOMOUNT     0x800
 #define AX_AT_EMPTY_PATH       0x1000
+#endif
+/* ioctl request numbers not (yet) in abi_types.h; the values are Linux's. */
+#ifndef AX_TCSBRK
+#define AX_TCSBRK     0x5409
+#endif
+#ifndef AX_TCXONC
+#define AX_TCXONC     0x540A
+#endif
+#ifndef AX_TCFLSH
+#define AX_TCFLSH     0x540B
+#endif
+#ifndef AX_TIOCEXCL
+#define AX_TIOCEXCL   0x540C
+#endif
+#ifndef AX_TIOCNXCL
+#define AX_TIOCNXCL   0x540D
+#endif
+#ifndef AX_TIOCSCTTY
+#define AX_TIOCSCTTY  0x540E
+#endif
+#ifndef AX_TIOCGPGRP
+#define AX_TIOCGPGRP  0x540F
+#endif
+#ifndef AX_TIOCSPGRP
+#define AX_TIOCSPGRP  0x5410
+#endif
+#ifndef AX_TIOCOUTQ
+#define AX_TIOCOUTQ   0x5411
+#endif
+#ifndef AX_FIONREAD
+#define AX_FIONREAD   0x541B
+#endif
+#ifndef AX_FIONBIO
+#define AX_FIONBIO    0x5421
+#endif
+#ifndef AX_TIOCNOTTY
+#define AX_TIOCNOTTY  0x5422
+#endif
+#ifndef AX_TIOCGSID
+#define AX_TIOCGSID   0x5429
+#endif
+#ifndef AX_FIONCLEX
+#define AX_FIONCLEX   0x5450
+#endif
+#ifndef AX_FIOCLEX
+#define AX_FIOCLEX    0x5451
+#endif
+#ifndef AX_TIOCSIG
+#define AX_TIOCSIG    0x40045436
 #endif
 enum { AX_ID_UID = 0, AX_ID_EUID = 1, AX_ID_GID = 2, AX_ID_EGID = 3 };
 /* reboot(2) constants and AX_SYS_reboot come from W01: <ax/abi_types.h>, <ax/syscall.h>. */
