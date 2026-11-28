@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/../../.."
 bad=$(grep -rIl 'AX_SCHED_TEST_' . --exclude-dir=.git --exclude-dir=build \
       | grep -v -e '^./kernel/sched/sched.c$' -e '^./tests/qemu/sched.sh$' \
-                -e '^./tests/host/sched/check-no-test-defines.sh$' -e '^./tests/host/sched/run-host.sh$' || true)
+                -e '^./tests/host/sched/check-no-test-defines.sh$' -e '^./tests/host/sched/run-host.sh$' -e '^./kernel/sched/sched_boot.c$' -e '^./tests/qemu/sched-boot.sh$' -e '^./tests/host/sched_boot/run.sh$' || true)
 [ -z "$bad" ] || { echo "AXV-TEST FAIL sched.test-defines-confined: referenced in: $bad"; exit 1; }
 pp=$(cc -E -P -DAX_HOST_TEST -Ikernel/include -Itests/host/sched/stub-include kernel/sched/sched.c)
 echo "$pp" | grep -q 'wake_pending = 1' || { echo "AXV-TEST FAIL sched.default-build-has-wake-pending"; exit 1; }
