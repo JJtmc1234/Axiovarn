@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* T014 syscall-compat: process and signal syscalls (L10-W11). One group, one static executable.
  * Uses only SIGUSR1, SIGTERM and SIGKILL. Never raises SIGSEGV/SIGABRT or any core-dumping signal.
- * Subset source: kernel/include/ax/syscall.h. Not in the subset: waitid, tgkill, rt_sigsuspend (skipped). */
+ * Subset source: kernel/include/ax/syscall.h. Not in the subset: waitid (skipped). */
 #include "axt.h"
 #include "axt_linux.h"
 
@@ -562,19 +562,66 @@ AXT_TEST(rt_sigsuspend_errors) {
 // AXT-COVERS: waitid
 // AXT-EVIDENCE: NONE (skipped)
 AXT_TEST(waitid_not_in_subset) { AXT_SKIP("waitid (247) not in the subset in syscall.h"); }
-// AXT-TEST: tgkill_not_in_subset
-// AXT-COVERS: tgkill
-// AXT-EVIDENCE: NONE (skipped)
-AXT_TEST(tgkill_not_in_subset) { AXT_SKIP("tgkill (234) not in the subset in syscall.h"); }
+// AXT-TEST: tkill_tgkill_self_delivery
+// AXT-COVERS: tkill,tgkill,rt_sigaction,rt_sigreturn,getpid,gettid
+// AXT-EVIDENCE: HOST-ORACLE
+AXT_TEST(tkill_tgkill_self_delivery) {
+    long pid = axt_syscall0(AX_SYS_getpid), tid = axt_syscall0(AX_SYS_gettid);
+    AXT_ASSERT_EQ(install(AX_SIGUSR1, on_sig), 0);
+    got_sig = 0;
+    AXT_EXPECT_EQ(axt_syscall3(AX_SYS_tgkill, pid, tid, AX_SIGUSR1), 0);
+    AXT_EXPECT_EQ(got_sig, AX_SIGUSR1);                    /* self-directed: delivered before return */
+    got_sig = 0;
+    AXT_EXPECT_EQ(axt_syscall2(AX_SYS_tkill, tid, AX_SIGUSR1), 0);
+    AXT_EXPECT_EQ(got_sig, AX_SIGUSR1);
+    AXT_EXPECT_EQ(axt_syscall3(AX_SYS_tgkill, pid, tid, 0), 0);   /* signal 0 probes only */
+    struct ax_sigaction d = { 0, 0, 0, 0 };
+    axt_syscall4(AX_SYS_rt_sigaction, AX_SIGUSR1, (long)&d, 0, 8);
+}
+// AXT-TEST: tkill_tgkill_errors
+// AXT-COVERS: tkill,tgkill
+// AXT-ERRNO: tgkill=ESRCH,EINVAL;tkill=ESRCH,EINVAL
+// AXT-EVIDENCE: HOST-ORACLE
+AXT_TEST(tkill_tgkill_errors) {
+    long pid = axt_syscall0(AX_SYS_getpid), tid = axt_syscall0(AX_SYS_gettid);
+    AXT_EXPECT_ERRNO(axt_syscall3(AX_SYS_tgkill, pid, BAD_PID, 0), -AX_ESRCH);
+    AXT_EXPECT_ERRNO(axt_syscall3(AX_SYS_tgkill, BAD_PID, tid, 0), -AX_ESRCH);   /* tid not in that group */
+    AXT_EXPECT_ERRNO(axt_syscall3(AX_SYS_tgkill, pid, tid, 65), -AX_EINVAL);
+    AXT_EXPECT_ERRNO(axt_syscall3(AX_SYS_tgkill, 0, tid, 0), -AX_EINVAL);
+    AXT_EXPECT_ERRNO(axt_syscall3(AX_SYS_tgkill, pid, 0, 0), -AX_EINVAL);
+    AXT_EXPECT_ERRNO(axt_syscall2(AX_SYS_tkill, BAD_PID, 0), -AX_ESRCH);
+    AXT_EXPECT_ERRNO(axt_syscall2(AX_SYS_tkill, tid, 65), -AX_EINVAL);
+    AXT_EXPECT_ERRNO(axt_syscall2(AX_SYS_tkill, 0, 0), -AX_EINVAL);
+}
 
 /* ---- vfork / clone ---- */
 // AXT-TEST: vfork_child_exit_status
-// AXT-COVERS: vfork,exit_group,wait4
+// AXT-COVERS: clone,exit_group,wait4
 // AXT-EVIDENCE: HOST-ORACLE
+/* clone(CLONE_VFORK|CLONE_VM|SIGCHLD) on the child's OWN stack. The syscall and the child's exit_group are
+ * one asm block: the child runs no C code, so nothing can spill onto memory the parent still uses.
+ * The exit code is held in rbx, which the syscall instruction preserves. */
+static char vfork_stack[4096] __attribute__((aligned(16)));
+static long vfork_exit_child(int code) {
+    long r = 56;                                           /* clone */
+    __asm__ volatile(
+        "xor %%r10d, %%r10d\n\t"
+        "xor %%r8d, %%r8d\n\t"
+        "syscall\n\t"
+        "test %%rax, %%rax\n\t"
+        "jnz 1f\n\t"
+        "mov %%ebx, %%edi\n\t"
+        "mov $231, %%eax\n\t"                            /* exit_group; never returns */
+        "syscall\n\t"
+        "1:\n\t"
+        : "+a"(r)
+        : "D"((long)(AX_CLONE_VM | 0x4000 | AX_SIGCHLD)), "S"((long)(vfork_stack + sizeof vfork_stack)),
+          "d"(0L), "b"((long)code)
+        : "rcx", "r11", "r8", "r10", "memory", "cc");
+    return r;
+}
 AXT_TEST(vfork_child_exit_status) {
-    /* vfork shares the address space; the child must only call exit_group. */
-    long c = axt_syscall0(AX_SYS_vfork);
-    if (c == 0) axt_exit(9);
+    long c = vfork_exit_child(9);                          /* 0x4000 = CLONE_VFORK */
     AXT_ASSERT_GE(c, 1);
     int st = -1;
     AXT_EXPECT_EQ(wait_pid(c, &st, 0), c);
