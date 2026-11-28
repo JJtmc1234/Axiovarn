@@ -225,7 +225,8 @@ int lapic_init(uint64_t hhdm_offset, uint64_t madt_phys, uint32_t flags)
  * destination), then wait for delivery status to clear. Both waits are bounded.
  * x2APIC: one 64-bit wrmsr to 0x830; no delivery status exists. An mfence goes first so
  * earlier stores (e.g. a queued work item) are visible before the IPI, because WRMSR to the
- * ICR is not serialising (x2APIC chapter of the SDM, from memory).
+ * ICR is not serialising. That ordering rule, the ICR layout and the xAPIC "write ICR_HI then
+ * ICR_LO" order are FROM MEMORY of the SDM, UNVERIFIED AGAINST THE MANUAL.
  */
 #define ICR_SPIN_MAX 1000000u
 

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Suite arch_x86_64_ipi (T034, L04-W05). BSP only: every IPI is a self-IPI sent through
  * ax_ipi_send(), no AP is involved. Plugs into W13's ax_arch_selftest() (test_x86_64.c).
- * Cases: init_ok, self_ipi_handler_runs, eoi_before_handler, round_trip_x10, second_kind,
+ * Cases: init_ok, self_ipi_handler_runs, eoi_before_handler, round_trip_x10,
+ * self_shorthand_ax_lapic_ipi, second_kind,
  * unregistered_counted_no_call (negative control), send_unknown_cpu_refused,
  * send_bad_kind_refused, ipi_invalid_request_refused. send_others is not exercised: with
  * parked APs a real broadcast could hit a CPU that has no IDT yet. */
@@ -73,6 +74,7 @@ unsigned axv_test_ipi(void)
 		axv_skip(&s, "self_ipi_handler_runs");	/* someone else owns RESCHED already */
 		axv_skip(&s, "eoi_before_handler");
 		axv_skip(&s, "round_trip_x10");
+		axv_skip(&s, "self_shorthand_ax_lapic_ipi");
 	} else {
 		ax_sti();
 		int rc = ax_ipi_send(0, AX_IPI_RESCHED);
@@ -89,6 +91,11 @@ unsigned axv_test_ipi(void)
 		}
 		axv_check(&s, "round_trip_x10", ok && hits == 11 &&
 			  ax_ipi_received(AX_IPI_RESCHED) == 11 && ax_ipi_unhandled(AX_IPI_RESCHED) == 0);
+		/* Raw ax_lapic_ipi with the SELF shorthand (destination ignored by hardware). */
+		unsigned h0 = hits;
+		int src = ax_lapic_ipi(0, (uint8_t)ax_ipi_vector(AX_IPI_RESCHED), AX_ICR_MODE_FIXED,
+				       AX_ICR_LEVEL_ASSERT | AX_ICR_SH_SELF);
+		axv_check(&s, "self_shorthand_ax_lapic_ipi", src == 0 && wait_hits(h0 + 1) == h0 + 1);
 		ax_ipi_unregister(AX_IPI_RESCHED);
 	}
 

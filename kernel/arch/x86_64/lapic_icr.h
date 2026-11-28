@@ -4,6 +4,12 @@
  * No hardware access: host-testable (tests/host/test_ipi.c). ax_lapic_ipi() in lapic.c sends
  * what this builds.
  *
+ * FROM MEMORY, UNVERIFIED AGAINST THE MANUAL. HARDWARE-RUN STATUS: only a fixed-mode
+ * self-IPI (shorthand SELF and plain physical destination, level assert) has run on a LAPIC
+ * (QEMU KVM/TCG). INIT, SIPI, NMI, SMI, lowest priority, logical destination, shorthand
+ * ALL/OTHERS and level de-assert are encoded to the layout below but have NEVER been
+ * sent to a LAPIC. Treat them as untested until an AP bring-up exercises them.
+ *
  * Bit layout, from MEMORY of Intel SDM Vol. 3A ch. 10 "Interrupt Command Register (ICR)"
  * (section 10.6.1) and the x2APIC ICR description (section 10.12.9). The SDM was NOT
  * available on this machine, so nothing here was checked against the manual text. What
