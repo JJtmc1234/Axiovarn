@@ -11,8 +11,9 @@ struct ax_boot_info {
      * 0 if the bootloader gave no HHDM response. */
     uint64_t hhdm_offset;
     /* Physical address of the ACPI RSDP, 0 if absent. Always physical:
-     * base revision 3 returns it physical, revisions 2 and 4+ (we request 4) return it
-     * virtual (inside the HHDM), and boot.c subtracts hhdm_offset in that case. */
+     * PROTOCOL.md says base revision 3 returns it physical and revision 4 (the one
+     * we request) returns it virtual (inside the HHDM); boot.c subtracts
+     * hhdm_offset when the address is at or above it. */
     uint64_t rsdp_phys;
 };
 
@@ -37,8 +38,11 @@ struct ax_memmap_entry {
     uint32_t type;                   /* enum ax_memmap_type */
 };
 
-/* Number of entries, 0 if the bootloader gave no memory map. */
+/* Number of entries copied, 0 if the bootloader gave no memory map. */
 size_t ax_boot_memmap_count(void);
+/* Number of Limine entries NOT copied because the table (256) was full.
+ * Nonzero means the map is truncated: callers must treat that as an error. */
+size_t ax_boot_memmap_dropped(void);
 /* Entry i, or NULL if i >= count. Pointer stays valid for the kernel's life. */
 const struct ax_memmap_entry *ax_boot_memmap_entry(size_t i);
 
