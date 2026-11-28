@@ -11,8 +11,7 @@
 #   smoke.sh [-i ISO] [-t SECS] [-l LOG] [-b BANNER]   boot and judge
 #   smoke.sh -c LOG                                    judge an existing log, no QEMU
 # Env: RUN_QEMU      runner (default scripts/run-qemu.sh)
-#      RUN_QEMU_ARGS runner args (default "--display none"); ISO is exported in env.
-#                    Serial must come out on the runner's stdout; adjust if W04's flags differ.
+#      RUN_QEMU_ARGS extra runner args (e.g. --no-kvm). Runner stderr goes to LOG.runner.
 #      SETTLE        quiet seconds after the banner before finishing (default 2)
 #      AXV_PARSE     marker parser (default tests/boot/axv_parse.py)
 #      SMOKE_HARNESS=1  exec tests/boot/axv-test tests/boot/cases/boot-smoke.case instead
@@ -23,7 +22,7 @@ ISO="${ISO:-$ROOT/build/axiovarn.iso}"
 TIMEOUT=60 LOG="" CHECK_ONLY=""
 BANNER="Axiovarn kernel booted"
 RUN_QEMU="${RUN_QEMU:-$ROOT/scripts/run-qemu.sh}"
-RUN_QEMU_ARGS="${RUN_QEMU_ARGS:---display none}"
+RUN_QEMU_ARGS="${RUN_QEMU_ARGS:-}"
 SETTLE="${SETTLE:-2}"
 AXV_PARSE="${AXV_PARSE:-$ROOT/tests/boot/axv_parse.py}"
 
@@ -68,8 +67,9 @@ fi
 [ -n "$LOG" ] || { mkdir -p "$ROOT/build"; LOG="$ROOT/build/smoke-serial.log"; }
 : > "$LOG"
 
+# W04 interface: run-qemu.sh --iso F --headless --serial-file LOG (QEMU writes LOG itself).
 # shellcheck disable=SC2086
-ISO="$ISO" setsid $RUN_QEMU $RUN_QEMU_ARGS >"$LOG" 2>&1 &
+setsid "$RUN_QEMU" --iso "$ISO" --headless --serial-file "$LOG" $RUN_QEMU_ARGS >"$LOG.runner" 2>&1 &
 PID=$!
 cleanup() { kill -TERM -- "-$PID" 2>/dev/null; sleep 0.3; kill -KILL -- "-$PID" 2>/dev/null; }
 trap cleanup EXIT
@@ -90,5 +90,5 @@ done
 
 echo "smoke: log: $LOG"
 verdict "$LOG"; rc=$?
-[ $rc -ne 0 ] && tail -n 5 "$LOG" | sed 's/^/smoke: log| /'
+[ $rc -ne 0 ] && { tail -n 5 "$LOG" | sed 's/^/smoke: log| /'; tail -n 5 "$LOG.runner" | sed 's/^/smoke: runner| /'; }
 exit $rc
