@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <ax/boot.h>
+#include <ax/ioapic.h>
 #include <ax/power_button.h>
 #include "../../../kernel/power/power_button_fadt.h"
 
@@ -364,6 +365,27 @@ static void t_irq_mask(void)
 	(void)ax_pwrbtn_sci_irq(0, 21);                          /* NULL mask callback must not crash (ASAN/UBSAN) */
 }
 
+static int ovr_ret, ovr_calls; static uint32_t ovr_gsi;
+static int m_has_override(uint32_t g) { ovr_calls++; ovr_gsi = g; return ovr_ret; }
+
+static void t_route_flags(void)
+{
+	ovr_calls = 0;
+	ovr_ret = 1;   /* override present: trigger and polarity come from the MADT, nothing forced */
+	CHECK(ax_pwrbtn_route_flags(9, m_has_override) == (AX_IOAPIC_MASKED | AX_IOAPIC_FROM_MADT));
+	CHECK(ovr_calls == 1 && ovr_gsi == 9);
+	ovr_ret = 0;   /* no override: level, active low, and NOT from the MADT */
+	uint32_t f = ax_pwrbtn_route_flags(20, m_has_override);
+	CHECK(f == (AX_IOAPIC_MASKED | AX_IOAPIC_LEVEL | AX_IOAPIC_ACTIVE_LOW) && !(f & AX_IOAPIC_FROM_MADT));
+	CHECK(ovr_gsi == 20);
+	f = ax_pwrbtn_route_flags(9, m_has_override);   /* GSI below 16 without an override is level/low too */
+	CHECK(f == (AX_IOAPIC_MASKED | AX_IOAPIC_LEVEL | AX_IOAPIC_ACTIVE_LOW));
+	f = ax_pwrbtn_route_flags(9, 0);                /* NULL predicate = no override */
+	CHECK(f == (AX_IOAPIC_MASKED | AX_IOAPIC_LEVEL | AX_IOAPIC_ACTIVE_LOW));
+	/* the pin must never be left unmasked by this helper: routing masks first, the glue unmasks last */
+	CHECK((ax_pwrbtn_route_flags(5, m_has_override) & AX_IOAPIC_MASKED) && (ax_pwrbtn_route_flags(5, 0) & AX_IOAPIC_MASKED));
+}
+
 int main(void)
 {
 	t_init_rejects();
@@ -376,6 +398,7 @@ int main(void)
 	t_stuck_sts();
 	t_from_fadt();
 	t_irq_mask();
+	t_route_flags();
 	printf("MOCK power_button: %d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

@@ -54,6 +54,11 @@ int  ax_pwrbtn_sci(void);
 /* ax_pwrbtn_sci() plus: on AX_PB_SCI_STORM call mask_gsi(gsi) once. This is the whole SCI handler body. */
 int  ax_pwrbtn_sci_irq(void (*mask_gsi)(uint32_t gsi), uint32_t gsi);
 
+/* I/O APIC route flags for the SCI pin: AX_IOAPIC_MASKED plus AX_IOAPIC_FROM_MADT when a MADT override exists for
+ * this GSI (has_override(gsi) != 0), else AX_IOAPIC_LEVEL | AX_IOAPIC_ACTIVE_LOW (SCI without an override is
+ * level, active low). A NULL predicate means no override. */
+uint32_t ax_pwrbtn_route_flags(uint32_t gsi, int (*has_override)(uint32_t gsi));
+
 /* Public API */
 void ax_power_button_set_handler(void (*fn)(void));   /* NULL = none; fn runs in IRQ context, must not block */
 uint32_t ax_power_button_pending(void);                /* presses since last take, not cleared */

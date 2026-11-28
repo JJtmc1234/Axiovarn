@@ -43,9 +43,8 @@ int ax_power_button_init(const struct ax_pwrbtn_cfg *cfg)
 	if (vec < 0 || ax_irq_register_shared((uint8_t)vec, sci_isr, 0) != 0) {
 		poll = 1;
 	} else {
-		/* GSI >= 16: PCI style, level and active low. Below 16: trigger and polarity from the MADT override. */
-		uint32_t fl = AX_IOAPIC_MASKED | (cfg->sci_int < 16 ? AX_IOAPIC_FROM_MADT
-						   : (AX_IOAPIC_LEVEL | AX_IOAPIC_ACTIVE_LOW));
+		/* Override for this GSI: trigger and polarity from the MADT. None: level, active low. */
+		uint32_t fl = ax_pwrbtn_route_flags(sci_gsi, ax_ioapic_has_override);
 		if (ax_ioapic_route(sci_gsi, (uint8_t)vec, fl) != 0) {
 			ax_irq_unregister((uint8_t)vec, sci_isr, 0);
 			ax_irq_free_vector((uint8_t)vec);

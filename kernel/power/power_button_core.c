@@ -2,6 +2,7 @@
 /* ACPI power button core: PM1 status/enable handling over injected port ops (T031 slice A, L01-W03).
  * No kernel dependencies besides the header, so tests/host/power_button builds it unchanged. */
 #include <ax/power_button.h>
+#include <ax/ioapic.h>   /* AX_IOAPIC_* flag values only */
 
 static struct ax_pwrbtn_cfg cfg;
 static struct ax_pwrbtn_io io;
@@ -103,6 +104,13 @@ storm_out:
 	storm = 1;
 	ax_pwrbtn_core_disable();   /* stop the source too: PWRBTN_EN off (2 reads, 2 writes at most) */
 	return AX_PB_SCI_STORM;
+}
+
+uint32_t ax_pwrbtn_route_flags(uint32_t gsi, int (*has_override)(uint32_t gsi))
+{
+	if (has_override && has_override(gsi))
+		return AX_IOAPIC_MASKED | AX_IOAPIC_FROM_MADT;
+	return AX_IOAPIC_MASKED | AX_IOAPIC_LEVEL | AX_IOAPIC_ACTIVE_LOW;
 }
 
 /* The whole SCI handler body: core step, then the line mask on a storm. Kept here so the host test covers the
