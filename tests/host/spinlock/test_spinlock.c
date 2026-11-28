@@ -13,6 +13,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <ax/spinlock.h>
+#include "../nocore.h"
+
+/* No core dump, not dumpable, before main: a crash must never pop a desktop notification. */
+__attribute__((constructor)) static void nocore_ctor(void) { ax_test_nocore(); }
 
 static int n_, fails_;
 static const char *suite_;
