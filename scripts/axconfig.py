@@ -6,7 +6,7 @@ Original, stdlib-only. Supported Kconfig subset:
   def_bool/def_int/def_hex/def_string V [if C]; prompt "t" [if C];
   default V [if C]; depends on E; select NAME [if C]; range LO HI [if C];
   help (indent-delimited); comment "t"; menu "t" ... endmenu [with depends on];
-  if E ... endif; source "relative/path".
+  if E ... endif; source "relative/path" (globs ok, sorted; no match is fine).
 Expressions: y n NAME "str" 123 0xFF ! && || = != ( ).
 NOT supported (clear error): tristate, choice, imply, option, visible if, ...
 
@@ -23,6 +23,7 @@ Reading also accepts CONFIG_X=n as "n".
 CLI: axconfig.py {defconfig|oldconfig|olddefconfig|savedefconfig} [options]
 """
 import argparse
+import glob
 import os
 import re
 import sys
@@ -362,7 +363,14 @@ class _Parser:
             elif kw == "source":
                 cursym = None
                 rel = self.one_str(rest, loc)
-                self.file(os.path.join(self.srctree, rel), cur, cur_deps, [])
+                full = os.path.join(self.srctree, rel)
+                if any(ch in rel for ch in "*?["):
+                    # glob: sorted for determinism; zero matches is fine
+                    for m in sorted(glob.glob(full)):
+                        if os.path.isfile(m):
+                            self.file(m, cur, cur_deps, [])
+                else:
+                    self.file(full, cur, cur_deps, [])
             elif kw in _UNSUPPORTED:
                 raise ConfigError("%s: Kconfig keyword '%s' is not supported by axconfig" % (loc, kw))
             else:
@@ -670,7 +678,8 @@ def _main(argv=None):
             found = cfg.load(a.file)
             for n in found:
                 if n not in kc.syms:
-                    print("axconfig: warning: %s: unknown symbol CONFIG_%s ignored" % (a.file, n), file=sys.stderr)
+                    print("axconfig: warning: %s: CONFIG_%s is not defined by any Kconfig, dropped"
+                              % (a.file, n), file=sys.stderr)
             cfg.write(a.config)
             say("axconfig: wrote %s from %s" % (a.config, a.file))
         elif a.command in ("oldconfig", "olddefconfig"):
@@ -683,7 +692,8 @@ def _main(argv=None):
                 found = read_config_file(a.config)
                 for n in found:
                     if n not in kc.syms:
-                        say("axconfig: dropped unknown CONFIG_%s" % n)
+                        print("axconfig: warning: %s: CONFIG_%s is not defined by any Kconfig, dropped"
+                              % (a.config, n), file=sys.stderr)
                 merged = dict(fill)
                 merged.update(found)           # existing values always win
                 cfg.load_dict(merged, present=found)
