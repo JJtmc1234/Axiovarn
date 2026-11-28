@@ -39,7 +39,7 @@ for row in "${TABLE[@]}"; do
   fi
   json="$OUT/$name.json"
   "$AXV_TEST" --json --image "$img" --name "$name" --timeout "$TMO" \
-      --accel auto --run-dir "$OUT/run-$name" >"$json" 2>"$OUT/$name.stderr"
+      --firmware bios --accel auto --run-dir "$OUT/run-$name" >"$json" 2>"$OUT/$name.stderr"
   rc=$?
   got=$(python3 -I -c '
 import json,sys
