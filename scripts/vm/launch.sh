@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Launch Axiovarn-DEV-001 under QEMU/KVM with OVMF (Secure Boot off).
-# Usage: launch.sh [--iso FILE] [--serial-log FILE] [--debug] [--nographic] [--dry-run] [-- extra qemu args]
+# Usage: launch.sh [--iso FILE] [--serial-log FILE] [--debug] [--dry-run] [-- extra qemu args]
 set -euo pipefail
 . "$(dirname "$0")/common.sh"
-iso=; slog=; debug=0; nographic=0; dry=0
+iso=; slog=; debug=0; dry=0
 while [ $# -gt 0 ]; do case $1 in
   --iso) iso=$2; shift 2;;
   --serial-log) slog=$2; shift 2;;
   --debug) debug=1; shift;;
-  --nographic) nographic=1; shift;;
+  --nographic) shift;;  # accepted for compatibility; headless is always on
   --dry-run) dry=1; shift;;
   --) shift; break;;
   *) echo "unknown arg $1" >&2; exit 2;;
@@ -27,11 +27,10 @@ args=(qemu-system-x86_64 -name "$VM_NAME" -machine q35,accel=kvm -cpu host -smp 
   -netdev user,id=n0 -device virtio-net-pci,netdev=n0
   -device virtio-rng-pci -rtc base=utc)
 [ -n "$iso" ] && args+=(-drive if=none,id=cd,format=raw,media=cdrom,readonly=on,file="$iso" -device ide-cd,drive=cd,bootindex=1)
-if [ "$nographic" = 1 ]; then args+=(-display none)
-else args+=(-device virtio-vga -display gtk); fi
+# Always headless: agents never open GUI windows. Use serial (and QMP/screendump for pictures).
+args+=(-display none)
 if [ -n "$slog" ]; then args+=(-serial "file:$slog")
-elif [ "$nographic" = 1 ]; then args+=(-serial mon:stdio)
-else args+=(-serial stdio); fi
+else args+=(-serial mon:stdio); fi
 [ "$debug" = 1 ] && args+=(-s -S -d guest_errors)
 args+=("$@")
 if [ "$dry" = 1 ]; then printf '%q ' "${args[@]}"; echo; exit 0; fi

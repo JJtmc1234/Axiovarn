@@ -1,0 +1,20 @@
+# T016 pre-publication audit (L01), scope: 69 tracked files, origin/main (106 commits) and local branches
+Method: git grep / history -G scans for secrets, keys, serials, emails, paths, IPs/MACs, session UUIDs; manual read of agents/, docs/, scripts/, third_party/; limine.h diffed against a fresh upstream clone at the pinned commit. Network: one read-only clone of limine-protocol. Used the local origin/main ref (no push or fetch of ours). Did not verify the repo's GitHub visibility or settings.
+
+## Clean
+- No tokens, API keys, private keys, passwords, IPs, MACs or session UUIDs in the tree or in origin/main history. No deleted files in origin/main history. No qcow2/iso/log/tsv ever tracked; .gitignore covers SESSIONS.tsv, _prompts, *.log, *.qcow2.
+- No disk serial numbers and no nvmeXn1 names in the tree or in origin/main history.
+- kernel/include/ax/limine.h is byte-identical to upstream include/limine.h at 877c2d4c50e170575f8b8e7fbf7b8fa89b1dc157 (commit date 2026-11-14 matches). Upstream LICENSE text is 0BSD, matches third_party/limine-protocol/LICENSE. Provenance README is accurate.
+
+## Findings (most important first)
+1. LICENSE missing. No LICENSE/COPYING at root; only limine.h has SPDX. DECISIONS.md:9 says licensing is provisional (kernel GPLv3, libs LGPLv3, tools MIT) but nothing is declared. Without a license the code is all-rights-reserved. Needs JJ's decision plus SPDX headers in all kernel/*, scripts/*, tests/* files (none have one).
+2. Author identity: all 106 commits on origin/main carry the personal address jjtmcmultiversal@gmail.com as author and committer. History is public once pushed, rewriting it is the only fix. JJ's call: accept, or switch to a GitHub noreply address for future commits.
+3. Unmerged branch leak risk: commit baa34f1 (T004 guard.py tests, tests/boot/test_guard.py:55 in that commit) contains the real serial of the other-OS disk (ends 153H) as a test string. Reachable from 10 local branches (agent/L08*, scratch/L02-W15-integ), NOT from origin/main. Do not merge or push those branches as they are. Ask L08 to replace it with a fake serial and rewrite the branch before merge.
+4. Personal and hardware details in docs: docs/TARGET.md:4 ("JJ and his father"), TARGET.md:13 and :16 (exact CPU, RAM, GPU of Mother and Vulcanus), CLAUDE.md:21 and :5/:18/:20 ("the other OS lives on an NVMe drive", "Mother"). Not secret, but it advertises that a second OS sits on JJ's machine and describes his hardware. JJ should decide if he wants that public.
+5. Hardcoded home path /home/jj/Projects/Prometheus: scripts/bench.sh:3, scripts/launch-agent.sh:6, scripts/build-registry.py:5, DECISIONS.md:28 (vms path). Low risk, reveals username. Also scripts/build-registry.py:6 reads ~/.claude/projects to collect Claude session ids; output is gitignored (agents/SESSIONS.tsv) but the script is public.
+6. scripts/launch-agent.sh:20 embeds the full internal resume prompt, with org structure and JJ/Archie instructions. Not secret, but it is internal orchestration text; consider moving to agents/_prompts (gitignored) or accept.
+7. README.md says "Nothing here boots yet", which is now false (docs/DECISIONS.md:28 shows a booting ISO). Accuracy, not safety.
+8. agents/L06/boot-logs/uefi-kvm.txt (441 lines) is a serial capture with one character per line; harmless content (OVMF/Limine/banner), but ugly. Contains no host data.
+
+## agents/ safe to keep public
+Safe: agents/L01/{STATE,HANDOFF}.md, agents/L06/STATE.md, agents/L06/T001-PLAN.md, agents/L06-W*/{STATE,HANDOFF}.md, agents/draw-1.json (seed and assignments), agents/L06/boot-logs/*.txt. All were read, none has credentials, paths, ids or private data. Caveat: they expose internal working notes and the "Never fake results" process, so it's a style call for JJ, not a safety one. Recommend NOT publishing future agents/_prompts, agents/*.log, SESSIONS.tsv (already ignored). Agents on other branches (L02-L05, L07, L08) were not audited beyond the baa34f1 finding; run this audit again on each branch before merge.
