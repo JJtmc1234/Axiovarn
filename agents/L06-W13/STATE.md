@@ -76,3 +76,10 @@ KVM (-accel kvm -cpu host, UEFI): exceptions 3/0/0, lapic 8/0/0, spurious 2/0/0,
 TCG (-cpu max, UEFI): identical counts/results; ticks 99.
 ioapic failures: expected, not an arch result: trial stub ax_mmio_map returns NULL (kernel/core/trial_mmio_stub.c), so ioapic base is NULL. I did not debug further.
 Not run: BIOS boot of this config; repeat runs; x2APIC-off (xAPIC) path.
+
+## boot suite (AX_BOOT_TEST), commit 8a47a76
+- bootcheck.c emits AXV-TEST BEGIN/PASS|FAIL|SKIP/END for suite `boot` (firmware_known, hhdm_nonzero, rsdp_found|SKIP, memmap_nonempty, memmap_not_truncated, usable_memory_nonzero, fb_present|SKIP) from real values; bootcheck_finish() calls ax_debug_exit(PASS|FAIL) only with -DAX_BOOT_TEST=1.
+- Verified (headless, CFLAGS=-DAX_BOOT_TEST=1, local uncommitted main.c call): UEFI exit 33 pass=7 fail=0 skip=0 (before and after adding reasons); BIOS exit 33 same 7 passes (run before the reason-text edit); deliberate failure (hhdm check inverted, scratch, reverted) gave UEFI exit 35, `FAIL boot.hhdm_nonzero`, END pass=6 fail=1.
+- NOT verified: default build (no AX_BOOT_TEST) idling at runtime, only that it compiles without warnings (same BUILD dir, objects may have been stale); BIOS after the final edit; BIOS fail case.
+- Did not use L08-W12's axv_test.h: it writes COM1 directly (second serial path beside printk) and isn't on my branch; my output format already matches. Revisit if L06 wants it.
+- main.c is W06's: needs `bootcheck_finish();` at end of kmain (before the idle loop). Not committed by me.
