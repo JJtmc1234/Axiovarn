@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #include <ax/debug_exit.h>
 
 void ax_debug_exit(int code)

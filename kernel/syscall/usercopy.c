@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* User memory access: range check here, fault-safe copy via the arch primitive. */
 #include <ax/syscall_dispatch.h>
 

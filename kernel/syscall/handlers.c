@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* First handler set. Argument validation lives here; real work goes through ax_syscall_ops_t. */
 #include <ax/syscall_dispatch.h>
 

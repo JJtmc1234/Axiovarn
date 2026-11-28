@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Real-kernel binding of ax_syscall_ops_t to the process model (W11) and arch pieces.
  * Compiles to nothing until <ax/proc.h> exists (W11 branch). The execve op needs no work here:
  * ax_proc_sys_execve() calls proc_execve(), whose ops.exec_load is W13's ax_exec_op_load

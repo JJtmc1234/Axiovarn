@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #include <ax/log.h>
 #include <ax/printk.h>
 #ifdef AX_BOOT_TEST
