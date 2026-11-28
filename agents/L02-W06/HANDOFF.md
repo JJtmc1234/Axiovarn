@@ -17,4 +17,4 @@ File: make/targets.mk (include from top Makefile; all vars use ?=). Tested only 
 - Quoting: all paths and env values go through ax_sq (single-quote safe, tested paths with ' in tests by W07 pass); messages use printf, not echo.
 - ISO also depends on $(wildcard boot/limine.conf) (mkiso.sh dependency is in the top Makefile).
 - make's own "Error N" line is NOT the delegate's code; the real code is on the "exited with status N" line.
-- 33 mapping for run/debug: documented in run-qemu.sh header, NOT YET CONFIRMED against a real kernel run (asked L06-W04).
+- 33 mapping for run/debug: confirmed on a scratch kernel (L06-W04, real KVM boot: outl(0xf4,0x10) -> 33, outl(0xf4,0x00) -> 1); the real kernel has no debug-exit helper yet (ax_debug_exit coming). Status 1 is a failure everywhere. W07 tests/make/test_exit_codes.sh already covers run/debug failing on status 1.
