@@ -88,13 +88,14 @@ static void clean(void)
 	CHECK_EQ(st->port_disable_writes, 0);
 	if (st->violations) printf("  model: %s\n", fx_violation(FX_CUR, 0));
 }
+static void stat_dbg(const char *w) { const struct fx_stats *st = fx_get_stats(FX_CUR); if (getenv("XHCI_TEST_VERBOSE")) printf("    stats[%s] cmds_done=%llu xfers_done=%llu\n", w, (unsigned long long)st->cmds_done, (unsigned long long)st->xfers_done); }
 #define SUITE(n) printf("MOCK TEST %s (fake xHCI model, not hardware)\n", n)
 #define NOINFO(n) do { struct ax_usb_devinfo _d; CHECK_EQ(ax_xhci_dev_info((n), &_d), -1); } while (0)
 
 static void t_no_device(void)
 {
 	SUITE("no device attached"); fx_cfg_default(&CFG); world(&CFG);
-	CHECK_EQ(bring(), 0); CHECK_EQ(ax_xhci_port_count(), 4); NOINFO(0); NOINFO(3); NOINFO(4); NOINFO(-1);
+	CHECK_EQ(bring(), 0); stat_dbg("none"); CHECK_EQ(ax_xhci_port_count(), 4); NOINFO(0); NOINFO(3); NOINFO(4); NOINFO(-1);
 	CHECK_EQ(ax_xhci_dev_info(0, NULL), -1);
 	CHECK_EQ(fx_get_stats(FX_CUR)->doorbell_slot, 0); CHECK_EQ(n_warn, 0);
 	clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
@@ -108,7 +109,7 @@ static void t_good(int ctx64)
 	desc_for(64, 0, 0x046d, 0xc52b, desc); fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc);
 	desc_for(9, 9, 0x1234, 0x5678, desc); fx_port_attach(FX_CUR, 3, FX_SPEED_SUPER, desc);
 	desc_for(8, 3, 0xabcd, 0x0001, desc); fx_port_attach(FX_CUR, 4, FX_SPEED_LOW, desc);
-	CHECK_EQ(bring(), 0); CHECK_EQ(n_warn, 0);
+	CHECK_EQ(bring(), 0); CHECK_EQ(n_warn, 0); stat_dbg("good3");
 	NOINFO(0);
 	CHECK_EQ(ax_xhci_dev_info(1, &d), 0);
 	CHECK_EQ(d.port, 2); CHECK_EQ(d.speed, 3); CHECK_EQ(d.vendor, 0x046d); CHECK_EQ(d.product, 0xc52b); CHECK_EQ(d.dev_class, 0);
@@ -182,7 +183,7 @@ static void t_short_and_stall(void)
 		printf("MOCK TEST device sends only %u descriptor bytes (fake xHCI model, not hardware)\n", lens[k]);
 		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 		fx_port_set_desc_len(FX_CUR, 1, lens[k]);
-		CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0);
+		CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0); stat_dbg("short");
 		clean(); done(); CHECK_EQ(live, 0);
 	}
 	{
@@ -233,7 +234,7 @@ static void t_mps_update(void)
 	SUITE("full-speed device with 16-byte EP0 packets: Evaluate Context");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(16, 0, 0x1111, 0x2222, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_FULL, desc);
 	CHECK_EQ(bring(), 0); CHECK_EQ(ax_xhci_dev_info(0, &d), 0); CHECK_EQ(d.max_packet0, 16); CHECK_EQ(d.vendor, 0x1111);
-	CHECK_EQ(n_warn, 0); a = fx_addr_get(FX_CUR, 0); if (a) CHECK_EQ(a->max_packet, 8);   /* default at Address Device */
+	CHECK_EQ(n_warn, 0); stat_dbg("fs16"); a = fx_addr_get(FX_CUR, 0); if (a) CHECK_EQ(a->max_packet, 8);   /* default at Address Device */
 	clean(); done();
 	SUITE("invalid bMaxPacketSize0 for the speed");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(12, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
