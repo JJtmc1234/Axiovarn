@@ -13,21 +13,18 @@ ulimit -c 0
 build kernel/power/power.c "$T/t"
 "$T/t"
 echo "=== power_init.c field mapping ==="
-if [ -f kernel/acpi/acpi_fadt.h ]; then
-    ${CC:-clang} -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-      -Ikernel/include -Ikernel/power tests/host/power/test_power_init.c kernel/power/power_init.c -o "$T/ti"
-    "$T/ti"
-    for m in 's/h->s5_known = (f->s5_status == AX_AML_OK);/h->s5_known = (f->slp_typa != 0);/' \
-             's/h->pm1b_cnt = f->pm1b_cnt_blk;/h->pm1b_cnt = f->pm1a_cnt_blk;/' \
-             's/h->reset_value = f->reset_value;/h->reset_value = 0;/'; do
-        cp kernel/power/power_init.c "$T/mi.c"; sed -i "$m" "$T/mi.c"
-        if cmp -s kernel/power/power_init.c "$T/mi.c"; then echo "MUTANT power_init: sed changed nothing"; exit 1; fi
-        ${CC:-clang} -Wall -Wextra -Ikernel/include -Ikernel/power tests/host/power/test_power_init.c "$T/mi.c" -o "$T/mit"
-        if "$T/mit" >/dev/null 2>&1; then echo "MUTANT power_init: SURVIVED ($m)"; exit 1; else echo "MUTANT power_init: killed"; fi
-    done
-else
-    echo "SKIPPED: kernel/acpi/acpi_fadt.h is not in this tree, the field-mapping test did NOT run (not a pass)"
-fi
+[ -f kernel/acpi/acpi_fadt.h ] || { echo "FATAL: kernel/acpi/acpi_fadt.h is missing: the field-mapping test cannot run (this is a failure, not a skip)"; exit 1; }
+${CC:-clang} -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -Ikernel/include -Ikernel/power tests/host/power/test_power_init.c kernel/power/power_init.c -o "$T/ti"
+"$T/ti"
+for m in 's/h->s5_known = (f->s5_status == AX_AML_OK);/h->s5_known = (f->slp_typa != 0);/' \
+         's/h->pm1b_cnt = f->pm1b_cnt_blk;/h->pm1b_cnt = f->pm1a_cnt_blk;/' \
+         's/h->reset_value = f->reset_value;/h->reset_value = 0;/'; do
+    cp kernel/power/power_init.c "$T/mi.c"; sed -i "$m" "$T/mi.c"
+    if cmp -s kernel/power/power_init.c "$T/mi.c"; then echo "MUTANT power_init: sed changed nothing"; exit 1; fi
+    ${CC:-clang} -Wall -Wextra -Ikernel/include -Ikernel/power tests/host/power/test_power_init.c "$T/mi.c" -o "$T/mit"
+    if "$T/mit" >/dev/null 2>&1; then echo "MUTANT power_init: SURVIVED ($m)"; exit 1; else echo "MUTANT power_init: killed"; fi
+done
 echo "=== power_selftest.c (QEMU runner contract, MOCK) ==="
 stbuild() { # mode expect_reboot src out
     ${CC:-clang} -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \

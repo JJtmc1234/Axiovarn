@@ -1,9 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* power_init.c - glue between W01's FADT/_S5_ loader and power.c (T031 slice A, L01-W02).
  * ax_power_hw_from_fadt() is pure and host-testable; ax_power_init() calls the loader.
- * TEMPORARY: acpi_fadt.h lives on agent/L01-W01-t031a until Archie merges it. Until then this file
- * compiles to nothing (the __has_include guard); delete the guard once acpi_fadt.h is on main. */
-#if __has_include("../acpi/acpi_fadt.h")
+ */
 #include <ax/types.h>
 #include <ax/power.h>
 #include <ax/printk.h>
@@ -45,4 +43,3 @@ int ax_power_init(void)
 	       hw.s5_known ? "found" : "fallback", hw.reset_sup ? "yes" : "no");
 	return 0;
 }
-#endif
