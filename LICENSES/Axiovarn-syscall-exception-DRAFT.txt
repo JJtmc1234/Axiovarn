@@ -1,0 +1,31 @@
+DRAFT. NOT ADOPTED. For review by the CEO, Atlas and legal counsel before use.
+Written by Archie. This text is original and does not copy the Linux
+syscall note, which is tied to GPL version 2.
+
+Axiovarn system call exception (draft 0)
+
+As an additional permission under section 7 of the GNU General Public
+License version 3, the copyright holders of the Axiovarn kernel give you
+permission to run, and to distribute under terms of your choice, a program
+that interacts with the kernel only through its normal user space interface:
+the system call instructions and the system call numbers, arguments, data
+structures and constants that the kernel documents as its user space ABI
+(the headers under kernel/include/uapi, once that directory exists, and
+docs/SYSCALL-ABI.md). Such a program is not a work based on the kernel
+merely because it makes system calls.
+
+This permission does not apply to:
+  (a) code that is linked into, loaded into, or runs in the kernel's address
+      space or at kernel privilege, including kernel modules and drivers;
+  (b) any modification of, or work derived from, files of the kernel
+      itself, including its internal headers and interfaces that are not
+      part of the documented user space ABI;
+  (c) copies of the kernel or of those files that you distribute.
+
+If you modify the kernel, you may extend this permission to your version,
+but you are not obliged to. If you do not wish to, delete this exception
+from your version.
+
+Open points for review: whether to use an SPDX AdditionRef or a LicenseRef
+identifier, how to treat the vDSO and any user space pages the kernel maps
+into programs, and the interaction with the LGPL libraries.

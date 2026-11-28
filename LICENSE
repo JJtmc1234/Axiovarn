@@ -1,0 +1,38 @@
+Axiovarn licensing
+==================
+
+Axiovarn is a collection of components under different licenses. This file
+explains which license applies where. The full texts are in LICENSES/. Each
+original source file should carry an SPDX-License-Identifier line. Where a
+file has no such line yet, this policy decides (see docs/LICENSING.md).
+
+Copyright (c) 2026 Multiverse Enterprises, and contributors.
+
+1. Original kernel (kernel/, boot/ glue code, arch code)
+   GPL-3.0-only, with the Axiovarn system call exception described in
+   LICENSES/Axiovarn-syscall-exception-DRAFT.txt.
+   STATUS: the exception text is a DRAFT awaiting CEO and legal review.
+   Until it is adopted, the kernel is GPL-3.0-only without it, and no
+   file may claim the exception in an SPDX line.
+
+2. Original system libraries (userspace libraries written for Axiovarn)
+   LGPL-3.0-only.
+
+3. Original development tools (scripts/, make/, test harnesses, tools)
+   MIT.
+
+4. Third-party components (third_party/, userspace ports such as musl,
+   dash, toybox, Limine protocol headers, firmware)
+   Their own upstream licenses, which stay in force. Their copyright and
+   license notices must be preserved. Each one is listed in
+   docs/THIRD-PARTY.md.
+
+Intent of the system call exception: proprietary applications may run on
+Axiovarn and talk to the kernel through ordinary system calls. The exception
+does not exempt proprietary kernel modules or modifications of GPL-covered
+kernel code.
+
+Full license texts: LICENSES/GPL-3.0-only.txt, LICENSES/LGPL-3.0-only.txt
+(which also contains the GPL text it builds on), LICENSES/MIT.txt.
+
+This file is a statement of policy by the project, not legal advice.
