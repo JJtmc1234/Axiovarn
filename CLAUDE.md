@@ -19,8 +19,9 @@ JJ, then Archie, then leads, then workers. Archie follows confirmed JJ decisions
 
 ## Communication (behavioral rules, not technically enforced)
 - Archie talks to everyone. Leads talk to Archie, other leads and their own workers.
-- Workers talk to siblings under the same lead and to Archie. Not to other teams. Not directly to leads.
-- Workers report through task records, commits and written reports.
+- Workers talk to their own lead and to siblings under the same lead. Not to Archie. Not to other teams.
+- Workers report to their lead through task records, commits and written reports.
+- Leads relay anything that needs Archie. This rule was set by JJ on 2026-11-28.
 - Questions for JJ go through Archie.
 
 ## Tasks
