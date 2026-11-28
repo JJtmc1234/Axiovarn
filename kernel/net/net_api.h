@@ -25,4 +25,12 @@ int ax_net_socketpair(ax_fdtable *t, int domain, int type, int protocol, unsigne
 
 /* S3 (sendmsg/recvmsg), S4 (SCM_RIGHTS), S5 (shutdown, options, names): declared by those slices here. */
 
+/* ---- S3 (L10-W04): message data path. Arguments are the raw syscall values: user addresses are uint64_t and are only ever
+ * touched through ax_user_range_valid + ax_copy_{from,to}_user (kernel/net/sock_msg.h). Return bytes or -AX_Exxx. No fd passing:
+ * a control message carrying descriptors gives -AX_EOPNOTSUPP until S4. ---- */
+int64_t ax_net_sendmsg(ax_fdtable *t, int fd, uint64_t umsg, unsigned flags);
+int64_t ax_net_recvmsg(ax_fdtable *t, int fd, uint64_t umsg, unsigned flags);
+int64_t ax_net_sendto(ax_fdtable *t, int fd, uint64_t ubuf, uint64_t len, unsigned flags, uint64_t uaddr, int32_t addrlen);
+int64_t ax_net_recvfrom(ax_fdtable *t, int fd, uint64_t ubuf, uint64_t len, unsigned flags, uint64_t uaddr, uint64_t uaddrlen);
+
 #endif /* AX_NET_API_H */
