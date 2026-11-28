@@ -548,19 +548,23 @@ ax_sysret_t ax_do_set_tid_address(const ax_syscall_frame_t *f)
     return OPS->set_tid_address(f->arg[0]);
 }
 
+#define AX_GETRANDOM_CHUNK 256   /* == AX_RNG_GETRANDOM_MAX of L16's <ax/random.h>: the backend accepts at most this per call */
 ax_sysret_t ax_do_getrandom(const ax_syscall_frame_t *f)
 {
-    uint64_t ubuf = f->arg[0], n = f->arg[1], fl = f->arg[2];
-    char kbuf[256];
+    uint64_t ubuf = f->arg[0], n = f->arg[1];
+    uint32_t fl = (uint32_t)f->arg[2];   /* Linux: unsigned int flags, the upper 32 bits of the register are ignored */
+    char kbuf[AX_GETRANDOM_CHUNK];
     int64_t total = 0;
     if (!OPS || !OPS->random_fill) return ENOSYS_R;
     if (fl & ~(uint64_t)(AX_GRND_NONBLOCK | AX_GRND_RANDOM | AX_GRND_INSECURE)) return AX_ERR(AX_EINVAL);
+    if ((fl & (AX_GRND_RANDOM | AX_GRND_INSECURE)) == (AX_GRND_RANDOM | AX_GRND_INSECURE)) return AX_ERR(AX_EINVAL); /* mutually exclusive, as Linux */
     if (!ax_user_range_ok(ubuf, n)) return AX_ERR(AX_EFAULT);
     if (n > 33554431) n = 33554431; /* Linux caps one call */
     while (n) {
         size_t c = n > sizeof kbuf ? sizeof kbuf : (size_t)n;
-        int r = OPS->random_fill(kbuf, c);
-        if (r < 0) return total ? total : (int64_t)r;
+        long r = OPS->random_fill(kbuf, c, fl);
+        if (r < 0) return total ? total : (int64_t)r;          /* e.g. -EAGAIN: unseeded and not INSECURE */
+        if ((size_t)r != c) return total ? total : AX_ERR(AX_EINVAL);   /* contract: exactly c bytes; anything else is a backend bug */
         if (ax_copy_to_user(ubuf, kbuf, c) < 0) return total ? total : AX_ERR(AX_EFAULT);
         total += (int64_t)c; ubuf += c; n -= c;
     }

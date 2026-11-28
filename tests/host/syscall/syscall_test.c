@@ -1,5 +1,6 @@
 /* Host unit test for kernel/syscall pure logic. Prints AXV-TEST markers. HOST-TESTED only. */
 #include <sys/prctl.h>
+#include "ax_random_contract.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
@@ -33,7 +34,19 @@ static uint64_t gfs(void) { return fsb; }
 static int64_t b_wait4(int64_t pid, int *st, uint64_t o) { (void)o; if (pid == 99) return -AX_ECHILD; *st = 0x0300; return 7; }
 static int64_t b_mprotect(uint64_t a, uint64_t l, uint64_t p) { (void)a; (void)l; (void)p; mpcalls++; return 0; }
 static int64_t b_fstat(int64_t fd, void *k, size_t n) { if (fd != 1) return -AX_EBADF; memset(k, 0xAB, 8); return (int64_t)(n * 0); }
-static int b_rand(void *b, size_t n) { memset(b, 0x5A, n); return 0; }
+/* fake of L16's ax_rng_getrandom contract (tests/host/syscall/ax_random_contract.h): seeded / unseeded, call log */
+static int rng_seeded = 1, rng_calls, rng_fail_after = -1; static size_t rng_maxn; static unsigned rng_last_flags; static size_t rng_sizes[16];
+static long b_rand(void *b, size_t n, unsigned fl)
+{
+    if (rng_calls < 16) rng_sizes[rng_calls] = n;
+    rng_calls++; rng_last_flags = fl; if (n > rng_maxn) rng_maxn = n;
+    if (n > AX_RNG_GETRANDOM_MAX || (!b && n)) return -AX_EINVAL;
+    if (rng_fail_after >= 0 && rng_calls > rng_fail_after) return -AX_EAGAIN;
+    if (rng_seeded) { memset(b, 0x5A, n); return (long)n; }
+    if (fl & AX_RNG_INSECURE) { memset(b, 0xA5, n); return (long)n; }   /* best effort, not secure */
+    return -AX_EAGAIN;
+}
+static long b_rand_short(void *b, size_t n, unsigned fl) { (void)fl; memset(b, 0x11, n); return (long)n - 1; }
 static int64_t b_readlink(int64_t d, const char *p, char *b, size_t n) { (void)d; (void)n; if (strcmp(p, "/proc/self/exe")) return -AX_ENOENT; memcpy(b, "/bin/sh", 7); return 7; }
 static int64_t b_openat(int64_t d, const char *p, uint64_t f, uint64_t m) { (void)f; (void)m; return d == 5 ? 100 + (int64_t)strlen(p) : -AX_ENOENT; }
 static int64_t b_tid(uint64_t u) { (void)u; return 1234; }
@@ -489,6 +502,60 @@ int main(void)
         check("ioctl_unknown_cmd_on_console_fd_enotty", call(AX_SYS_ioctl, 1, 0x5499, UBASE) == -AX_ENOTTY); }
       #undef IOC
       ax_syscall_init(&ops);
+    }
+    /* getrandom flag matrix, oracle = host Linux 7.2.15 (probe program run on the dev machine) */
+    {
+      memset(um + 100, 0, 16);
+      check("getrandom_flags_0_ok", call(AX_SYS_getrandom, UBASE + 100, 8, 0) == 8);
+      check("getrandom_nonblock_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_NONBLOCK) == 8);
+      check("getrandom_random_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_RANDOM) == 8);
+      check("getrandom_insecure_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_INSECURE) == 8);
+      check("getrandom_random_nonblock_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_RANDOM | AX_GRND_NONBLOCK) == 8);
+      check("getrandom_insecure_nonblock_ok", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_INSECURE | AX_GRND_NONBLOCK) == 8);
+      check("getrandom_random_and_insecure_einval", call(AX_SYS_getrandom, UBASE + 100, 8, AX_GRND_RANDOM | AX_GRND_INSECURE) == -AX_EINVAL);
+      check("getrandom_all_three_flags_einval", call(AX_SYS_getrandom, UBASE + 100, 8, 7) == -AX_EINVAL);
+      check("getrandom_unknown_bit_einval", call(AX_SYS_getrandom, UBASE + 100, 8, 8) == -AX_EINVAL && call(AX_SYS_getrandom, UBASE + 100, 8, 0x80000000ULL) == -AX_EINVAL);
+      check("getrandom_flags_upper_32_bits_ignored", call(AX_SYS_getrandom, UBASE + 100, 8, 1ULL << 32) == 8 && call(AX_SYS_getrandom, UBASE + 100, 8, (1ULL << 32) | 6) == -AX_EINVAL);
+      check("getrandom_count_0_returns_0", call(AX_SYS_getrandom, UBASE + 100, 0, 0) == 0);
+      check("getrandom_count_0_ptr_0x1_ok", call(AX_SYS_getrandom, 1, 0, 0) == 0);
+      check("getrandom_bad_ptr_efault", call(AX_SYS_getrandom, 0x5000, 8, 0) == -AX_EFAULT && call(AX_SYS_getrandom, AX_USER_TOP, 8, 0) == -AX_EFAULT);
+      check("getrandom_count_0_kernel_ptr_efault_user_top_ok", call(AX_SYS_getrandom, 0xffff800000000000ULL, 0, 0) == -AX_EFAULT && call(AX_SYS_getrandom, AX_USER_TOP, 0, 0) == 0);
+      check("getrandom_flags_checked_before_pointer", call(AX_SYS_getrandom, 0x5000, 8, 6) == -AX_EINVAL && call(AX_SYS_getrandom, 0x5000, 8, 8) == -AX_EINVAL);
+      check("getrandom_huge_count_bad_ptr_efault", call(AX_SYS_getrandom, 1, 1ULL << 40, 0) == -AX_EFAULT);
+    }
+    /* ---- getrandom backend wiring: handler vs the L16 ax_rng_getrandom contract (fake backend) ---- */
+    {
+      _Static_assert(AX_RNG_NONBLOCK == AX_GRND_NONBLOCK && AX_RNG_RANDOM == AX_GRND_RANDOM && AX_RNG_INSECURE == AX_GRND_INSECURE, "flag values must match L16's");
+      #define GR(p, n, fl) call(AX_SYS_getrandom, (p), (n), (fl))
+      rng_seeded = 1; rng_calls = 0; rng_maxn = 0; rng_fail_after = -1;
+      memset(um + 1000, 0, 600);
+      check("getrandom_seeded_600_in_3_chunks_256_256_88", GR(UBASE + 1000, 600, 0) == 600 && rng_calls == 3 && rng_sizes[0] == 256 && rng_sizes[1] == 256 && rng_sizes[2] == 88 && um[1000] == 0x5A && um[1599] == 0x5A);
+      check("getrandom_backend_never_sees_more_than_256", rng_maxn == 256);
+      rng_calls = 0;
+      check("getrandom_256_is_one_call_257_is_two", GR(UBASE + 1000, 256, 0) == 256 && rng_calls == 1 && GR(UBASE + 1000, 257, 0) == 257 && rng_calls == 3 && rng_sizes[2] == 1);
+      rng_calls = 0;
+      check("getrandom_count_0_no_backend_call", GR(UBASE + 1000, 0, 0) == 0 && rng_calls == 0);
+      check("getrandom_validated_flags_passed_through_unchanged", GR(UBASE + 1000, 8, AX_GRND_NONBLOCK | AX_GRND_INSECURE) == 8 && rng_last_flags == 5 && GR(UBASE + 1000, 8, AX_GRND_RANDOM) == 8 && rng_last_flags == 2 && GR(UBASE + 1000, 8, (1ULL << 32) | 1) == 8 && rng_last_flags == 1);
+      rng_calls = 0;
+      check("getrandom_invalid_flags_never_reach_backend", GR(UBASE + 1000, 8, 6) == -AX_EINVAL && GR(UBASE + 1000, 8, 8) == -AX_EINVAL && rng_calls == 0);
+      rng_seeded = 0;
+      memset(um + 1000, 0, 16);
+      check("getrandom_unseeded_insecure_returns_n_best_effort", GR(UBASE + 1000, 8, AX_GRND_INSECURE) == 8 && um[1000] == 0xA5);
+      check("getrandom_unseeded_no_insecure_eagain", GR(UBASE + 1000, 8, 0) == -AX_EAGAIN && GR(UBASE + 1000, 8, AX_GRND_RANDOM) == -AX_EAGAIN);
+      check("getrandom_unseeded_nonblock_eagain_too", GR(UBASE + 1000, 8, AX_GRND_NONBLOCK) == -AX_EAGAIN);
+      check("getrandom_eagain_on_first_chunk_leaves_user_buffer_untouched", (memset(um + 1000, 'x', 8), GR(UBASE + 1000, 600, 0)) == -AX_EAGAIN && um[1000] == 'x');
+      rng_seeded = 1;
+      /* error after progress: bytes done so far */
+      rng_calls = 0; rng_fail_after = 2;
+      check("getrandom_error_after_progress_returns_bytes_done", GR(UBASE + 1000, 600, 0) == 512);
+      rng_fail_after = -1;
+      /* copy-out fault mid-way: 300 bytes mapped at the end of um, ask for 600: first chunk ok, second chunk faults */
+      check("getrandom_copy_out_fault_midway_returns_bytes_copied", GR(UBASE + sizeof um - 300, 600, 0) == 256);
+      check("getrandom_copy_out_fault_first_chunk_efault", GR(UBASE + sizeof um + 100, 8, 0) == -AX_EFAULT && GR(UBASE + sizeof um, 8, 0) == -AX_EFAULT);
+      /* a backend that returns the wrong count is a bug: EINVAL, not a lie */
+      { ax_syscall_ops_t os = ops; os.random_fill = b_rand_short; ax_syscall_init(&os);
+        check("getrandom_short_backend_count_einval", GR(UBASE + 1000, 8, 0) == -AX_EINVAL); ax_syscall_init(&ops); }
+      #undef GR
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
