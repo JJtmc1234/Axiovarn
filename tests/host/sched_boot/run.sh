@@ -25,3 +25,14 @@ for neg in "" -DAX_SCHED_TEST_BOOT_NO_USERMODE_INIT; do
     echo "AXV-TEST PASS sched_boot.negative-no-usermode-init-detected"
   fi
 done
+
+# The QEMU runners must fail LOUDLY (rc 70, message, no QEMU run) on a bad BUILD: a silent death could turn a
+# failed negative control into a missing result.
+for r in sched-boot sched-user; do
+  A=$(cd "$AX_TMP" && pwd -P); : > "$A/afile"
+  for bad in "relative/path" "$A/no-such-parent/dir" "$A/afile/sub"; do
+    out=$(BUILD="$bad" sh "tests/qemu/$r.sh" 2>&1); rc=$?
+    if [ "$rc" = 70 ] && echo "$out" | grep -q "$r.sh: error:"; then echo "AXV-TEST PASS sched_boot.runner-$r-bad-build-rc70 ($bad)"
+    else echo "AXV-TEST FAIL sched_boot.runner-$r-bad-build-rc70 ($bad): rc=$rc"; exit 1; fi
+  done
+done
