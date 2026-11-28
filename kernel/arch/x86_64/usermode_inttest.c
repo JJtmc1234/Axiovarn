@@ -23,7 +23,7 @@
 #include <ax/time.h>
 #include <ax/printk.h>
 #include <ax/serial.h>
-#include <ax/limine.h>
+#include <ax/usermode_testlib.h>
 #include <ax/exception.h>
 #include <ax/lapic_timer.h>
 
@@ -34,27 +34,14 @@ void ax_lapic_init(uint64_t hhdm_offset);
 void ax_irq_init(void);
 __attribute__((weak)) void *ax_mmio_map(uint64_t phys, size_t len) { (void)phys; (void)len; return 0; }
 
-extern volatile struct limine_hhdm_request limine_hhdm_request;
-
 #define ROUNDS 12
 #define NSYS 300000u           /* phase 2 syscalls (handler enables interrupts) */
 #define NSYS_S "300000"
 #define FAST_HZ 10000u        /* AX_TIMER_MAX_HZ of lapic_timer.c (higher is rejected); LAPIC timer rate during phase 2 so ticks land inside the syscall exit window */
 #define SPIN   60000000u
 #define MIN_RING3_TICKS 20
-#define PG_P 1ULL
-#define PG_W 2ULL
-#define PG_U 4ULL
-#define PG_NX (1ULL << 63)
-#define UCODE_VA 0x400000ULL
-#define USTACK_TOP 0x402000ULL
+#define UCODE_VA AX_TESTLIB_CODE_VA
 
-static uint64_t pml4[512] __attribute__((aligned(4096)));
-static uint64_t pdpt[512] __attribute__((aligned(4096)));
-static uint64_t pd[512] __attribute__((aligned(4096)));
-static uint64_t pt[512] __attribute__((aligned(4096)));
-static uint8_t ucode_page[4096] __attribute__((aligned(4096)));
-static uint8_t ustack_page[4096] __attribute__((aligned(4096)));
 static uint8_t kstack[16384] __attribute__((aligned(16)));
 
 __asm__(
@@ -92,20 +79,6 @@ extern const uint8_t axui_start[], axui_end[], axui_rec[];
 
 static inline void outb_(uint16_t p, uint8_t v) { __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(p)); }
 static inline uint64_t rdmsr_(uint32_t m) { uint32_t lo, hi; __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(m)); return ((uint64_t)hi << 32) | lo; }
-static uint64_t hhdm;
-static uint64_t cr3_read(void) { uint64_t v; __asm__ volatile("movq %%cr3, %0" : "=r"(v)); return v; }
-static uint64_t v2p(uint64_t va)
-{
-	uint64_t *t = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
-	static const int sh[4] = { 39, 30, 21, 12 };
-	for (int l = 0; l < 4; l++) {
-		uint64_t e = t[(va >> sh[l]) & 511];
-		if (!(e & PG_P)) return 0;
-		if (l == 3 || (e & 0x80)) { uint64_t m = (1ULL << sh[l]) - 1; return (e & 0x000FFFFFFFFFF000ULL & ~m) | (va & m); }
-		t = (uint64_t *)(hhdm + (e & 0x000FFFFFFFFFF000ULL));
-	}
-	return 0;
-}
 
 static volatile uint64_t expected_gs;            /* the per-CPU block, read from KERNEL_GS_BASE before entering ring 3 */
 static volatile uint32_t ticks_total, ticks_r3, ticks_k, bad_cs, bad_ss, bad_if, bad_gs;
@@ -257,19 +230,11 @@ void __wrap_kmain(void)
 	ax_exception_set_hook(1, db_hook);
 	ax_exception_set_hook(14, pf_hook);
 
-	hhdm = limine_hhdm_request.response->offset;
-	uint64_t *cur = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
-	for (int i = 256; i < 512; i++) pml4[i] = cur[i];
-	uint64_t efer = rdmsr_(0xC0000080u);
-	uint64_t nx = ((efer >> 11) & 1) ? PG_NX : 0;
-	for (size_t i = 0; i < (size_t)(axui_end - axui_start); i++) ucode_page[i] = axui_start[i];
-	pml4[0] = v2p((uint64_t)(uintptr_t)pdpt) | PG_P | PG_W | PG_U;
-	pdpt[0] = v2p((uint64_t)(uintptr_t)pd) | PG_P | PG_W | PG_U;
-	pd[2]   = v2p((uint64_t)(uintptr_t)pt) | PG_P | PG_W | PG_U;
-	pt[0]   = v2p((uint64_t)(uintptr_t)ucode_page) | PG_P | PG_U;
-	pt[1]   = v2p((uint64_t)(uintptr_t)ustack_page) | PG_P | PG_W | PG_U | nx;
-	__asm__ volatile("movq %0, %%cr3" : : "r"(v2p((uint64_t)(uintptr_t)pml4)) : "memory");
-
+	struct ax_testlib_space sp;
+	if (ax_testlib_map_user(axui_start, (size_t)(axui_end - axui_start), 1, &sp) != 0) {
+		printk("AXV-TEST FAIL usermode_int.testlib_map\n");
+		outb_(0xf4, 0x11);
+	}
 	ax_usermode_set_dispatch_hook(sys_hook);
 	ax_usermode_init((uint64_t)(uintptr_t)(kstack + sizeof kstack));
 #ifdef AX_USERMODE_INT_OLDSTAR
@@ -278,6 +243,6 @@ void __wrap_kmain(void)
 	expected_gs = rdmsr_(0xC0000102u);            /* KERNEL_GS_BASE holds the per-CPU block until the first SWAPGS */
 	printk("AXV-TEST entering ring 3 with interrupts on: percpu=0x%lx hz=%u\n", expected_gs, (unsigned)ax_timer_hz());
 	ax_sti();
-	ax_enter_user(UCODE_VA, USTACK_TOP);
+	ax_enter_user(sp.code_va, sp.stack_top);
 }
 #endif
