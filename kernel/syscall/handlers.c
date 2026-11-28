@@ -439,11 +439,46 @@ static void default_termios(uint8_t t[36])
     t[17 + 6] = 1;    /* VMIN */
 }
 
+/* ioctl request classes. Legacy 0x54xx numbers carry no _IOC dir/size bits, so they are listed explicitly;
+ * everything else is decoded from the _IOC bits. See ax_syscall_ops_t.ioctl for the contract of each class. */
+enum { IOC_NOARG, IOC_BYVAL, IOC_IN, IOC_OUT, IOC_INOUT };
+static const struct { uint32_t cmd; uint8_t kind; uint8_t size; } ioc_table[] = {
+    { AX_TCGETS, IOC_OUT, 36 },    { AX_TCSETS, IOC_IN, 36 },     { AX_TCSETSW, IOC_IN, 36 }, { AX_TCSETSF, IOC_IN, 36 },
+    { AX_TIOCGWINSZ, IOC_OUT, 8 }, { AX_TIOCSWINSZ, IOC_IN, 8 },
+    { AX_TIOCGPGRP, IOC_OUT, 4 },  { AX_TIOCSPGRP, IOC_IN, 4 },   { AX_TIOCGSID, IOC_OUT, 4 },
+    { AX_TIOCOUTQ, IOC_OUT, 4 },   { AX_FIONREAD, IOC_OUT, 4 },   { AX_FIONBIO, IOC_IN, 4 },
+    { AX_TIOCSTI, IOC_IN, 1 },     { AX_TIOCPKT, IOC_IN, 4 },      /* TIOCSTI: pointer to one char; TIOCPKT: pointer to int (pty master) */
+    { AX_TIOCNOTTY, IOC_NOARG, 0 }, { AX_TIOCEXCL, IOC_NOARG, 0 }, { AX_TIOCNXCL, IOC_NOARG, 0 },
+    { AX_FIOCLEX, IOC_NOARG, 0 },  { AX_FIONCLEX, IOC_NOARG, 0 },
+    /* by value: the integer argument itself is passed, never a pointer */
+    { AX_TIOCSCTTY, IOC_BYVAL, 0 }, { AX_TCSBRK, IOC_BYVAL, 0 }, { AX_TCXONC, IOC_BYVAL, 0 },
+    { AX_TCFLSH, IOC_BYVAL, 0 },     { AX_TIOCSIG, IOC_BYVAL, 0 },   /* TIOCSIG has _IOW bits but takes its int by value */
+};
+#define IOC_MAX_STAGE 4096
+/* 0 with kind and size set, or -ENOTTY (unknown legacy request), or -EINVAL (staging size too big). */
+static int ioc_classify(uint32_t cmd, int *kind, size_t *size)
+{
+    for (size_t i = 0; i < sizeof ioc_table / sizeof *ioc_table; i++)
+        if (ioc_table[i].cmd == cmd) { *kind = ioc_table[i].kind; *size = ioc_table[i].size; return 0; }
+    {   /* generic Linux _IOC decode: dir in bits 30..31 (1 = user writes, 2 = user reads), size in bits 16..29 */
+        uint32_t dir = cmd >> 30, sz = (cmd >> 16) & 0x3fff;
+        if (dir == 0) return -AX_ENOTTY;                 /* unknown legacy request */
+        if (sz > IOC_MAX_STAGE) return -AX_EINVAL;
+        *size = sz;
+        *kind = sz == 0 ? IOC_NOARG : dir == 1 ? IOC_IN : dir == 2 ? IOC_OUT : IOC_INOUT;
+        return 0;
+    }
+}
+
 ax_sysret_t ax_do_ioctl(const ax_syscall_frame_t *f)
 {
-    int64_t fd = (int64_t)f->arg[0];
+    int64_t fd = (int64_t)f->arg[0], r;
     uint64_t cmd = f->arg[1] & 0xFFFFFFFFu, uarg = f->arg[2];
-    int console = OPS && OPS->console_write && fd >= 0 && fd <= 2;
+    int console = OPS && OPS->console_write && fd >= 0 && fd <= 2 && !OPS->fds_bound;
+    int kind = IOC_NOARG;
+    size_t size = 0;
+    uint64_t kb[IOC_MAX_STAGE / 8];                      /* 8-byte aligned staging buffer */
+    if (f->arg[0] > 0x7fffffffu) return AX_ERR(AX_EBADF);   /* fd -1 or above INT_MAX: EBADF before any lookup, as Linux */
     if (console && cmd == AX_TCGETS) {
         uint8_t t[36];
         default_termios(t);
@@ -455,8 +490,23 @@ ax_sysret_t ax_do_ioctl(const ax_syscall_frame_t *f)
         ws[0] = rows; ws[1] = cols;
         return ax_copy_to_user(uarg, ws, sizeof ws) < 0 ? AX_ERR(AX_EFAULT) : 0;
     }
-    if (OPS && OPS->ioctl) return OPS->ioctl(fd, cmd, uarg);
-    return console ? AX_ERR(AX_EINVAL) : AX_ERR(AX_ENOTTY);
+    if (!OPS || !OPS->ioctl) {
+        if (OPS && OPS->fds_bound) return ENOSYS_R;
+        return console ? AX_ERR(AX_ENOTTY) : AX_ERR(AX_EBADF);   /* no fd table: fd 3.. is not open (as read/write/lseek) */
+    }
+    r = ioc_classify((uint32_t)cmd, &kind, &size);
+    if (r < 0) return r;
+    if (kind == IOC_NOARG) r = OPS->ioctl(fd, cmd, NULL);
+    else if (kind == IOC_BYVAL) r = OPS->ioctl(fd, cmd, (void *)(uintptr_t)uarg);
+    else {
+        if (uarg == 0 || !ax_user_range_ok(uarg, size)) return AX_ERR(AX_EFAULT);
+        for (size_t i = 0; i < (size + 7) / 8; i++) kb[i] = 0;
+        if ((kind == IOC_IN || kind == IOC_INOUT) && ax_copy_from_user(kb, uarg, size) < 0) return AX_ERR(AX_EFAULT);
+        r = OPS->ioctl(fd, cmd, kb);
+        if (r >= 0 && (kind == IOC_OUT || kind == IOC_INOUT) && ax_copy_to_user(uarg, kb, size) < 0)
+            return AX_ERR(AX_EFAULT);   /* the op already ran; a prefix of the user buffer may have been written */
+    }
+    return r < -4095 ? AX_ERR(AX_EINVAL) : r;
 }
 
 ax_sysret_t ax_do_mprotect(const ax_syscall_frame_t *f)

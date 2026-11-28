@@ -118,12 +118,12 @@ __asm__(
 	"	movl $11, %edi\n	jne fail\n"
 	"	testb $2, 76(%rsp)\n"            /* c_lflag byte 0 at offset 12: ICANON */
 	"	movl $11, %edi\n	je fail\n"
-	"	movl $16, %eax\n"                 /* ioctl(5, TCGETS, buf) -> -ENOTTY */
+	"	movl $16, %eax\n"                 /* ioctl(5, TCGETS, buf) -> -EBADF (no fd table: fd 5 is not open) */
 	"	movl $5, %edi\n"
 	"	movl $0x5401, %esi\n"
 	"	leaq 64(%rsp), %rdx\n"
 	"	syscall\n"
-	"	cmpq $-25, %rax\n"
+	"	cmpq $-9, %rax\n"
 	"	movl $12, %edi\n	jne fail\n"
 	"	movq $0x1111, %rbx\n"            /* fork round trip: callee-saved markers, fork, child + parent verify */
 	"	movq $0x2222, %rbp\n"
