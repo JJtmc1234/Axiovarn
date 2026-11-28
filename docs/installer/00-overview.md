@@ -190,3 +190,37 @@ RESOLVED by L09:
 - INV-13/24: earlier evidence was marked STALE by W15 until W03 and W04 retest against the per-partition override wording.
 - INV-25/47: foreign resize is design-only and off by default, not in 0.x.
 - Not modelled by W05: duplicate-GUID detection (part of INV-27) and resizer verification (part of INV-25).
+
+## 9. Stage 1 prototype (T038): scope against the invariants
+
+Added by L09-W13. Status as of main cc7178f8: **no stage 1 code or test exists yet** (the T038 worker branches are still at cc7178f8 or only touch review scripts). Everything below states what stage 1 is *intended* to exercise. No row here is a result. Results are recorded in 99-traceability.md section "Stage 1" only after a real run, with the command, date and log path.
+
+Stage 1 (brief: agents/L09/T038-BRIEF.md on agent/L09-T038): `tools/installer/mkimage` writes a **disk image file** only: GPT, FAT32 ESP, Limine (UEFI and BIOS), kernel and `limine.conf` on the ESP, and a rootfs placeholder partition. QEMU then boots the image on virtio-blk (OVMF and SeaBIOS) and the guest is expected to exit 33; a corrupted ESP must not exit 33. It is not the real installer: no real device, no authorization flow, no plan or dry run, no write guard in the path unless a worker wires it in (not required by the brief).
+
+### 9.1 Invariants stage 1 is meant to exercise
+
+| Invariant | What stage 1 touches | Planned level |
+|---|---|---|
+| INV-40, INV-05 | mkimage refuses block and char devices, symlinks to them, `/dev/*`, FIFOs, directories, unmarked existing files (imgguard.py, W04/W08 tests) | host |
+| INV-03, INV-01 (narrow) | By construction only image files are ever opened for writing. This is the image-file refusal rule, not the authorized-target-set check | host |
+| INV-21, INV-45 | Offset and size arithmetic in mkimage (W12): byte offsets, overflow, sparse sizes | host |
+| INV-32 | Only partitions created in this run are formatted (ESP, placeholder) | host (image inspection) |
+| INV-31 | Bootloader install (Limine UEFI and BIOS) into the image file. Authorization and guard rules are NOT applied in stage 1, so INV-31 is not satisfied, only the file-target part is shown | host, QEMU for boot |
+| INV-29 | ESP is created fresh. "Reuse an existing ESP" and "never touch other OSes' files" are NOT exercised | none |
+| INV-38 | Limine files come from `/usr/share/limine`, nothing downloaded, no network or account | host (static), QEMU run only if `-nic none` is used |
+| INV-39 | Log content: no home paths, real serials or devices (check-private-data.sh) | host |
+| INV-41 | Honest labels: host-tested vs QEMU, SKIP is not a pass, missing tool fails loudly | process |
+
+### 9.2 What can only be QEMU evidence
+
+Booting the image (UEFI via OVMF, BIOS via SeaBIOS), the exit-33 result (QEMU's own raw exit status for guest value 0x10, per scripts/run-qemu.sh; the runner must require exactly 33, since 1 means the guest wrote 0 and 0 means QEMU stopped another way), and the negative control (corrupted ESP does not exit 33). These are labelled QEMU only when a log exists at a stated path. Anything the host tests assert about the image layout stays "host-tested". The kernel side that produces exit 33 depends on W11's recipe; if it is not available, the QEMU rows stay unrun.
+
+### 9.3 What remains design-only after stage 1
+
+Authorization (INV-07..13), plan, hash and dry run (INV-14..18), write guard in the real path (INV-19, 20, 22, 56), multiboot detection and ESP reuse (INV-24..30), boot entries and NVRAM (INV-30, 50), recovery and journal (INV-34, 35, 49..54), advanced layouts (INV-42..47), installed config (INV-55), protected list (INV-57), and the whole UX in 13-ux.md. Stage 1 has no virtio-blk driver or rootfs reading, so the guest does not use the disk beyond its presence (brief). No real-hardware (R) evidence exists for anything.
+
+### 9.4 Known gaps and cautions
+
+- Stage 1 passing does not show the installer is safe, only that an image-file writer boots. Do not cite a stage 1 pass as evidence for INV-01, 03, 07 or 19 beyond the narrow file-target rule above.
+- mkimage's refusal list is a pattern and file-type check; it does not implement the identity-by-serial logic of INV-02, which concerns real devices.
+- No new invariant numbers were added for stage 1. If the lead wants image-file-only and "overwrite only marked or empty files" as invariants, W01 should append them.

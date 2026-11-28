@@ -21,14 +21,20 @@ class WGuardC(unittest.TestCase):
             exe = os.path.join(d, "wg_indep")
             b = subprocess.run([cc, "-Wall", "-Wextra", "-Werror=implicit-function-declaration", "-Werror=incompatible-pointer-types",
                                 "-Werror=int-conversion", "-O1", "-g", "-fsanitize=address,undefined", f"-I{WG}",
-                                "-o", exe, os.path.join(WG, "wguard.c"), os.path.join(HERE, "wguard_indep.c")],
+                                "-o", exe, os.path.join(WG, "wguard.c"), os.path.join(HERE, "wguard_indep.c"), os.path.join(HERE, "nodump.c")],
                                capture_output=True, text=True, timeout=120)
             self.assertEqual(b.returncode, 0, b.stderr)
             env = dict(os.environ, WG_TMP=d, ASAN_OPTIONS="disable_coredump=1:abort_on_error=0",
                        UBSAN_OPTIONS="abort_on_error=0")
-            import resource
+            import resource, time
+            since = time.strftime("%Y-%m-%d %H:%M:%S")
             nocore = lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
             r = subprocess.run([exe], capture_output=True, text=True, timeout=120, env=env, preexec_fn=nocore)
+            # Core dump check: an entry whose exe is under our scratch dir is ours. Other sessions' dumps are ignored.
+            if shutil.which("coredumpctl"):
+                cd = subprocess.run(["coredumpctl", "list", "--no-pager", "--since", since], capture_output=True, text=True, timeout=60)
+                ours = [l for l in cd.stdout.splitlines() if d in l]
+                self.assertEqual(ours, [], "core dump of our test binary:\n" + "\n".join(ours))
             m = re.search(r"RESULT run=(\d+) failed=(\d+)", r.stdout)
             self.assertTrue(m, "no RESULT line:\n" + r.stdout + r.stderr)
             self.assertGreater(int(m.group(1)), 100)

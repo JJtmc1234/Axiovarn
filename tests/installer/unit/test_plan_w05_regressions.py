@@ -278,12 +278,32 @@ class PtbackupPlanOp(unittest.TestCase):
             shutil.rmtree(d, ignore_errors=True)
 
 
+def _nodump():
+    """Make THIS process non-dumpable before any C code is loaded into it (prctl PR_SET_DUMPABLE 0, RLIMIT_CORE 0).
+    A fault in the ctypes-loaded wguard would otherwise dump python and raise the desktop popup. execve resets
+    dumpable, so it must run in the process that loads the library. Returns True when PR_GET_DUMPABLE reads 0."""
+    import ctypes, resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    libc = ctypes.CDLL(None)
+    libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+    libc.prctl(4, 0, 0, 0, 0)               # PR_SET_DUMPABLE
+    return libc.prctl(3, 0, 0, 0, 0) == 0   # PR_GET_DUMPABLE
+
+
+_nodump()   # at import, before any test can load wguard
 WGUARD_DIR = os.environ.get("WGUARD_DIR") or os.path.join(os.path.dirname(__file__), "..", "..", "..", "tools", "installer", "wguard")
 
 
 @unittest.skipUnless(os.path.isfile(os.path.join(WGUARD_DIR, "wguard.c")) and shutil.which("cc"),
                      "W08 wguard sources or cc not present (set WGUARD_DIR); guard feed test not run")
 class FeedGuard(unittest.TestCase):
+    def test_process_is_non_dumpable(self):
+        import ctypes
+        libc = ctypes.CDLL(None)
+        libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+        self.assertEqual(libc.prctl(3, 0, 0, 0, 0), 0)   # PR_GET_DUMPABLE
+
+
     """Host-tested: build W08's guard as a shared lib in scratch and feed it write_ranges()."""
     def test_plan_ranges_accepted_by_guard(self):
         import ctypes, tempfile
@@ -295,6 +315,7 @@ class FeedGuard(unittest.TestCase):
             r = subprocess.run(["cc", "-shared", "-fPIC", "-O1", "-o", so, *srcs], capture_output=True, text=True)
             if r.returncode:
                 self.skipTest("could not build guard: " + r.stderr[:200])
+            self.assertTrue(_nodump(), "process must be non-dumpable (PR_GET_DUMPABLE == 0) before loading wguard")
             L = ctypes.CDLL(so)
             L.wg_open.restype = ctypes.c_void_p
             L.wg_open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]

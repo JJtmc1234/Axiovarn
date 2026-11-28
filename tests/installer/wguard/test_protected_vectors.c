@@ -112,6 +112,15 @@ static int in_set(wguard_t *g, const char *s)
 	return 0;
 }
 
+/* Non-dumpable before main(): a constructor, because execve resets PR_SET_DUMPABLE and a wrapper
+ * cannot do it. Archie's rule: no core dump, no journal entry, no desktop popup. */
+__attribute__((constructor)) static void axv_nodump(void)
+{
+	struct rlimit z = {0, 0};
+	prctl(PR_SET_DUMPABLE, 0);
+	setrlimit(RLIMIT_CORE, &z);
+}
+
 int main(int argc, char **argv)
 {
 	prctl(PR_SET_DUMPABLE, 0);

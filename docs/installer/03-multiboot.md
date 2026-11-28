@@ -42,6 +42,7 @@ Detection runs in two levels:
   LBAs), partition type GUIDs, ESP directory listing, filesystem signatures. An opt-out flag disables scanning of non-target
   disks. Opens are `O_RDONLY` only, never a writable handle; `O_EXCL` is not used (it would block mounted systems).
   Nothing is mounted.
+- Opening an image (T038 hardening): `detect.ReadOnlyImage` refuses by `lstat` first, then opens the name `O_PATH|O_NOFOLLOW` (opens nothing), requires a regular file with the same dev+inode, and only then reopens `O_RDONLY` through `/proc/self/fd/N`. A device, FIFO or swapped-in symlink is never opened non-O_PATH (host-tested with `os.open` spied and `fstat` faked as a block device). This narrows the name-swap window, it does not close it. `.fd` and `.proc_path` expose the pinned descriptor to callers.
 - Read-only means the I/O layer used by detection has no write method at all
   (MB-01), so detection code cannot write even by bug. Detection never mounts filesystems, never runs fsck, never
   replays journals (replay writes), never calls `blkdiscard`/`TRIM`/`BLKZEROOUT`.

@@ -7,6 +7,25 @@ never faked): W04 authparse.py, W05 plan.py, W08 wguard (built to a scratch .so)
 A test that FAILS here is a finding against that component, see REPORT.md.
 """
 import copy, ctypes, io, json, os, shutil, subprocess, sys, tempfile, unittest, importlib.util
+import resource
+
+
+def _make_nondumpable():
+    """Make THIS process non-dumpable before any C library (libwguard.so) is loaded into it.
+    A fault in that C code would otherwise dump python and raise a desktop crash popup.
+    execve resets dumpable, so a wrapper cannot do this; it has to happen here, at import."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.prctl(4, 0, 0, 0, 0)            # PR_SET_DUMPABLE = 0
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        pass
+    return libc.prctl(3, 0, 0, 0, 0) == 0  # PR_GET_DUMPABLE reads back 0
+
+
+NONDUMPABLE = _make_nondumpable()
+if not NONDUMPABLE:
+    raise SystemExit("test_real_components: cannot make the process non-dumpable; refusing to load C code")
 
 # Components are resolved RELATIVE TO THIS REPO (repo_root/tools/installer), so a test run always tests
 # the checkout it lives in. Env vars W02_DIR/W04_DIR/W05_DIR/W08_DIR/DRIVER_DIR override (e.g. a
@@ -302,9 +321,16 @@ if _WG: atexit.register(shutil.rmtree, _WG[1], True)
 WG_NOTSEALED, WG_DENIED, WG_NOTREG, WG_SWAPPED, WG_AUDIT, WG_PRE = -2, -1, -5, -6, -7, -11
 
 @require(_WG is not None, "wguard not buildable (missing source or cc)")
+class TestNonDumpable(unittest.TestCase):
+    def test_get_dumpable_is_zero_and_core_limit_zero(self):
+        self.assertEqual(ctypes.CDLL(None).prctl(3, 0, 0, 0, 0), 0)   # PR_GET_DUMPABLE
+        self.assertEqual(resource.getrlimit(resource.RLIMIT_CORE), (0, 0))
+
+
 class TestWguard(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        assert ctypes.CDLL(None).prctl(3, 0, 0, 0, 0) == 0, "process must be non-dumpable before loading libwguard"
         cls.lib = ctypes.CDLL(_WG[0])
         L = cls.lib
         L.wg_open.restype = ctypes.c_void_p; L.wg_open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]

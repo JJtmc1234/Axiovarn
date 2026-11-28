@@ -110,3 +110,36 @@ Run `tools/installer/review-branches.sh` (read-only, git only). It checks each a
 - Bypass checker (INV-19b) is pattern based; its allow-list is per file, so a later image open inside an allow-listed file would be hidden. Re-review apply_driver.py and ptbackup.py on each change. I audited both on the integration branch: image writes in both go only through wg_pwrite via ctypes; their other write-opens are the audit log and journal text files. ptbackup.open_image() still accepts any mode (called with "rb" only).
 - tools/installer/check-private-data.sh (wired into review-branches.sh and check-guard-bypass.sh) fails on any real disk serial or fragment. The patterns are derived at run time from /dev/disk/by-id names (listing only, no device opened) plus an optional local-only file; they are never written into the repo and the output never shows matching text. At the time of writing it still flags worker files that embed the real serial's 4-character prefix inside a fake serial (W02 mkfakedisk/02-fake-disks.md, W03 test_detect.py, W11 test_real_components.py) and the worker branches that carry real serials (W04, W08, W09, W10): the owners are fixing them.
 - Real disk serials were present in 08-write-guard.md, test_mkfakedisk.py and vectors/protected-list.json of the integration commit. Replaced with synthetic ids in the W15 review commit. They remain in the git history of the worker branches (no history rewrite without CEO authorization, per CLAUDE.md); decide before any publication (T016).
+
+
+## Stage 1 (T038, image file prototype): coverage plan and results
+
+Added by L09-W13. As of main cc7178f8 **no stage 1 test has been run by me and none is recorded here**, because mkimage, imgguard, verifyimage and the QEMU boot tests do not exist on main (T038 worker branches contain no such files yet). Rows below are the plan; "Evidence now" is NONE for every row until a sibling report or an actual run provides the command, date and log path. I will fill this only from real reports, never from intent. A SKIP is not a pass.
+
+| Item | Invariants | Owner | Level when it exists | Evidence now | Notes |
+|---|---|---|---|---|---|
+| mkimage refuses devices, symlinks to them, `/dev/*`, FIFOs, dirs, unmarked files | INV-40, INV-05 | W04, W08 | host-tested | NONE | no real device may be opened, even read-only |
+| Offset and size arithmetic | INV-21, INV-45 | W12 | host-tested | NONE | |
+| GPT, ESP, placeholder layout check | INV-32 | W01, W03, W05 | host-tested | NONE | verifyimage.py |
+| ESP files and limine.conf present | INV-31 (file-target part only) | W02, W05 | host-tested | NONE | INV-31 authorization and guard are not applied in stage 1 |
+| UEFI boot, exit 33 | none (boot smoke test) | W06 | QEMU, log path required | NONE | needs W11 kernel recipe |
+| BIOS boot, exit 33 | none (boot smoke test) | W07 | QEMU, log path required | NONE | |
+| Negative control: corrupted ESP does not exit 33 | none | W06, W07 | QEMU | NONE | a control that cannot fail would be vacuous; record that it actually failed once |
+| run-all.sh and run-qemu-tests.sh wiring, real exit codes | INV-41 | W09 | host-tested | NONE | |
+| Hygiene, private data, guard bypass, core dumps | INV-39, INV-40, INV-41 | W10 | host-tested | NONE | |
+| No download, no network | INV-38 | all | host-tested (static) | NONE | |
+
+### What stage 1 does not cover (so rows above must not be read as covering it)
+Unchanged NONE or partial: INV-29 (existing ESP reuse), INV-33, INV-36, INV-37, INV-42 to INV-47, INV-50 to INV-53, INV-55. Stage 1 also does not strengthen the existing partial rows for INV-01, 03, 07 or 19: it has no authorization, plan or write guard on its path. No row is R (real hardware).
+
+### Vacuous-pass risks specific to stage 1
+- Negative control that fails for the wrong reason (e.g. QEMU not starting) and is read as "ESP corruption detected". Require the control to be run next to a passing positive case with the same harness, same command, and compare exit codes and logs.
+- Exit status of isa-debug-exit (scripts/run-qemu.sh usage text, "Confirmed on real boots"): QEMU exits with `(N << 1) | 1` for the value N the guest writes. The guest pass value 0x10 gives raw exit 33, 0x11 gives 35, and 0x00 gives 1 (NOT a pass). Exit 0 means QEMU stopped some other way, 124 is a timeout. The runner must require exactly 33; accepting any nonzero code, or exit 0, or 1 would be a vacuous pass or fail. (An earlier version of this note said 67; that was wrong, 67 would mean the guest wrote 0x21.)
+- Skipped QEMU stage when OVMF or SeaBIOS is missing must fail loudly, not exit 0.
+- Host tests on an image that mkimage never wrote (hand-built fixture) show the checker works, not that mkimage is correct.
+- A boot success does not prove the disk was read: the guest does not use virtio-blk yet.
+
+### Results log (fill from real runs only)
+| Date | What | Command | Exit code | Log path | Level | By |
+|---|---|---|---|---|---|---|
+| | | | | | | |

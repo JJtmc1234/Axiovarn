@@ -67,6 +67,12 @@ def load_guard_lib(scratch):
     r = subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-o", so, c, "-I", src], capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit("refused: could not build write guard: " + r.stderr[:200])
+    # the guard's C code runs inside this process: make it non-dumpable first (execve would reset it, so do it here)
+    libc = ctypes.CDLL(None)
+    libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+    libc.prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE
+    if libc.prctl(3, 0, 0, 0, 0) != 0:
+        raise SystemExit("refused: could not make the process non-dumpable before loading the guard")
     lib = ctypes.CDLL(so)
     lib.wg_open.restype = ctypes.c_void_p
     lib.wg_open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]

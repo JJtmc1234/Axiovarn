@@ -5,6 +5,8 @@ WGUARD_SRC / AUTHPARSE_SRC. If they are missing the tests are SKIPPED and the ru
 unless --allow-skip is given (skips are not passes)."""
 import importlib.util, json, hashlib, os, shutil, struct, subprocess, sys, tempfile, unittest, zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _paths  # FIRST: makes this process non-dumpable before libwguard.so is ever loaded (see _paths.nodump)
 TOOLDIR = os.path.join(HERE, "..", "..", "..", "tools", "installer")
 TOOL = os.path.join(TOOLDIR, "ptbackup.py")
 SCRATCH = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiovarn/scratch"))
@@ -228,6 +230,8 @@ class T(unittest.TestCase):
             self.assertTrue(self.pt._expected_layout_ok(r, size), r)
             self.assertEqual(set(r), {"name", "off", "len", "sha256"})
         self.assertFalse(self.pt._expected_layout_ok(dict(op["regions"][2], len=512), size))  # shrunk region refused
+    def test_process_is_not_dumpable_before_guard_is_loaded(self):
+        self.assertTrue(_paths.dumpable_is_zero())   # PR_GET_DUMPABLE == 0 in the process that ctypes-loads libwguard.so
     def test_missing_deps_refuse(self):
         # the tool run from a copy outside the repo, with no *_SRC env, must refuse to restore
         d2 = os.path.join(self.d, "iso"); os.makedirs(d2); t2 = os.path.join(d2, "ptbackup.py"); shutil.copy(TOOL, t2)

@@ -5,9 +5,12 @@
 # Host-only. Never opens a device. Scratch under SCRATCH (default ~/.cache/axiovarn/scratch), removed unless KEEP=1.
 # usage: run-overlay.sh   (run from any worktree of the repo)
 set -u
-# Runs compiled code (tests build and load wguard via cc/ctypes) that can fault. Not allowed on Mother until a
-# dumpable=0 / coredumpctl check is wired in (L09 ruling after the wg1 SIGSEGV, 2026-11-28).
-[ "${AXIOVARN_ALLOW_COMPILED:-0}" = 1 ] || { echo "run-overlay.sh: refusing to run compiled code (see header). Set AXIOVARN_ALLOW_COMPILED=1 only once the dumpable rule is wired in." >&2; exit 3; }
+# Runs compiled code (tests build and load wguard via cc/ctypes) that can fault. A crash would hit systemd-coredump and
+# JJ's desktop (wg1 SIGSEGV, 2026-11-28). Wrapper-then-exec does NOT work (execve resets dumpable) and ulimit -c 0 is
+# not enough. Allowed only when every compiled test binary calls prctl(PR_SET_DUMPABLE,0) itself in a constructor before
+# main (check-guard-bypass.sh checks this), no test raises SEGV/ABRT/BUS/FPE/ILL, no TSan, and you prove it afterwards
+# with `coredumpctl list --since -1min` showing no entry.
+[ "${AXIOVARN_ALLOW_COMPILED:-0}" = 1 ] || { echo "run-overlay.sh: refusing to run compiled code (see header). Set AXIOVARN_ALLOW_COMPILED=1 only after check-guard-bypass.sh passes the PR_SET_DUMPABLE constructor rule, and run 'coredumpctl list --since -1min' afterwards." >&2; exit 3; }
 SCRATCH=${SCRATCH:-${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}}; mkdir -p "$SCRATCH"
 O=$(mktemp -d -p "$SCRATCH" overlay.XXXXXX); [ "${KEEP:-0}" = 1 ] || trap 'rm -rf "$O"' EXIT
 tips=""

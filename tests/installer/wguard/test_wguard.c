@@ -60,6 +60,15 @@ static ssize_t be_short(void *c, int fd, const void *b, size_t n, uint64_t o)
 	return pwrite(fd, b, n, (off_t)o);
 }
 
+/* Non-dumpable before main(): a constructor, because execve resets PR_SET_DUMPABLE and a wrapper
+ * cannot do it. Archie's rule: no core dump, no journal entry, no desktop popup. */
+__attribute__((constructor)) static void axv_nodump(void)
+{
+	struct rlimit z = {0, 0};
+	prctl(PR_SET_DUMPABLE, 0);
+	setrlimit(RLIMIT_CORE, &z);
+}
+
 int main(void)
 {
 	prctl(PR_SET_DUMPABLE, 0);   /* never leave a core dump on Mother */
