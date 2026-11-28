@@ -37,3 +37,10 @@ Planned job: T002 iso, run, debug targets (QEMU/OVMF).
 - run copies OVMF_VARS into $(BUILD) and uses the copy, never the system file (my plan already did this).
 - W01 provides $(KERNEL) and uses "-include mk/qemu.mk" so the Makefile works before my file exists.
 - Still holding: no code until L06 gives the go for T002.
+
+### Update: Axiovarn rename (L06 relay of Archie, 2026-11-28)
+- Project is now Axiovarn (folder/worktrees unchanged). Org is 8 leads x 15 workers (W01-W15). I stay under L06. Supersedes the 16x7 note above.
+- Task IDs changed: T002 Makefile+Kconfig, T004 boot test harness, T003 dev VM, T001 Limine boot. L06 claimed T001-T004, awaiting Archie's draw result. TODO.md still shows them AVAILABLE.
+- Read: CLAUDE.md, PHILOSOPHY, ARCHITECTURE, TARGET, TODO. Make targets per ARCHITECTURE: defconfig, menuconfig, oldconfig, modules, iso, run, debug, test, clean. Dev VM Axiovarn-DEV-001 uses OVMF+Limine.
+- Rules: no publishing/hosting, never fake results.
+- Still holding: no code until L06 says go. My iso/run/debug plan stands; naming in my files should say Axiovarn, not Prometheus (e.g. ISO=$(BUILD)/axiovarn.iso).
