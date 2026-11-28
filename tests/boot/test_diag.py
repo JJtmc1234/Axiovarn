@@ -63,6 +63,23 @@ class DiagTest(unittest.TestCase):
         self.assertEqual((rc, info["verdict"]), (126, "reset-loop"))
         self.assertEqual(p.wait(10), 0)
 
+    def test_socket_path_file(self):
+        # run dir path too long for a unix socket: socket lives elsewhere, qmp.path points to it
+        sd = tempfile.mkdtemp(prefix="axv-s-")
+        self.addCleanup(shutil.rmtree, sd, True)
+        sock = os.path.join(sd, "q.sock")
+        img = os.path.join(self.d, "g.bin")
+        open(img, "wb").write(HANG)
+        p = subprocess.Popen([QEMU, "-machine", "accel=tcg", "-display", "none", "-nodefaults",
+                              "-m", "16", "-snapshot", "-drive", "format=raw,file=" + img,
+                              "-serial", "file:" + self.d + "/serial.log",
+                              "-qmp", "unix:" + sock + ",server=on,wait=off"])
+        self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
+        open(os.path.join(self.d, "qmp.path"), "w").write(sock + "\n")
+        time.sleep(1.5)
+        rc, info = self.diag("dump")
+        self.assertEqual((rc, info["verdict"]), (0, "ok"))
+
     def test_no_qmp(self):
         rc, info = self.diag("dump", "--wait", "0.2")
         self.assertEqual((rc, info["verdict"]), (125, "no-qmp"))
