@@ -44,7 +44,7 @@ residual not bounded|s/if (r.residual > len) {/if (0) {/
 bMaxPacketSize0 not validated|s/if (!ok) {/if (!ok \&\& 0) {/
 no Evaluate Context for FS|s/if (want != mps) {/if (0) {/
 no reclaim of EP0 ring|s/^\txhci_ring_reclaim(ring);.*$/\t(void)ring;/
-dev_info returns -2 for no device|s/if (n < 0 || n >= g_nports || !out || !g_port\[n\].info.valid)/if (n < 0 || n >= g_nports || !out) return -1; if (!g_port[n].info.valid)/
+dev_info returns -2 for no device|s/!out || !g_port\[n\].info.valid)/!out) return -1; if (!g_port[n].info.valid) return -2; if (0)/
 LIST
 echo "mutants: killed=$killed killed_by_crash=$crashed missed=$missed bad=$bad"
 [ "$missed" -eq 0 ] && [ "$bad" -eq 0 ]

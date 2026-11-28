@@ -109,7 +109,7 @@ static void t_good(int ctx64)
 	desc_for(64, 0, 0x046d, 0xc52b, desc); fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc);
 	desc_for(9, 9, 0x1234, 0x5678, desc); fx_port_attach(FX_CUR, 3, FX_SPEED_SUPER, desc);
 	desc_for(8, 3, 0xabcd, 0x0001, desc); fx_port_attach(FX_CUR, 4, FX_SPEED_LOW, desc);
-	CHECK_EQ(bring(), 0); CHECK_EQ(n_warn, 0); stat_dbg("good3");
+	CHECK_EQ(bring(), 0); CHECK_EQ(n_warn, 0); stat_dbg("good3"); CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, 6); CHECK_EQ(fx_get_stats(FX_CUR)->xfers_done, 12);
 	NOINFO(0);
 	CHECK_EQ(ax_xhci_dev_info(1, &d), 0);
 	CHECK_EQ(d.port, 2); CHECK_EQ(d.speed, 3); CHECK_EQ(d.vendor, 0x046d); CHECK_EQ(d.product, 0xc52b); CHECK_EQ(d.dev_class, 0);
@@ -143,6 +143,22 @@ static void t_reset(void)
 		CHECK(fx_now_us(FX_CUR) < 5000000);                            /* bounded: not an endless wait */
 		clean(); done(); CHECK_EQ(live, 0);
 	}
+}
+
+static void t_reset_timing_and_speed(void)
+{
+	struct ax_usb_devinfo d; uint8_t desc[18];
+	SUITE("reset takes 30 ms (longer than the 10 ms recovery delay): the driver must wait for PRC");
+	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 7, 8, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+	fx_port_set_reset(FX_CUR, 1, FX_PR_OK, 30000);
+	CHECK_EQ(bring(), 0); CHECK_EQ(ax_xhci_dev_info(0, &d), 0); CHECK_EQ(d.vendor, 7); CHECK_EQ(n_warn, 0);
+	clean(); done(); CHECK_EQ(live, 0);
+	SUITE("port reports an undefined speed id (6) after reset");
+	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 7, 8, desc);
+	if (fx_port_attach(FX_CUR, 1, (enum fx_speed)6, desc) == 0) {
+		CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_get_stats(FX_CUR)->doorbell_slot, 0);
+	} else printf("  (fake rejects speed id 6, case not run)\n");
+	clean(); done(); CHECK_EQ(live, 0);
 }
 
 static void t_cmd_fail(void)
@@ -184,6 +200,9 @@ static void t_short_and_stall(void)
 		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 		fx_port_set_desc_len(FX_CUR, 1, lens[k]);
 		CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0); stat_dbg("short");
+		/* Enable Slot + Address Device + Disable Slot; a header shorter than 8 bytes must stop after ONE control transfer
+		 * (2 events: data + status), anything longer reads again (4 events). */
+		CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, 3); CHECK_EQ(fx_get_stats(FX_CUR)->xfers_done, lens[k] < 8 ? 2 : 4);
 		clean(); done(); CHECK_EQ(live, 0);
 	}
 	{
@@ -234,7 +253,9 @@ static void t_mps_update(void)
 	SUITE("full-speed device with 16-byte EP0 packets: Evaluate Context");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(16, 0, 0x1111, 0x2222, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_FULL, desc);
 	CHECK_EQ(bring(), 0); CHECK_EQ(ax_xhci_dev_info(0, &d), 0); CHECK_EQ(d.max_packet0, 16); CHECK_EQ(d.vendor, 0x1111);
-	CHECK_EQ(n_warn, 0); stat_dbg("fs16"); a = fx_addr_get(FX_CUR, 0); if (a) CHECK_EQ(a->max_packet, 8);   /* default at Address Device */
+	CHECK_EQ(n_warn, 0); stat_dbg("fs16");
+	CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, 3);                     /* Enable Slot, Address Device, Evaluate Context */
+	CHECK_EQ(fx_get_stats(FX_CUR)->xfers_done, 4); a = fx_addr_get(FX_CUR, 0); if (a) CHECK_EQ(a->max_packet, 8);   /* default at Address Device */
 	clean(); done();
 	SUITE("invalid bMaxPacketSize0 for the speed");
 	fx_cfg_default(&CFG); world(&CFG); desc_for(12, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
@@ -264,7 +285,7 @@ int main(void)
 	printf("MOCK TEST xhci_port on the real core and ring code over W08's fakexhci\n");
 	arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	CHECK(arena != MAP_FAILED);
-	t_no_device(); t_good(0); t_good(1); t_reset(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults();
+	t_no_device(); t_good(0); t_good(1); t_reset(); t_reset_timing_and_speed(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults();
 	t_mps_update(); t_multi();
 	return FBT_END();
 }
