@@ -13,7 +13,8 @@ Marker format (one block per test case, // or * comment lines):
 
 A placeholder test (evidence starts with NONE) may write `AXT-COVERS: none`, or omit COVERS, or name
 syscalls outside the subset; none of that is a problem and nothing is attributed to it.
-`AXT-COVERS: none` on a test whose evidence is not NONE is reported.
+`AXT-COVERS: none` is also allowed with any other label (a helper test such as a PR_SET_DUMPABLE check, or one
+whose syscall is outside the subset): the test is kept but attributes nothing to any syscall.
 
 Counting rules (L10 ruling): only tests labelled HOST-ORACLE or QEMU count as coverage.
 Tests with any other evidence text (HOST-MODEL, HOST-TOOL, "DEVIATION (no host oracle ...)",
@@ -155,10 +156,7 @@ def generate(root, results_path=None):
             problems.append(f"{c['file']}:{c['line']}: test '{c['name']}' has no AXT-EVIDENCE")
         placeholder = bool(re.match(r"(?i)\s*none", c["ev_raw"] or ""))
         explicit_none = [x.lower() for x in c["covers"]] == ["none"]
-        if explicit_none:
-            if not placeholder:
-                problems.append(f"{c['file']}:{c['line']}: test '{c['name']}' says AXT-COVERS: none but its "
-                                "evidence is not NONE")
+        if explicit_none:   # helper/infrastructure test (e.g. a PR_SET_DUMPABLE check): any label, attributes nothing
             c["covers"] = []
             continue
         if not c["covers"] and not placeholder:
