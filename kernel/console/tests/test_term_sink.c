@@ -4,14 +4,12 @@
 #include <ax/term.h>
 
 
-static unsigned draws, scrolls;
-static void ev_draw(void *c, unsigned x, unsigned y, const ax_term_cell_t *cell) { (void)c;(void)x;(void)y;(void)cell; draws++; }
-static void ev_scroll(void *c) { (void)c; scrolls++; }
+static void ev_draw(void *c, unsigned x, unsigned y, const ax_term_cell_t *cell) { (void)c;(void)x;(void)y;(void)cell; }
+static void ev_scroll(void *c) { (void)c; }
 static const ax_term_ops_t ops = { ev_draw, ev_scroll, 0 };
-static const ax_term_ops_t ops_noscroll = { ev_draw, 0, 0 };
 static ax_term_cell_t cells[10 * 4];
 static ax_term_t t;
-static void fresh(const ax_term_ops_t *o) { ax_term_init(&t, cells, 10, 4, o, 0); draws = scrolls = 0; }
+static void fresh(const ax_term_ops_t *o) { ax_term_init(&t, cells, 10, 4, o, 0); }
 #define CH(c, r) (t.cells[(r) * 10 + (c)].ch)
 #define W(s) ax_term_write(&t, s, sizeof(s) - 1)
 
