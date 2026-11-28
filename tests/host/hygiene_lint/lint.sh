@@ -4,6 +4,8 @@
 # directory to a per-agent path. rg + awk only; reads files, writes NOTHING (output goes to stdout).
 #   lint.sh                     scan every tracked shell script / Makefile (not tests/host/hygiene_lint/fixtures)
 #   lint.sh --scan FILE...      scan exactly these files (used by the fixture self-test)
+#   lint.sh --regen             rewrite allowlist.txt from the current tree (keeps status/owner/reason of matching keys;
+#                               new hits become status NEW = FAIL until reviewed; fixed entries drop out)
 #   lint.sh --all               like the default but ignore the allowlist (prints every hit)
 # Classes:
 #   A  `rm -r...` of a variable (shell or Makefile `$(VAR)`, incl. Makefile clean: targets) (or positional arg) that is not provably created by the script
@@ -14,28 +16,28 @@
 # from a subpath of such a variable. Rejected on purpose: BUILD, BUILD_DIR, AX_TMP, OUT, $1..., ${X:-default}, loop vars.
 # A token is accepted if its FIRST variable is provable (subpath of something we created) or its LAST variable is a provable
 # unique name (a name we created inside any dir).
-# Output lines: "HIT file:line class var-or-text status" with status = NEW | KNOWN | SAFE; exit 1 if any NEW hit or expired
-# KNOWN entry. Env AXV_LINT_DISABLE=A|B|C switches a class off (used only by the mutation proof in run.sh).
-# Allowlist: tests/host/hygiene_lint/allowlist.txt, lines  path:line:class:status:owner:expires-or-dash:reason
+# Output lines: "HIT|WARN file:line class var-or-text status"; exit 1 on any NEW / EXPIRED hit. Env AXV_LINT_DISABLE=A|B|C switches a class off (used only by the mutation proof in run.sh).
+# Allowlist: tests/host/hygiene_lint/allowlist.txt (keyed by path:class:hash of the matched line, see below).
 set -u
 here=$(cd "$(dirname "$0")" && pwd -P)
 ROOT=$(cd "$here/../../.." && pwd -P)
 cd "$ROOT" || exit 2
 command -v rg >/dev/null 2>&1 || { echo "rg not installed"; exit 77; }
 command -v awk >/dev/null 2>&1 || { echo "awk not installed"; exit 77; }
-mode=repo; ignore_allow=0
+mode=repo; ignore_allow=0; regen=0
 case "${1:-}" in
 	--scan) mode=files; shift ;;
 	--all) ignore_allow=1 ;;
+	--regen) regen=1 ;;
 	"") ;;
-	*) echo "usage: lint.sh [--all | --scan FILE...]" >&2; exit 64 ;;
+	*) echo "usage: lint.sh [--all | --regen | --scan FILE...]" >&2; exit 64 ;;
 esac
 if [ "$mode" = files ]; then
 	files="$*"
 else
 	files=$( { git ls-files -- '*.sh' '*.bash' '*.mk' '*.inc' 'Makefile' '*/Makefile' 'GNUmakefile' '*/GNUmakefile'
 	           git ls-files | while read -r f; do [ -f "$f" ] && head -c 64 "$f" 2>/dev/null | rg -q '^#!\s*(/usr/bin/env\s+)?(/bin/|/usr/bin/)?(ba|da)?sh\b' && echo "$f"; done; } \
-	         | sort -u | rg -v '^tests/host/hygiene_lint/fixtures/' )
+	         | sort -u | rg -v '^tests/host/hygiene_lint/(fixtures/|lint\.sh$)' )
 fi
 DIS=${AXV_LINT_DISABLE:-}
 today=$(date +%F)
@@ -46,6 +48,7 @@ hits=$(for f in $files; do
 	[ -f "$f" ] || continue
 	awk -v F="$f" -v DIS="$DIS" '
 	function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+	function nz(x) { gsub(/[ \t]+/, " ", x); return trim(x) }
 	function varsof(tok,   t, v, out) {        # list of variable names in a token, in order, space separated
 		out = ""; t = tok
 		while (match(t, /\$\{?[A-Za-z_][A-Za-z0-9_]*|\$\([A-Za-z_][A-Za-z0-9_]*\)|\$[0-9@*#]/)) {
@@ -106,12 +109,12 @@ hits=$(for f in $files; do
 			if (DIS !~ /B/) {
 				if (s ~ /\$\{AGENT_ID[:}]/ || s ~ /\$AGENT_ID/ || s ~ /\.cache\/axiovarn\/L[0-9][0-9]([-\/ "\x27]|$)/ || s ~ /\.cache\/axiovarn\/\$\{?AGENT/ || s ~ /:-L[0-9][0-9]-W[0-9][0-9]/) {
 					t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
-					print F ":" i ":B:" t
+					print F "\t" i "\tB\t" t "\t" nz(s)
 				}
 			}
 			if (DIS !~ /T/ && s ~ /(^|[^A-Za-z0-9_.\/-])\/tmp(\/|[ \t"\x27;)]|$)/ && s !~ /(never|guard|refus|reject|forbid|not under|die |error|echo|printf|usage)/ && s !~ /\/tmp[^ ]*\)[ \t]*(die|exit|return|echo)/ && s !~ /^[ \t]*(\/tmp|"?\/tmp)[^ ]*\)/) {
 				t = trim(s); if (length(t) > 90) t = substr(t, 1, 90)
-				print F ":" i ":T:" t
+				print F "\t" i "\tT\t" t "\t" nz(s)
 			}
 			rest = s; off = 0
 			while (match(rest, /(^|[;&|(`\x27" \t])(\/usr\/bin\/|\/bin\/)?rm[ \t]+(-[-A-Za-z]*[rR][-A-Za-z]*|--recursive)([ \t]|$)/)) {
@@ -133,32 +136,47 @@ hits=$(for f in $files; do
 					else if (uniq[last] && tok !~ /\/$/) ok = 1
 					if (!ok) bad = bad (bad == "" ? "" : ",") first
 				}
-				if (bad != "") print F ":" i ":" cls ":" bad
+				if (bad != "") print F "\t" i "\t" cls "\t" bad "\t" nz(s)
 			}
 		}
 	}' "$f"
 done)
 
-# apply the allowlist (entries: path:line:class:status:owner:expiry-or-dash:reason ; status KNOWN = pending fix, SAFE = reviewed)
+# Allowlist entries are keyed by  path:class:hash10  where hash10 = first 10 hex of sha1(normalized matched line text), NOT by line
+# number: unrelated edits that shift lines do not matter. Identical lines in one file share one entry. Format:
+#   path:class:hash10:status:owner:expires:reason[ ~line hint]   status KNOWN (real, pending fix) | SAFE (reviewed) | NEW (--regen, unreviewed)
+# Policy: unlisted hit = FAIL; NEW entry = FAIL; KNOWN past expiry = FAIL; KNOWN hit = WARN; SAFE = ok.
+#   A listed entry that matches no hit any more = WARN "FIXED: remove entry" (both KNOWN and SAFE; never a FAIL, so concurrent merges stay green).
 W=$(mktemp -d "${TMPDIR:-${XDG_RUNTIME_DIR:-$HOME/.cache/axiovarn}}/hygiene-lint.XXXXXX") || exit 2
 trap 'rm -rf -- "$W"' EXIT INT TERM       # W is our own mktemp dir
-rg -v '^\s*(#|$)' "$allow" > "$W/allow" 2>/dev/null; : > "$W/matched"; : > "$W/out"
-printf '%s\n' "$hits" | rg -v '^$' | while IFS= read -r h; do
-	loc=${h%%:*}; rest=${h#*:}; ln=${rest%%:*}; rest=${rest#*:}; cls=${rest%%:*}; what=${rest#*:}
-	e=$(rg -F -m1 -e "$loc:$ln:$cls:" "$W/allow" | head -n1)
-	if [ -z "$e" ]; then echo "HIT $loc:$ln $cls $what NEW"; continue; fi
-	echo "$loc:$ln:$cls" >> "$W/matched"
+tab=$(printf '\t')
+rg -v '^\s*(#|$)' "$allow" > "$W/allow" 2>/dev/null; : > "$W/matched"; : > "$W/out"; : > "$W/regen"
+printf '%s\n' "$hits" | rg -v '^$' | while IFS=$tab read -r loc ln cls what text; do
+	h=$(printf '%s' "$text" | sha1sum | cut -c1-10); key="$loc:$cls:$h"
+	e=$(rg -F -m1 -e "$key:" "$W/allow" | head -n1)
+	if [ -z "$e" ]; then
+		echo "HIT $loc:$ln $cls $what NEW" >> "$W/out"
+		echo "$key:NEW:unassigned:2026-12-31:unreviewed ~$ln" >> "$W/regen"; continue
+	fi
+	echo "$key" >> "$W/matched"
 	status=$(echo "$e" | cut -d: -f4); owner=$(echo "$e" | cut -d: -f5); exp=$(echo "$e" | cut -d: -f6)
-	if [ "$status" = KNOWN ] && [ "$exp" != "-" ] && [ "$exp" \< "$today" ]; then echo "HIT $loc:$ln $cls $what EXPIRED($owner,$exp)"
-	elif [ "$status" = KNOWN ]; then echo "WARN $loc:$ln $cls $what KNOWN($owner, expires $exp)"
-	else echo "HIT $loc:$ln $cls $what SAFE($owner)"; fi
-done > "$W/out"
+	echo "$e" | sed "s/ ~[0-9]*\$//; s/\$/ ~$ln/" >> "$W/regen"
+	if [ "$status" = NEW ]; then echo "HIT $loc:$ln $cls $what NEW(unreviewed entry)" >> "$W/out"
+	elif [ "$status" = KNOWN ] && [ "$exp" != "-" ] && [ "$exp" \< "$today" ]; then echo "HIT $loc:$ln $cls $what EXPIRED($owner,$exp)" >> "$W/out"
+	elif [ "$status" = KNOWN ]; then echo "WARN $loc:$ln $cls $what KNOWN($owner, expires $exp)" >> "$W/out"
+	else echo "HIT $loc:$ln $cls $what SAFE($owner)" >> "$W/out"; fi
+done
 cat "$W/out"
 while IFS= read -r e; do
 	key=$(echo "$e" | cut -d: -f1-3)
-	rg -q -F -x -e "$key" "$W/matched" || echo "STALE $key (allowlist entry matches no hit; remove it)"
+	rg -q -F -x -e "$key" "$W/matched" || echo "WARN $key FIXED: allowlist entry matches no hit; remove it (lint.sh --regen)"
 done < "$W/allow"
+if [ "$regen" = 1 ]; then
+	# rewrite the allowlist from the current tree: keep status/owner/reason of matching keys, new hits become status NEW, fixed ones drop out
+	{ rg '^\s*#' "$here/allowlist.txt" 2>/dev/null; sort -u "$W/regen"; } > "$W/new-allow" && cp "$W/new-allow" "$here/allowlist.txt"
+	echo "regen: wrote $(sort -u "$W/regen" | wc -l) entries ($(rg -c ':NEW:' "$W/regen" || echo 0) NEW: review them: set status KNOWN/SAFE, owner, reason)"
+fi
 nnew=$(rg -c '^HIT .* (NEW|EXPIRED)' "$W/out" || true)
 nwarn=$(rg -c '^WARN ' "$W/out" || true)
-echo "lint: ${nnew:-0} failing, ${nwarn:-0} known-pending warnings"
+echo "lint: ${nnew:-0} failing, ${nwarn:-0} warnings (known-pending or fixed)"
 [ "${nnew:-0}" = 0 ]

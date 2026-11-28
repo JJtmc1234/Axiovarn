@@ -22,6 +22,22 @@ for f in $fx/good_*.txt; do
 	n=$(basename "$f" .txt); out=$(TMPDIR="$A" sh $L/lint.sh --scan "$f" 2>&1); rc=$?
 	if [ "$rc" = 0 ]; then ok "$n-passes"; else no "$n-passes (rc=$rc: $out)"; fi
 done
+# allowlist semantics on a scratch mini repo (lint.sh resolves its repo root from its own location, so copy it there)
+M=$(mktemp -d "$A/mini.XXXXXX") || exit 2; mkdir -p "$M/$L" "$M/t"; cp $L/lint.sh "$M/$L/"; : > "$M/$L/allowlist.txt"
+printf '#!/bin/sh\nrm -rf "$BUILD"\n' > "$M/t/s.sh"
+mini() { (cd "$M" && git ls-files >/dev/null 2>&1 || git init -q . ; git add -A; TMPDIR="$A" sh $L/lint.sh "$@" 2>&1); }
+out=$(mini); rc=$?; [ "$rc" != 0 ] && echo "$out" | rg -q 'NEW' && ok mini-unlisted-hit-fails || no "mini-unlisted-hit-fails (rc=$rc)"
+mini --regen >/dev/null; rc=0; mini >/dev/null || rc=$?; [ "$rc" != 0 ] && ok mini-regen-marks-new-and-still-fails || no mini-regen-marks-new-and-still-fails
+sed -i 's/:NEW:unassigned:[^:]*:unreviewed/:KNOWN:T:2999-01-01:test/' "$M/$L/allowlist.txt"
+out=$(mini); rc=$?; [ "$rc" = 0 ] && echo "$out" | rg -q '^WARN .*KNOWN' && ok mini-reviewed-known-entry-warns-and-passes || no "mini-known-entry (rc=$rc)"
+printf '\n\n#!/bin/sh\nrm -rf "$BUILD"\n' > "$M/t/s.sh"      # line shift: same text, other line
+out=$(mini); rc=$?; [ "$rc" = 0 ] && ok mini-line-shift-still-passes || no "mini-line-shift-still-passes (rc=$rc: $out)"
+printf '#!/bin/sh\nrm -rf "$BUILD"\nrm -rf "$BUILD"/new\n' > "$M/t/s.sh"
+out=$(mini); rc=$?; [ "$rc" != 0 ] && echo "$out" | rg -q '^HIT .* NEW' && ok mini-new-rm-rf-fails || no "mini-new-rm-rf-fails (rc=$rc)"
+printf '#!/bin/sh\necho fixed\n' > "$M/t/s.sh"
+out=$(mini); rc=$?; [ "$rc" = 0 ] && echo "$out" | rg -q '^WARN .*FIXED' && ok mini-fixed-entry-is-warn-not-fail || no "mini-fixed-entry (rc=$rc: $out)"
+mini --regen >/dev/null; ! rg -q 't/s.sh' "$M/$L/allowlist.txt" && ok mini-regen-drops-fixed-entry || no mini-regen-drops-fixed-entry
+rm -rf -- "$M"      # our own mktemp dir
 # fixtures must not be executable
 [ -z "$(find $fx -type f -perm /111)" ] && ok fixtures-not-executable || no fixtures-not-executable
 # the real repo scan: every hit is allowlisted (NEW/EXPIRED/STALE would be red), nothing printed as NEW
