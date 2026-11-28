@@ -20,7 +20,9 @@
  * pointer is moved to a random page-aligned offset inside the lower half of the arena (2^23 pages = 23 bits for
  * the 64 GiB arena). If the RNG is not seeded yet the offset stays 0 and ONE log line says so (it never prints the
  * offset or any address). Pinned to 0 (no RNG reference at all) for host tests, AX_KSTACK_TEST_SIZE builds and
- * with -DAX_KSTACK_NO_RAND=1 (the control build of tests/qemu/kstack-rand.sh). */
+ * with -DAX_KSTACK_NO_RAND=1 (the control build of tests/qemu/kstack-rand.sh).
+ * OPEN ITEM (L06/L16): the mm_kstack_guard selftest runs inside arch_init, before random_boot_init, so it always runs at
+ * offset 0; a randomised-base run of it needs that suite moved after random_boot_init. */
 #if !defined(AX_KSTACK_RAND)
 #if defined(AX_HOST_TEST) || defined(AX_KSTACK_TEST_SIZE) || defined(AX_KSTACK_NO_RAND)
 #define AX_KSTACK_RAND 0
