@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/prctl.h>
 #include <ax/sched.h>
+#include <ax/errno_internal.h>
 
 long stub_live_allocs(void);
 static int fails, passes;
@@ -64,6 +65,17 @@ static void fpu_thr(void *a)
 }
 static unsigned long child_x;
 static void fpu_child(void *a) { (void)a; unsigned long y; get_xmm(&child_x, &y); }
+
+/* interruptible block (ax_sched_block_intr / ax_sched_wake_intr) */
+static int ib_rc[4]; static int ib_flag[4];
+static void ib_thr(void *a)  { int i = (int)(long)a; mark('i'); ib_rc[i] = ax_sched_block_intr(); mark('I'); }
+static void ib_sig(void *a)  { int i = (int)(long)a; ax_sched_current()->sig_pending = 1; mark('s');
+	ib_rc[i] = ax_sched_block_intr(); ib_flag[i] = ax_sched_current()->intr_ok | (ax_sched_current()->intr_hit << 1);
+	ax_sched_current()->sig_pending = 0; mark('S'); }
+static void ib_plain(void *a) { (void)a; mark('p'); ax_sched_block(); mark('P'); }
+static void ib_stale(void *a)    /* block_intr woken by a PLAIN wake, then a plain block */
+{ int i = (int)(long)a; mark('i'); ib_rc[i] = ax_sched_block_intr(); ib_flag[i] = ax_sched_current()->intr_ok;
+	mark('p'); ax_sched_block(); mark('P'); }
 
 /* run the scheduler from "idle" until nothing is left */
 static void drain(void) { while (ax_sched_ready_count()) ax_sched_yield(); }
@@ -135,6 +147,43 @@ int main(void)
 
 	ax_sched_set_arch_ops(0);
 	ax_sched_current()->has_user = 0;
+
+	/* interruptible block */
+	{
+		tn = 0; trace[0] = 0;
+		struct ax_thread *a = ax_thread_create("ia", ib_thr, (void *)0L);
+		drain();
+		CHECK("intr-blocks-with-intr-ok", a->state == AX_THREAD_BLOCKED && a->intr_ok == 1 && strcmp(trace, "i") == 0);
+		CHECK("wake-intr-wakes-blocked", ax_sched_wake_intr(a) == 1);
+		drain();
+		CHECK("intr-returns-erestartsys", ib_rc[0] == -AX_ERESTARTSYS && strcmp(trace, "iI") == 0);
+		CHECK("intr-flags-cleared-after-hit", a->intr_ok == 0 && a->intr_hit == 0 && a->wake_pending == 0);
+
+		tn = 0; trace[0] = 0;
+		ax_thread_create("is", ib_sig, (void *)1L); drain();
+		CHECK("sig-pending-returns-at-once", ib_rc[1] == -AX_ERESTARTSYS && ib_flag[1] == 0 && strcmp(trace, "sS") == 0);
+
+		struct ax_thread *r = ax_thread_create("ir", ib_plain, 0);
+		struct ax_thread *rdy = ax_thread_create("ready", marker_x, 0);   /* READY, never ran */
+		CHECK("wake-intr-ready-noop", ax_sched_wake_intr(rdy) == 0 && rdy->wake_pending == 0 && rdy->state == AX_THREAD_READY);
+		drain();
+		CHECK("wake-intr-ignores-plain-block", r->state == AX_THREAD_BLOCKED && ax_sched_wake_intr(r) == 0 && r->state == AX_THREAD_BLOCKED);
+		ax_sched_wake(r); drain();
+		CHECK("wake-intr-null-idle-noop", ax_sched_wake_intr(0) == 0 && ax_sched_wake_intr(ax_sched_current()) == 0);
+
+		tn = 0; trace[0] = 0;
+		struct ax_thread *b = ax_thread_create("ib", ib_thr, (void *)2L); drain();
+		ax_sched_wake(b); drain();
+		CHECK("plain-wake-of-intr-block-returns-0", ib_rc[2] == 0 && b->intr_ok == 0 && b->intr_hit == 0);
+
+		/* stale intr_ok: after an interruptible block ended by a PLAIN wake, a later plain block must not be
+		 * wakeable by a signal */
+		struct ax_thread *st = ax_thread_create("st", ib_stale, (void *)3L); drain();
+		ax_sched_wake(st); drain();
+		CHECK("no-stale-intr-ok", ib_flag[3] == 0 && st->state == AX_THREAD_BLOCKED &&
+		      ax_sched_wake_intr(st) == 0 && st->state == AX_THREAD_BLOCKED);
+		ax_sched_wake(st); drain();
+	}
 
 	/* wake-before-block is remembered (no lost wakeup) */
 	tn = 0; trace[0] = 0;

@@ -13,6 +13,7 @@
 #include <ax/printk.h>
 #include <ax/sched_selftest.h>
 #include <ax/cpu_fpu.h>
+#include <ax/errno_internal.h>
 
 #define MAX_T   32
 #define STK     8192
@@ -93,6 +94,13 @@ static void pong(void *arg)
 /* --- wake before block is remembered; suspended threads do not run until started --- */
 static void selfwake(void *a) { (void)a; mark('s'); int r = ax_sched_wake(ax_sched_current()); mark(r == 0 ? 't' : '!'); ax_sched_block(); mark('u'); }
 static void marker_x(void *a) { (void)a; mark('x'); }
+
+/* --- interruptible block --- */
+static int ib_rc[3]; static int ib_flag;
+static void ib_thr(void *a)   { int i = (int)(long)a; mark('i'); ib_rc[i] = ax_sched_block_intr(); mark('I'); }
+static void ib_sig(void *a)   { (void)a; ax_sched_current()->sig_pending = 1; mark('s'); ib_rc[2] = ax_sched_block_intr();
+	ax_sched_current()->sig_pending = 0; mark('S'); }
+static void ib_stale(void *a) { (void)a; mark('i'); ax_sched_block_intr(); ib_flag = ax_sched_current()->intr_ok; mark('p'); ax_sched_block(); mark('P'); }
 
 /* --- FPU/SSE: per-thread xmm state (eager FXSAVE/FXRSTOR) --- */
 static inline void set_xmm(uint64_t a, uint64_t b)
@@ -210,6 +218,23 @@ int ax_sched_selftest(void)
 	}
 	ax_sched_set_arch_ops(0);
 	ax_sched_current()->has_user = 0;
+
+	tclear();
+	{
+		struct ax_thread *a = spawn("ia", ib_thr, (void *)0L); drain();
+		int blocked = a->state == AX_THREAD_BLOCKED && a->intr_ok == 1;
+		int woke = ax_sched_wake_intr(a); drain();
+		result("intr-wake-returns-erestartsys", blocked && woke == 1 && ib_rc[0] == -AX_ERESTARTSYS && a->intr_ok == 0 && a->intr_hit == 0);
+		tclear(); spawn("is", ib_sig, 0); drain();
+		result("intr-sig-pending-returns-at-once", ib_rc[2] == -AX_ERESTARTSYS && streq(trace, "sS"));
+		tclear(); struct ax_thread *r = spawn("ir", ib_thr, (void *)1L); drain();
+		ax_sched_wake(r); drain();
+		result("intr-plain-wake-returns-0", ib_rc[1] == 0 && r->intr_ok == 0);
+		tclear(); struct ax_thread *st = spawn("st", ib_stale, 0); drain();
+		ax_sched_wake(st); drain();      /* ends block_intr by a plain wake; st now sits in a plain block */
+		result("intr-no-stale-intr-ok", ib_flag == 0 && st->state == AX_THREAD_BLOCKED && ax_sched_wake_intr(st) == 0 && st->state == AX_THREAD_BLOCKED);
+		ax_sched_wake(st); drain();
+	}
 
 	tclear();
 	spawn("selfwake", selfwake, 0);
