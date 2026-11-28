@@ -165,9 +165,13 @@ def main(argv=None):
         for p in stale:
             print('genconfig: stale or missing: %s' % p, file=sys.stderr)
         return 1 if stale else 0
-    for p, t in targets:
-        if a.force or p in stale:
-            atomic_write(p, t)
+    try:
+        for p, t in targets:
+            if a.force or p in stale:
+                atomic_write(p, t)
+    except OSError as e:
+        print('genconfig: cannot write %s: %s' % (e.filename or '?', e.strerror), file=sys.stderr)
+        return 2
     return 0
 
 
