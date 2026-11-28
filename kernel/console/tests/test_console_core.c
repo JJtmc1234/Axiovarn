@@ -3,6 +3,10 @@
 /* Host test for console core (host tested only). */
 #include "axtest.h"
 #include <ax/console.h>
+#include <sys/prctl.h>
+
+/* A crashing test must never leave a coredump (desktop crash notifications). */
+__attribute__((constructor(101))) static void ax_nodump(void) { prctl(PR_SET_DUMPABLE, 0); }
 
 static char cap[2][128]; static size_t capn[2];
 static void w(struct ax_console_sink *s, const char *b, size_t n)
@@ -15,6 +19,12 @@ static struct ax_console_sink B = { .name = "b", .flags = AX_CSINK_FB, .write = 
 
 static void reset(void) { ax_console_init(); capn[0] = capn[1] = 0; rin = 0; }
 
+/* Must stay first in the suite: runs before any ax_console_init() call. */
+AXT_TEST(emerg_nonserial_before_init) {
+	ax_console_emergency_write_nonserial("x", 1);   /* static state only: must not crash */
+	ax_console_emergency_write("x", 1);
+	AXT_ASSERT_EQ(capn[0] + capn[1], 0);
+}
 AXT_TEST(register_and_count) {
 	reset();
 	AXT_ASSERT_EQ(ax_console_register(&A), AX_CON_OK);
@@ -57,6 +67,25 @@ AXT_TEST(emergency_write) {
 	reset(); ax_console_register(&B);
 	ax_console_emergency_write("PANIC", 5);
 	AXT_ASSERT_EQ(capn[1], 5); AXT_ASSERT_MEM_EQ(cap[1], "PANIC", 5);
+}
+AXT_TEST(emerg_nonserial_skips_serial) {
+	reset(); ax_console_register(&A); ax_console_register(&B);   /* A serial, B fb */
+	ax_console_emergency_write_nonserial("PANIC", 5);
+	AXT_ASSERT_EQ(capn[0], 0);                                   /* serial got nothing */
+	AXT_ASSERT_EQ(capn[1], 5); AXT_ASSERT_MEM_EQ(cap[1], "PANIC", 5);
+}
+AXT_TEST(emerg_nonserial_noop_cases) {
+	reset();
+	ax_console_emergency_write_nonserial("x", 1);                /* no sinks */
+	ax_console_register(&B);
+	ax_console_emergency_write_nonserial(NULL, 3);
+	ax_console_emergency_write_nonserial("x", 0);
+	AXT_ASSERT_EQ(capn[0] + capn[1], 0);
+}
+AXT_TEST(emerg_plain_unchanged) {
+	reset(); ax_console_register(&A); ax_console_register(&B);
+	ax_console_emergency_write("Z", 1);
+	AXT_ASSERT_EQ(capn[0], 1); AXT_ASSERT_EQ(capn[1], 1);        /* both, serial included */
 }
 AXT_TEST(emergency_before_init_registered) {
 	reset();
@@ -164,7 +193,8 @@ AXT_TEST(global_claim_blocks_sources) {
 	AXT_ASSERT_EQ(ax_console_input_claimed(), 0);
 	AXT_ASSERT_EQ(ax_console_input_claim_src(AX_CONIN_SERIAL), 0);
 }
-AXT_SUITE(console_core, register_and_count, register_errors, fanout, unregister,
+AXT_SUITE(console_core, emerg_nonserial_before_init, emerg_nonserial_skips_serial,
+	emerg_nonserial_noop_cases, emerg_plain_unchanged, register_and_count, register_errors, fanout, unregister,
 	registry_full, emergency_write, emergency_before_init_registered,
 	poll_and_read, read_nonblock_empty, push_sources, poll_bounded, input_claim, input_claim_reset_by_init, poll_unaffected_by_claim,
 	write_serial_raw, write_serial_none, read_src_isolated, claim_per_source, global_claim_blocks_sources)
