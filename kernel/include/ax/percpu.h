@@ -48,6 +48,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <ax/percpu_layout.h>
+#include <ax/spinlock.h>
 
 #ifndef __ASSEMBLY__
 
@@ -81,16 +82,20 @@ struct ax_percpu {
 	uint64_t slice_left;
 	uint64_t last_switches;
 	uint64_t total_switches;
-	void    *pending_unlock;      /* struct ax_spinlock * */
-	uint64_t saved_irq_flags;
+	struct ax_spinlock *pending_unlock;
+	uint64_t saved_irq_flags;   /* RESERVED / UNUSED: NOT for hand-off flags. A thread's irq flags stay on its own stack; carrying them
+	                             * to another context would restore IF on the wrong one. */
 	struct ax_thread *switch_prev;
 	uint8_t  idle_sleeping;
-	uint8_t  sched_reserved[7];
+	uint8_t  sched_reserved[7]; /* bytes 121..127 stay FREE (e.g. a u8 resched_ipi_sent may go at 121) */
 	/* line 2 */
 	struct ax_thread *rq_head;
 	struct ax_thread *rq_tail;
 	uint64_t rq_ready_n;
-	uint64_t rq_lock[AX_PERCPU_RQ_LOCK_SIZE / 8];   /* opaque storage for struct ax_spinlock */
+	union {
+		uint64_t raw[AX_PERCPU_RQ_LOCK_SIZE / 8];
+		struct ax_spinlock lock;
+	} rq_lock;
 	uint8_t  rq_reserved[24];
 	/* line 3 */
 	uint32_t tlb_pending;
@@ -122,6 +127,7 @@ AX_PERCPU_PIN(rq_head, AX_PERCPU_RQ_HEAD);
 AX_PERCPU_PIN(rq_tail, AX_PERCPU_RQ_TAIL);
 AX_PERCPU_PIN(rq_ready_n, AX_PERCPU_RQ_READY_N);
 AX_PERCPU_PIN(rq_lock, AX_PERCPU_RQ_LOCK);
+_Static_assert(sizeof(struct ax_spinlock) <= AX_PERCPU_RQ_LOCK_SIZE, "struct ax_spinlock (8 B, 16 B with AX_SPIN_DEBUG) must fit the rq_lock slot");
 AX_PERCPU_PIN(tlb_pending, AX_PERCPU_TLB_PENDING);
 AX_PERCPU_PIN(tlb_ack, AX_PERCPU_TLB_ACK);
 AX_PERCPU_PIN(tlb_addr, AX_PERCPU_TLB_ADDR);
