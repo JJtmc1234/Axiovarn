@@ -24,6 +24,18 @@ int main(void)
 	CHECK(ax_percpu_of(AX_MAX_CPUS - 1) == &ax_percpu_array[AX_MAX_CPUS - 1]);
 	CHECK(ax_percpu_of(AX_MAX_CPUS) == NULL);
 	CHECK(ax_percpu_of(~0u) == NULL);
+	{
+		uint64_t b = (uint64_t)(uintptr_t)ax_percpu_array;
+		CHECK(ax_percpu_slot_of_gs(b) == &ax_percpu_array[0]);
+		CHECK(ax_percpu_slot_of_gs(b + 256 * 5) == &ax_percpu_array[5]);
+		CHECK(ax_percpu_slot_of_gs(b + 256 * 5 + 64) == NULL);       /* inside a slot, not at its start */
+		CHECK(ax_percpu_slot_of_gs(b + 256 * AX_MAX_CPUS) == NULL);  /* one past the array */
+		CHECK(ax_percpu_slot_of_gs(b - 256) == NULL);                /* below it (wraps) */
+		CHECK(ax_percpu_slot_of_gs(0) == NULL);
+		CHECK(ax_percpu_slot_of_gs(0x00007f0000001000ULL) == NULL);
+		CHECK(ax_percpu_slot_of_gs(0xffff800000001234ULL) == NULL);
+	}
+	_Static_assert(offsetof(struct ax_percpu, active_aspace) == 224, "active_aspace");
 	printf("AXV-TEST %s percpu (host, layout pinned at compile time, GS accessors not run)\n", fails ? "FAIL" : "PASS");
 	return fails != 0;
 }

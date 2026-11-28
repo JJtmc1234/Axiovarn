@@ -62,6 +62,7 @@
 
 struct ax_tss;
 struct ax_thread;
+struct ax_aspace;
 
 enum ax_cpu_state {
 	AX_CPU_OFFLINE = 0,   /* slot unused */
@@ -111,7 +112,8 @@ struct ax_percpu {
 	uint64_t tlb_addr;
 	uint64_t tlb_npages;
 	uint64_t tlb_root;
-	uint8_t  reserved1[32];
+	struct ax_aspace *active_aspace;
+	uint8_t  reserved1[24];
 } __attribute__((aligned(AX_PERCPU_ALIGN)));
 
 #define AX_PERCPU_PIN(f, off) \
@@ -141,6 +143,7 @@ AX_PERCPU_PIN(tlb_ack, AX_PERCPU_TLB_ACK);
 AX_PERCPU_PIN(tlb_addr, AX_PERCPU_TLB_ADDR);
 AX_PERCPU_PIN(tlb_npages, AX_PERCPU_TLB_NPAGES);
 AX_PERCPU_PIN(tlb_root, AX_PERCPU_TLB_ROOT);
+AX_PERCPU_PIN(active_aspace, AX_PERCPU_ACTIVE_ASPACE);
 AX_PERCPU_PIN(reserved1, AX_PERCPU_RESERVED1);
 AX_PERCPU_PIN(pending_unlock, AX_PERCPU_PENDING_UNLOCK);
 AX_PERCPU_PIN(saved_irq_flags, AX_PERCPU_SAVED_IRQ_FLAGS);
@@ -182,6 +185,20 @@ static inline uint32_t ax_cpu_index(void)
  * tss, state = CLAIMED, everything else 0. NULL when AX_MAX_CPUS are taken (caller leaves that CPU
  * parked and logs it). */
 struct ax_percpu *ax_percpu_claim(uint32_t lapic_id, struct ax_tss *tss);
+
+/* Pure: the block GS_BASE value `gs` names, or NULL when it is not exactly one slot of ax_percpu_array. Host-testable. */
+static inline struct ax_percpu *ax_percpu_slot_of_gs(uint64_t gs)
+{
+	uint64_t base = (uint64_t)(uintptr_t)ax_percpu_array;
+	uint64_t off = gs - base;                       /* wraps huge when gs < base */
+	if (off >= (uint64_t)AX_PERCPU_SIZE * AX_MAX_CPUS || (off & (AX_PERCPU_SIZE - 1)))
+		return NULL;
+	return &ax_percpu_array[off / AX_PERCPU_SIZE];
+}
+
+/* 1 only if THIS CPU's GS_BASE is one slot of ax_percpu_array, that block's self points at itself and it is ONLINE
+ * (ax_percpu_install ran on this CPU). Safe before install: rdmsr plus a range check, never a %gs: access. x86-64 only. */
+int ax_percpu_installed(void);
 
 /* On the CPU that owns `p`: GS_BASE = p, KERNEL_GS_BASE = 0 (kernel-mode state), state = ONLINE.
  * Call with interrupts off. */

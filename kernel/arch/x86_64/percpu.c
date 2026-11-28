@@ -31,3 +31,9 @@ void ax_percpu_install(struct ax_percpu *p)
 	ax_wrmsr(MSR_KERNEL_GS_BASE, 0);
 	__atomic_store_n(&p->online, AX_CPU_ONLINE, __ATOMIC_RELEASE);
 }
+
+int ax_percpu_installed(void)
+{
+	struct ax_percpu *p = ax_percpu_slot_of_gs(ax_rdmsr(MSR_GS_BASE));
+	return p && p->self == p && __atomic_load_n(&p->online, __ATOMIC_ACQUIRE) == AX_CPU_ONLINE;
+}
