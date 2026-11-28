@@ -1,0 +1,197 @@
+# Kernel-side syscall interface
+
+Implementation: `kernel/syscall/{dispatch,usercopy,handlers}.c`. Backends are injected via `ax_syscall_ops_t` (console, proc, mm, vfs, arch copy primitive); a NULL op gives ENOSYS. Handlers are `ax_do_<name>`.
+Status: HOST-TESTED (`tests/host/syscall/run.sh`, 108 cases, ASan+UBSan). NOT QEMU-TESTED: no arch entry stub, fixup-capable copy primitive or console backend exists yet. fork/clone/execve/wait4/open/close/brk/mmap are thin validated wrappers over ops, with no backend behind them yet.
+
+Author: L05-W10 (T010 plan). Header: `kernel/include/ax/syscall_dispatch.h`.
+Numbers and errnos: `kernel/include/ax/syscall.h` and `docs/SYSCALL-ABI.md` (W01). This doc defines no numbers.
+Status: SPEC. No kernel code exists to test it against (T008 unclaimed). Only the header compile is HOST-TESTED.
+
+## 1. Flow
+user `SYSCALL` -> arch entry stub (saves regs, builds `ax_syscall_frame_t`) -> `ax_syscall_dispatch(frame)` -> table lookup -> `ax_do_<name>(frame)` -> `ax_sysret_t` -> stub stores it in user rax -> `SYSRET`.
+
+Register convention (Linux x86-64, per T010 scope): nr in rax; args rdi, rsi, rdx, r10, r8, r9; result in rax; rcx/r11 clobbered. All other registers preserved. Arch-specific code is limited to the stub (T006/T013 owners); dispatcher and handlers are arch-neutral.
+
+## 2. Signatures
+- `typedef int64_t ax_sysret_t;` success is >= 0, failure is `-AX_Exxx`. `AX_IS_ERR(r)` is true for [-`AX_MAX_ERRNO`, -1] (4095), same as Linux, so large mmap addresses are not mistaken for errors.
+- `typedef ax_sysret_t (*ax_syscall_fn)(const ax_syscall_frame_t *f);` handlers read raw `f->arg[0..5]` and cast. Handlers never assume an argument is valid.
+- `ax_sysret_t ax_syscall_dispatch(ax_syscall_frame_t *f);`
+
+## 3. Handler table
+`ax_syscall_entry_t { fn, name, nargs, flags }`. Two tables following W01's number space: Linux-compatible (index = nr, 0..511, `AX_SYSCALL_LINUX_TABLE_SIZE`) and native (index = nr - `AX_SYS_NATIVE_FIRST`, 4096..8191, `AX_SYSCALL_NATIVE_TABLE_SIZE`). 512..4095 and everything above 8191 are reserved and always ENOSYS. Build the Linux table from `AX_LINUX_SYSCALLS(X)` where practical. Static initialisation is preferred (designated initialisers on `AX_SYS_*`); `ax_syscall_register(nr, entry)` exists for modules at early init and returns 0, `-AX_EINVAL` (nr outside both ranges, or NULL entry/fn) or `-AX_EEXIST` (slot already taken; the old handler is kept). After init the table is read-only (no locking on lookup). `ax_syscall_lookup()` returns NULL for holes.
+
+## 4. ENOSYS fallback (normative)
+Any nr outside both tables (including 512..4095), or a hole (`fn == NULL`), returns `-AX_ENOSYS`. Never panic, never signal/kill the task, never return a different errno. Holes inside the Linux range (0..511) and the native range fire the `unknown_syscall` ops hook once per nr (wire it to `ax/log.h`); reserved/out-of-range numbers return ENOSYS silently (no per-nr slot). The range test is done on the full 64-bit nr before any narrowing, with nr and pid, so the syscall inventory (W09) can find gaps. Handlers for unsupported flags/options of an implemented call return `-AX_EINVAL` (unknown flag bits) or `-AX_ENOSYS` (whole feature absent, e.g. `clone` with `CLONE_NEWNS`); document which in the handler.
+
+## 5. User-pointer validation (normative)
+1. A user pointer is only dereferenced through `ax_copy_from_user`, `ax_copy_to_user`, `ax_strncpy_from_user`. Never cast and read directly (SMAP/PAN on where available).
+2. Range check first: `ax_user_range_ok(ptr, len)` (below `AX_USER_TOP`, no wraparound). Failure -> `-AX_EFAULT`, nothing copied.
+3. Valid range but unmapped/unreadable page: the copy helpers must survive the page fault via a fixup table and return `-AX_EFAULT`. A kernel-mode fault with no fixup entry stays a kernel bug (panic). This needs the page-fault handler (T006) to cooperate: **dependency, not yet existing**.
+4. Lengths from user (read/write `count`, argv sizes) are clamped before allocation. Never `kmalloc(user_len)` unbounded; transfer in chunks (suggest 4 KiB bounce buffer) or map-and-copy.
+5. Strings: max length `AX_PATH_MAX` (4096 incl. NUL) for paths; over-long -> `-AX_ENAMETOOLONG`, never silent truncation. argv/envp: bounded count and total size (suggest 128 KiB total + 32 pages worth, ARG_MAX style) -> `-AX_E2BIG` when exceeded.
+6. TOCTOU: copy user data into kernel memory once, then validate the kernel copy. Do not re-read user memory after checking it.
+7. Partial success: `read`/`write` report bytes transferred if >0 before a fault; fault on the first byte -> `-AX_EFAULT`.
+8. Copy helpers may sleep (fault in pages); do not call while holding spinlocks.
+
+## 6. First handler set
+Target: static musl binaries, dash-class shell, init. Semantics are Linux-compatible unless noted. "MVP" is the minimum for 0.0.3 userspace; "later" can return ENOSYS or EINVAL.
+
+| nr (AX_SYS_) | args | MVP behaviour | Notes / errno |
+|---|---|---|---|
+| read | fd, buf, n | read from fd table entry; console tty first | EBADF, EFAULT, EINTR later |
+| write | fd, buf, n | write to fd; fd 1/2 reach console | EBADF, EFAULT; stdout may be a short write, callers loop |
+| open | path, flags, mode | resolve via VFS; O_RDONLY/WRONLY/RDWR, O_CREAT, O_TRUNC, O_APPEND, O_CLOEXEC, O_DIRECTORY | ENOENT, EACCES, EMFILE, ENAMETOOLONG. musl may call openat: provide it by the same handler (`dirfd` AT_FDCWD only at first) |
+| close | fd | release fd | EBADF |
+| brk | addr | grow/shrink heap; addr 0 returns current break | on failure returns the unchanged break (Linux ABI), not an errno |
+| mmap | addr, len, prot, flags, fd, off | MAP_PRIVATE\|MAP_ANONYMOUS only first; file maps later | EINVAL, ENOMEM; len rounded up to pages; hint addr optional; MAP_FIXED later |
+| execve | path, argv, envp | load static ET_EXEC (W13 contract), replace image, build stack with argc/argv/envp/auxv | ENOENT, ENOEXEC, E2BIG, EFAULT; on success no return to old image; fds without CLOEXEC kept |
+| fork | none | copy-on-write copy of address space and fd table; child gets 0 | ENOMEM, EAGAIN |
+| clone | flags, stack, ptid, ctid, tls | MVP: only the fork/vfork subset (flags = SIGCHLD, optionally CLONE_VFORK\|CLONE_VM); no threads yet | other flags -> EINVAL. Threads arrive with T008 scheduler |
+| wait4 | pid, wstatus, opts, rusage | wait for child (pid -1 and specific), write status via `ax_copy_to_user`; WNOHANG | ECHILD, EFAULT; rusage may be ignored if NULL, zero-filled otherwise |
+| exit / exit_group | status | terminate task/process; reparent children to init; notify parent. NORETURN flag | exit_group == exit while single-threaded |
+
+Also strongly likely needed by musl startup even for hello world (W09's inventory is authoritative; list here is a hint, not a requirement): `arch_prctl` (TLS, fs base), `set_tid_address`, `ioctl` (TIOCGWINSZ, termios), `writev`, `getpid`, `rt_sigaction`/`rt_sigprocmask` (may stub to 0), `uname`, `getcwd`, `fstat`, `lseek`, `munmap`, `dup2`, `pipe`. Anything not implemented follows section 4.
+
+## 7. Process model hooks needed from T008
+Per-task: fd table, address space handle, brk, cwd, parent/child links, exit status. These are owned by T008; the handlers above call into them through whatever interfaces T008 defines. This spec does not fix them.
+
+## 8. Testing contract
+Each handler lands with an `AXV-TEST` suite (docs/DECISIONS.md format), at minimum: success path, bad pointer (EFAULT with a kernel-chosen unmapped user address), ENOSYS for an unassigned number, wraparound pointer (`ptr = AX_USER_TOP - 1, len = 2`). Report as QEMU-TESTED only with the serial log.
+
+## 9. Open items
+- Resolved with W01 (syscall.h, branch agent/L05-W01 commit 95d308b): numbers, `AX_SYS_NATIVE_FIRST/LAST`, `AX_MAX_ERRNO`, all errnos used here (ENAMETOOLONG, E2BIG, ECHILD, EMFILE, EACCES, EAGAIN, EINTR, ENOEXEC exist).
+- `AX_PATH_MAX` now comes from W01 (2b76066). Register on an occupied slot returns -AX_EEXIST.
+- Whether `ax_syscall_dispatch` runs with interrupts enabled, and preemption points, depend on T006/T008.
+- Page-fault fixup mechanism (section 5.3) is a T006 dependency.
+- Not yet verified: W01's header is on another branch; compile check below uses it via `git show`, not a merged tree.
+
+## 10. Backend contract: ops each owner must implement (rev 2)
+All in `ax_syscall_ops_t` (`kernel/include/ax/syscall_dispatch.h`), installed once via `ax_syscall_init(&ops)`. A NULL op means ENOSYS (EBADF for close/dup/dup2). Pointers named `k*` are kernel pointers; `u*` are user values the backend must only touch through `ax_copy_*`. Ops run in the context of the calling process; "current" is the backend's notion.
+
+| Owner | Ops | Notes |
+|---|---|---|
+| W12 (entry/arch) | `arch_copy_from_user`, `arch_copy_to_user` | MUST survive page faults via a fixup table and return -AX_EFAULT; range already checked. `set_fs_base`, `get_fs_base`: write/read FS base and save it per thread across context switch (musl TLS). Plus the SYSCALL stub that builds `ax_syscall_frame_t`, calls `ax_syscall_dispatch`, stores rax. |
+| W11 (proc) | `getpid`, `getppid`, `exit(status, whole)`, `fork(frame)`, `clone(frame)`, `wait4(pid, *kstatus, options)`, `execve(kpath, uargv, uenvp, frame)`, `fd_close`, `dup`, `dup2`, `set_tid_address(uptr)` | exit does not return. wait4 must sleep and retry internally on AX_PROC_BLOCK; dispatcher copies *kstatus and zero-fills rusage. fork/clone: child's return value 0 is set by the backend (frame copy). execve calls W13's loader and fd_closeexec. |
+| L04 (mm) | `brk(addr)`, `mmap(addr,len,prot,flags,fd,off)`, `munmap`, `mprotect` | brk returns the current break on failure (Linux). mmap: addr/len pre-checked for user range, len != 0; page alignment of munmap/mprotect addr checked by the dispatcher. |
+| L06/L07 (console, vfs) | `console_write(kbuf,n)`, `console_read(kbuf,n)`, `console_winsize(&rows,&cols)` optional, `open(kpath,flags,mode)`, `unlink(kpath)`, `openat(dirfd,kpath,flags,mode)`, `fstat(fd,kstat,144)`, `ioctl(fd,cmd,uarg)` for non-console cmds, `readlinkat(dirfd,kpath,kbuf,n)` | fd 0/1/2 map to the console in the dispatcher until the fd table backs them (write/read check fd directly today; this should move to the fd table once W11 and L07 agree). fstat must fill the Linux x86-64 `struct stat` layout (144 bytes). |
+| Entropy owner (unassigned) | `random_fill(kbuf,n)` | getrandom returns ENOSYS until someone provides it. Do NOT fake it with a constant in a real build. |
+| Anyone | `unknown_syscall(nr)` | wire to ax/log.h |
+
+Handled entirely in the dispatcher (no op needed): `uname` (sysname "Axiovarn", release/version from `AX_UNAME_RELEASE`/`AX_UNAME_VERSION`, nodename fixed "axiovarn" until a hostname store exists; programs that test for "Linux" will notice), `ioctl` TCGETS (fixed cooked-mode termios) and TIOCGWINSZ (backend size or 25x80 default) on fd 0..2 when a console backend exists, `arch_prctl` argument checks.
+
+### writev and the musl first set
+W07's musl-linked inventory (e57df59) is the real first set: arch_prctl brk close execve exit_group ioctl mmap munmap open read set_tid_address unlink write writev. All have handlers. `writev` (nr 20): at most 1024 iovecs (else -EINVAL); the iovec array range is checked up front; each 16-byte iovec is copied in once, individually; zero-length entries are skipped without looking at their base; total length is overflow-checked against INT64_MAX; an error after some bytes were written returns the byte count (the next call then reports the fault, as Linux does); a short write ends the call. `ioctl` on a non-console fd returns -ENOTTY (musl's isatty probe).
+
+### Stubs, stated honestly
+- `rt_sigaction`, `rt_sigprocmask`: validate arguments and return success; zero the "old" values. **No signal is ever delivered or blocked.** Replace when a signal subsystem exists.
+- `wait4` rusage is zero-filled (no accounting).
+- `ioctl` TCSETS and friends are not handled (EINVAL on console, ENOTTY elsewhere), so raw-mode programs will not work yet.
+- `arch_prctl` supports only ARCH_SET_FS/ARCH_GET_FS.
+
+## 11. QEMU selftest (ring 3 through the real dispatcher)
+`tests/qemu/syscall-ring3/run.sh [outdir]` builds from commits only: W12 `agent/L05-W12-clean` 2b87739cd4 (kernel base, usermode, fixup, frame-saving stub) + L04 `agent/L04-int` 565b8c77ae (GDT) + this repo's `kernel/syscall/*.c` + `tests/qemu/syscall-ring3/{main,selftest}.c`), makes an ISO under ~/.cache/axiovarn/L05-W10/ (never /tmp; deleted after the run), boots it in QEMU/KVM with OVMF and prints the serial log. A ring 3 program calls: getpid (expects 1), write (expects length), write to fd 7 (-EBADF), write from a kernel pointer (-EFAULT), write with a wrapping range (-EFAULT), unassigned nr 999 and `0x100000027` (both -ENOSYS, the latter must not alias getpid), then `writev` over three iovecs (message, a zero-length entry with a garbage base, a second message; expects the sum of the two lengths and both messages on the console), `writev` with 1025 iovecs (-EINVAL), isatty probe `ioctl(1, TCGETS)` (0, ICANON set) and `ioctl(5, TCGETS)` (-ENOTTY), then exit(0). Registers r8/r9 are checked to survive. Exit status N names the failed check (9 writev total, 10 writev cnt, 11 TCGETS on console, 12 TCGETS on non-tty). Negative controls (QEMU rc=35): expecting -26 instead of -ENOTTY gave status=12; expecting one extra byte from writev gave status=9.
+
+Result (QEMU-TESTED, KVM, 2026-11-28, rerun from commits with the pinned refs above):
+```
+Axiovarn kernel booted
+AXV-TEST BEGIN syscall-ring3
+hello from ring 3 via real dispatcher
+AXV-TEST PASS syscall.ring3_dispatch (exit status=0; nonzero = number of the failed check)
+AXV-TEST END syscall-ring3 pass=1 fail=0 skip=0
+```
+QEMU exit 33 (isa-debug-exit 0x10). Negative control: with the stub getpid returning 2, the same run printed FAIL (status=1) and exited 35.
+Limits: backend is a stub (getpid constant 1, console via printk, exit via isa-debug-exit); user copy has no fault fixup, so no test touches a valid-range unmapped page; W11's proc adapter is not wired in (no allocator or scheduler exists on main to run it).
+
+## 12. Compat decision for Archie/JJ: uname sysname
+`uname` reports sysname "Axiovarn". Some software checks for "Linux" (autoconf scripts, Go/Rust runtime probes, some installers). Options: (a) keep "Axiovarn" and patch ports; (b) a build-time `AX_UNAME_SYSNAME` (not implemented yet; today it is hardcoded in handlers.c) defaulting to "Axiovarn"; (c) a per-process personality, "Linux" for processes started in Linux-compat mode (ties to ARCHITECTURE.md's Linux syscall layer). Nodename is fixed "axiovarn" until a hostname store exists. No change made; decision belongs to Archie/JJ.
+
+## 13. Frame layout (rev 3) and the callee-saved registers
+`ax_syscall_frame_t` is 128 bytes (16 qwords) and is the ABI between W12's asm stub and C; the header `_Static_assert`s every offset:
+
+| off | field | off | field |
+|---|---|---|---|
+| 0 | nr (rax) | 72 | user_flags (r11) |
+| 8..48 | arg[0..5] = rdi rsi rdx r10 r8 r9 | 80 | rbx |
+| 56 | user_ip (rcx) | 88 | rbp |
+| 64 | user_sp | 96, 104, 112, 120 | r12, r13, r14, r15 |
+
+Offsets 0..72 are unchanged from rev 2, so an old 80-byte stub keeps working for plain syscalls, but it does NOT fill rbx..r15, and any code reading them (fork/clone children via `ax_enter_user_frame`) would see garbage from the kernel stack. Required stub change (W12): push r15, r14, r13, r12, rbp, rbx (in that order) after pushing nothing else and BEFORE `pushq %r11`, i.e. immediately after switching to the kernel stack; on return restore them from the frame (offsets 80..120) before SYSRET. A child created from a copy of the frame then resumes with the parent's callee-saved registers. The dispatcher and handlers never read or write these fields; only W11's clone path (`proc_clone_ex`) and `ax_enter_user_frame` do.
+
+## 14. Binding to W11 and execve
+`kernel/syscall/ops_wire.c` defines `ax_syscall_ops_proc` (getpid, getppid, exit, fork, clone, wait4, execve, fd_close, dup, dup2, set_tid_address bound to W11's `ax_proc_sys_*`) when `<ax/proc.h>` is present; it is an empty file on main. Compile-checked against agent/L05-W11's headers (clang -ffreestanding -Wall -Wextra -Werror, symbol `ax_syscall_ops_proc` present). execve needs no code here: `ax_proc_sys_execve` calls `proc_execve`, whose `exec_load` op is W13's `ax_exec_op_load` (W11's proc_sched.c sets it). Until L07 installs `ax_exec_set_file_reader`, execve returns -ENOSYS. Boot code copies `ax_syscall_ops_proc`, fills console/mm/vfs/copy/entropy ops, and calls `ax_syscall_init()`. HOST/compile checked only; not run in QEMU (no allocator or scheduler on main).
+
+## 15. Native syscall 4096 `ax_procinfo` (W01 DRAFT, unconfirmed by Archie/JJ)
+`ax_syscall_init` registers native slot `AX_SYS_NATIVE_FIRST` (4096, name "ax_procinfo", flag `AX_SCF_NATIVE`) outside `AX_LINUX_SYSCALLS`. Arguments: rdi = after_pid (u32), rsi = user buffer, rdx = buffer bytes, r10 = flags. Dispatcher checks, in order: backend present (else -ENOSYS); `flags == 0` and `after_pid` fits u32 (else -EINVAL); buffer range wholly below `AX_USER_TOP` (else -EFAULT, nothing written). It then calls `ops->procinfo(after_pid, ubuf, bytes, flags)`; the backend (W11's `ax_proc_sys_procinfo`, bound in `ops_wire.c` when `<ax/proc.h>` exists) checks `bytes >= record size`, fills records and returns the count. 4097 and every other native number is -ENOSYS (the 4096 number itself is W01's draft; if the decision changes, the slot moves). Host-tested: slot registered with the native flag; 4096 dispatches with the right args; 4097, 4095 and a 64-bit alias (`4096 + 2^32`) give -ENOSYS without reaching the backend; flags != 0, after_pid over u32 -> -EINVAL and out-of-range buffer -> -EFAULT, none reaching the backend; NULL backend -> -ENOSYS. Not QEMU-tested.
+
+## 16. pipe, pipe2, dup3 (rev 5)
+- `pipe` (22, what musl's `pipe()` calls on x86-64) and `pipe2` (293): dispatcher checks flags (subset of O_CLOEXEC | O_NONBLOCK | O_DIRECT, else -EINVAL) and the 8-byte user range (-EFAULT) first, then calls `ops->pipe2(int kfds[2], flags)`, copies both fds out, and if that copy faults closes both through `ops->fd_close` and returns -EFAULT. NULL op -> -ENOSYS. **Implementer: L07 (VFS) for the pipe object and file ops, installing the two fds with W11's `fd_install` (cloexec per flag); blocking read/write need W09's wait queues.** Nothing implements it yet.
+- `dup3` (292): flags must be 0 or O_CLOEXEC (-EINVAL otherwise), old == new is -EINVAL (unlike dup2). Uses `ops->dup3` if present; otherwise flags == 0 falls back to `ops->dup2`, and O_CLOEXEC without a `dup3` op gives -ENOSYS rather than silently dropping the flag. **W11 should add a dup3 op (fd_dup2 plus a cloexec flag).**
+- `rt_sigprocmask` / `rt_sigaction` remain accept-and-ignore stubs: they validate and return success, return a zero old set, and record nothing. musl's fork blocks and restores signals around the clone; with a zero old mask that round trip works, but signal masks are not tracked.
+Host-tested: 12 new cases (91 total), see tests/host/syscall_test.c.
+
+## 17. Consolidated status (what is real)
+Legend: **dispatcher** = the validation/ENOSYS logic in kernel/syscall, **backend** = the op behind `ax_syscall_ops_t`. HOST = host unit tests (ASan+UBSan, 108 cases, `tests/host/syscall/run.sh`). QEMU = ring 3 selftest (`tests/qemu/syscall-ring3/run.sh`), which uses a stub backend, so a QEMU entry proves the dispatcher path, not the real subsystem. Nothing beyond the ring 3 selftest has run in QEMU; no backend exists on main except the selftest stubs.
+
+| nr | syscall | op | backend owner | dispatcher tested | backend status | QEMU |
+|---|---|---|---|---|---|---|
+| 0 | read | console_read (fd 0 while unbound) / fd_read | L06/L07 console; L07 `ax_sys_read` via W11 ctx adapter | HOST (both routes) | none real | NOT |
+| 1 | write | console_write (fd 1,2 while unbound) / fd_write | L06/L07 console; L07 `ax_sys_write` | HOST (both routes) | stub (printk) | QEMU (stub backend, console route) |
+| 2 | open | open | L07 vfs | HOST (path copy, EFAULT, empty) | none | NOT |
+| 3 | close | fd_close | W11 (fd table) | HOST (passthrough, no-op EBADF) | W11 adapter, host only | NOT |
+| 5 | fstat | fstat | L07 vfs | HOST | none | NOT |
+| 9 | mmap | mmap | L04 mm | HOST (arg checks, passthrough) | none | NOT |
+| 10 | mprotect | mprotect | L04 mm | HOST | none | NOT |
+| 11 | munmap | munmap | L04 mm | HOST (ENOSYS only; alignment check untested for munmap) | none | NOT |
+| 12 | brk | brk | L04 mm | HOST | none | NOT |
+| 13 | rt_sigaction | (stub in dispatcher) | signal subsystem (nobody) | HOST (stub: accepts, delivers nothing) | STUB | NOT |
+| 14 | rt_sigprocmask | (stub in dispatcher) | signal subsystem (nobody) | HOST (stub: accepts, masks nothing) | STUB | NOT |
+| 16 | ioctl | (TCGETS/TIOCGWINSZ in dispatcher), ioctl, console_winsize | L06/L07 console; other cmds L07 | HOST | dispatcher part real; others none | QEMU (TCGETS fd1, ENOTTY fd5) |
+| 20 | writev | same routing as write | L06/L07 | HOST (10+ cases) | stub (printk) | QEMU (stub backend) |
+| 8 | lseek | lseek | L07 `ax_sys_lseek` | HOST | none | NOT |
+| 83 | mkdir | mkdir | L07 `ax_sys_mkdir` | HOST | none | NOT |
+| 217 | getdents64 | getdents64 | L07 `ax_sys_getdents64` | HOST | none | NOT |
+| 22, 293 | pipe, pipe2 | pipe2, fd_close | L07 vfs/pipe, W09 wait queues | HOST | none | NOT |
+| 32 | dup | dup | W11 | HOST (passthrough, no-op EBADF) | W11 adapter, host only | NOT |
+| 33 | dup2 | dup2 | W11 | HOST (via dup3 fallback; no-op EBADF) | W11 adapter, host only | NOT |
+| 292 | dup3 | dup3 (else dup2) | W11 (op to add) | HOST | none | NOT |
+| 39 | getpid | getpid | W11 | HOST | stub constant 1 (QEMU); W11 adapter host only | QEMU (stub backend) |
+| 110 | getppid | getppid | W11 | HOST (ENOSYS only) | W11 adapter, host only | NOT |
+| 56 | clone | clone | W11 + W08 + W12 (frame) | HOST (forwards frame) | W11 adapter, host only | NOT |
+| 57 | fork | fork | W11 + W08 + W12 (frame) | HOST (forwards frame) | stub (frame copy, QEMU); W11 adapter host only | QEMU (stub backend, frame round trip) |
+| 59 | execve | execve | W11 -> W13 ax_exec_op_load; L07 file reader | HOST (path copy, EFAULT, forwards argv/envp/frame) | W13 glue host only; ENOSYS until reader | NOT |
+| 60, 231 | exit, exit_group | exit | W11 (+ W08 die) | HOST | stub (QEMU debug exit); W11 host only | QEMU (stub backend) |
+| 61 | wait4 | wait4 | W11 | HOST | stub (runs child, QEMU); W11 adapter host only | QEMU (stub backend) |
+| 169 | reboot | shutdown | dispatcher validation real; backend W08/W11 + privilege check (unassigned) | HOST (11 cases) | test backend only (-DAX_TEST_BUILD) | QEMU (test backend, ends the run) |
+| 63 | uname | (in dispatcher) | dispatcher | HOST | real (sysname decision open) | NOT |
+| 87 | unlink | unlink | L07 vfs | HOST (ENOSYS only) | none | NOT |
+| 158 | arch_prctl | set_fs_base, get_fs_base | W12 arch | HOST | none | NOT |
+| 218 | set_tid_address | set_tid_address | W11 | HOST | W11 adapter, host only | NOT |
+| 257 | openat | openat (else open) | L07 vfs | HOST | none | NOT |
+| 267 | readlinkat | readlinkat | L07 vfs | HOST | none | NOT |
+| 318 | getrandom | random_fill | unassigned (entropy) | HOST | none; ENOSYS by decision | NOT |
+| 4096 | ax_procinfo (native, DRAFT) | procinfo | W11 (ax_proc_sys_procinfo) | HOST (9 cases) | W11 host only | NOT |
+| other | anything unassigned incl. 512..4095, >8191, 64-bit aliases | - | dispatcher | HOST | real: -ENOSYS | QEMU (999, 0x100000027) |
+
+Summary: 33 Linux numbers plus 1 native slot registered; 0 syscalls have a real backend running in QEMU; 6 dispatcher paths (write, writev, getpid, exit, ioctl TCGETS, unassigned numbers) are QEMU-tested against stub backends; 2 are stubs by design (rt_sigaction, rt_sigprocmask); getrandom is ENOSYS by decision until an entropy owner exists.
+
+## 18. Fork round trip in QEMU (rev 6)
+Pinned to W12 2b87739cd4 (stub saves rbx/rbp/r12-r15 in the frame; `ax_enter_user_frame`) + L04 565b8c77ae. The ring 3 program sets rbx, rbp, r12..r15 to markers, calls fork (57) and:
+- child (rax == 0, resumed by `ax_enter_user_frame` from a copy of the fork frame) checks all six markers, then exit(7);
+- parent (rax == 2) checks the markers survived the syscall, calls wait4(-1, &status), expects pid 2 and status 0x0700, and checks r15 again after the child ran.
+Result (QEMU-TESTED, KVM+OVMF, rc=33): `AXV-TEST child exit status=7` then `AXV-TEST PASS syscall.ring3_dispatch ... pass=1 fail=0`. Negative controls (rc=35): zeroing r13 in the child's frame copy made the child exit 21 and the parent FAIL status=16; expecting child status 0x0800 gave FAIL status=16.
+Scaffolding, not a process model: one shared address space (no COW), the child must not touch the user stack, there is no scheduler. `fork` only records the frame; `wait4` runs the child on a second kernel stack (`ax_usermode_set_kstack`) and `__builtin_longjmp`s back from the child's exit into the parent's wait4. It proves the dispatcher + frame ABI + `ax_enter_user_frame` path, not W11/W08 fork, which still needs an allocator, address-space clone and scheduler.
+
+## 19. reboot(2) (nr 169) and ending a test run
+Linux-compatible `reboot(magic1, magic2, cmd, arg)`; constants and `AX_SYS_reboot` from W01 (`ax/abi_types.h`, `ax/syscall.h`; W01 corrected one wrong magic2 value I had used, 852072454, to 85072278; a host test now rejects the old value). Dispatcher: low 32 bits of magic1 must be 0xfee1dead and magic2 one of the four Linux values (else -EINVAL); cmd must be POWER_OFF, HALT or RESTART (CAD_ON/OFF, RESTART2, SW_SUSPEND, KEXEC and unknown give -EINVAL); then `ops->shutdown(how, status)` (NULL -> -ENOSYS), where `status` is the low 32 bits of the 4th argument. Linux ignores that argument for these commands, so passing a verdict there is compatible; a normal build ignores it. **TODO(privilege, W11 ax_cred): wire the -EPERM check.** **Permission: none yet. The backend must return -EPERM for unprivileged callers once uids exist (W01's ABI says so); today any process can power the machine off.**
+Test backend: `kernel/syscall/ops_test_shutdown.c` exists only when compiled with `-DAX_TEST_BUILD`; `ax_test_shutdown(how, status)` writes isa-debug-exit 0x10 (status 0) or 0x11 (else), i.e. QEMU exit 33/35. A normal kernel contains no debug-exit code.
+QEMU-TESTED: the ring 3 selftest now ends with reboot(POWER_OFF) instead of exit: bad magic1 -> -EINVAL, bad cmd -> -EINVAL, then POWER_OFF with verdict 0 prints `AXV-TEST reboot how=1 verdict=0 / PASS / END pass=1 fail=0` and QEMU exits 33. Negative control (verdict 1 in r10): FAIL, QEMU exit 35.
+
+## 20. Real-fd ops (rev 7): read/write/lseek/getdents64/mkdir
+Per L07's fs syscall layer (agent/L07-W14 8bdc89c, `ax_sys_*` taking an `ax_sys_ctx`). The dispatcher ops carry no process; W11's adapter must wrap `ax_sys_*` with the current process's ctx (fds, cwd, root, umask, cred). New ops: `fd_read(fd, kbuf, n)`, `fd_write(fd, kbuf, n)`, `lseek(fd, off, whence)`, `getdents64(fd, kbuf, count)`, `mkdir(kpath, mode)`, plus `fds_bound`. Dispatcher side: user ranges checked before any call; reads/writes use one bounce buffer of AX_IO_CHUNK (4096) and loop, stopping at a short count; a backend count larger than offered is clamped (read/write) or refused with -EINVAL (getdents64), never copied; fd above INT_MAX -> -EBADF; lseek whence above 4 -> -EINVAL; getdents64 count is capped at 4096 per call (callers loop); mkdir copies the path (-EFAULT / -ENOENT for empty / -ENAMETOOLONG).
+Console routing: while `fds_bound == 0`, fd 0 -> `console_read`, fd 1,2 -> `console_write`, any other fd -> `fd_read`/`fd_write` (EBADF if NULL). When W11's fd table is bound, set `fds_bound = 1` and ALL fds, including 0..2, go through `fd_read`/`fd_write` (NULL -> -ENOSYS) and the console ops are no longer used by read/write/writev. The console shortcut stays until then, with tests for both modes.
+HOST-TESTED (148 cases total). Not QEMU-tested (no VFS or fd table on main). Open: L07's NOTES point out that `ax_exec_file_reader_t` and the ops carry no process; and the errno enum in `ax/syscall.h` collides with vfs.h `#define`s (L05 is settling that with L07/W01; I changed nothing).
+
+## 21. TODO list (open gaps, highest risk first)
+1. **reboot has no privilege check (security gap).** Any process can power off or restart the machine. TODO: W11's adapter must implement `ops->shutdown` so it returns `-AX_EPERM` unless the caller's `ax_cred` is privileged (W01's ABI says unprivileged callers get EPERM). Until then the syscall must not be reachable by untrusted code; the only caller today is the test init. Owner: W11 (adapter) with W09's permission model; I will add a host test for the EPERM path when an `ax_cred` accessor exists.
+2. `ioctl` TCSETS and friends, signals (rt_sigaction/rt_sigprocmask are stubs), getrandom (no entropy owner), real fds/VFS/pipe backends (L07), mm ops (L04), arch copy with fault fixup (W12/W03): see section 17.
+3. Console shortcut for fds 0..2 goes away when W11's fd table is bound (`fds_bound = 1`).

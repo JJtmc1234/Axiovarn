@@ -1,0 +1,304 @@
+/* QEMU selftest: ring 3 -> SYSCALL -> real ax_syscall_dispatch -> real handlers (T008, L05-W10).
+ *
+ * SCAFFOLDING until T005 (paging) and a fault-fixup user copy exist:
+ *  - builds one private PML4 with a user code page and a user stack page (pattern from W12's usermode_selftest.c);
+ *  - arch_copy_* is a plain unchecked copy: valid ONLY because the active CR3 maps the user pages and
+ *    every pointer this test passes is mapped or rejected by the range check before any copy;
+ *  - the backend is a stub: getpid returns a constant 1, write goes to the serial console, exit ends QEMU.
+ * Needs W12's ax/usermode.h + usermode.c and L04-W01's ax/gdt.h (not on main yet). Build: run.sh. */
+#include <ax/usermode.h>
+#include <ax/syscall_dispatch.h>
+#include <ax/printk.h>
+#include <ax/gdt.h>
+#include <ax/limine.h>
+
+extern volatile struct limine_hhdm_request limine_hhdm_request;
+
+#define PG_P 1ULL
+#define PG_W 2ULL
+#define PG_U 4ULL
+#define PG_NX (1ULL << 63)
+#define UCODE_VA  0x400000ULL
+#define USTACK_VA 0x401000ULL
+
+static uint64_t pml4[512] __attribute__((aligned(4096)));
+static uint64_t pdpt[512] __attribute__((aligned(4096)));
+static uint64_t pd[512] __attribute__((aligned(4096)));
+static uint64_t pt[512] __attribute__((aligned(4096)));
+static uint8_t ucode_page[4096] __attribute__((aligned(4096)));
+static uint8_t ustack_page[4096] __attribute__((aligned(4096)));
+static uint8_t kstack[16384] __attribute__((aligned(16)));
+
+
+/* User program. Exit status 0 = every check passed, N = check N failed. */
+__asm__(
+	".pushsection .rodata\n"
+	".global ax_sc_start\n.global ax_sc_end\n"
+	"ax_sc_start:\n"
+	"	movq $0x1234, %r8\n"
+	"	movq $0x5678, %r9\n"
+	"	movl $39, %eax\n"                /* getpid -> 1 */
+	"	syscall\n"
+	"	cmpq $1, %rax\n"
+	"	movl $1, %edi\n	jne fail\n"
+	"	cmpq $0x1234, %r8\n"             /* callee must preserve r8/r9 */
+	"	movl $2, %edi\n	jne fail\n"
+	"	cmpq $0x5678, %r9\n"
+	"	movl $2, %edi\n	jne fail\n"
+	"	movl $1, %eax\n"                 /* write(1, msg, len) -> len */
+	"	movl $1, %edi\n"
+	"	leaq msg(%rip), %rsi\n"
+	"	movl $(msg_end - msg), %edx\n"
+	"	syscall\n"
+	"	cmpq $(msg_end - msg), %rax\n"
+	"	movl $3, %edi\n	jne fail\n"
+	"	movl $1, %eax\n"                 /* write(7, ...) -> -EBADF */
+	"	movl $7, %edi\n"
+	"	leaq msg(%rip), %rsi\n"
+	"	movl $(msg_end - msg), %edx\n"
+	"	syscall\n"
+	"	cmpq $-9, %rax\n"
+	"	movl $4, %edi\n	jne fail\n"
+	"	movl $1, %eax\n"                 /* write(1, kernel pointer, 1) -> -EFAULT */
+	"	movl $1, %edi\n"
+	"	movabsq $0xFFFF800000000000, %rsi\n"
+	"	movl $1, %edx\n"
+	"	syscall\n"
+	"	cmpq $-14, %rax\n"
+	"	movl $5, %edi\n	jne fail\n"
+	"	movl $1, %eax\n"                 /* write(1, wrapping range) -> -EFAULT */
+	"	movl $1, %edi\n"
+	"	movabsq $0x00007FFFFFFFFFFF, %rsi\n"
+	"	movl $2, %edx\n"
+	"	syscall\n"
+	"	cmpq $-14, %rax\n"
+	"	movl $6, %edi\n	jne fail\n"
+	"	movl $999, %eax\n"               /* unassigned number -> -ENOSYS */
+	"	syscall\n"
+	"	cmpq $-38, %rax\n"
+	"	movl $7, %edi\n	jne fail\n"
+	"	movabsq $0x100000027, %rax\n"    /* 64-bit nr that narrows to getpid (39): must be ENOSYS */
+	"	syscall\n"
+	"	cmpq $-38, %rax\n"
+	"	movl $8, %edi\n	jne fail\n"
+	"	subq $128, %rsp\n"               /* writev(1, iov[3], 3): msg, zero-length (bad base), msg2 */
+	"	leaq msg(%rip), %rax\n"
+	"	movq %rax, 0(%rsp)\n"
+	"	movq $(msg_end - msg), 8(%rsp)\n"
+	"	movq $0x1000, 16(%rsp)\n"        /* zero length entry: base is garbage, must be skipped */
+	"	movq $0, 24(%rsp)\n"
+	"	leaq msg2(%rip), %rax\n"
+	"	movq %rax, 32(%rsp)\n"
+	"	movq $(msg2_end - msg2), 40(%rsp)\n"
+	"	movl $20, %eax\n"
+	"	movl $1, %edi\n"
+	"	movq %rsp, %rsi\n"
+	"	movl $3, %edx\n"
+	"	syscall\n"
+	"	cmpq $((msg_end - msg) + (msg2_end - msg2)), %rax\n"
+	"	movl $9, %edi\n	jne fail\n"
+	"	movl $20, %eax\n"                 /* writev with 1025 iovecs -> -EINVAL */
+	"	movl $1, %edi\n"
+	"	movq %rsp, %rsi\n"
+	"	movl $1025, %edx\n"
+	"	syscall\n"
+	"	cmpq $-22, %rax\n"
+	"	movl $10, %edi\n	jne fail\n"
+	"	movl $16, %eax\n"                 /* isatty probe: ioctl(1, TCGETS, buf) -> 0 with ICANON set */
+	"	movl $1, %edi\n"
+	"	movl $0x5401, %esi\n"
+	"	leaq 64(%rsp), %rdx\n"
+	"	syscall\n"
+	"	testq %rax, %rax\n"
+	"	movl $11, %edi\n	jne fail\n"
+	"	testb $2, 76(%rsp)\n"            /* c_lflag byte 0 at offset 12: ICANON */
+	"	movl $11, %edi\n	je fail\n"
+	"	movl $16, %eax\n"                 /* ioctl(5, TCGETS, buf) -> -ENOTTY */
+	"	movl $5, %edi\n"
+	"	movl $0x5401, %esi\n"
+	"	leaq 64(%rsp), %rdx\n"
+	"	syscall\n"
+	"	cmpq $-25, %rax\n"
+	"	movl $12, %edi\n	jne fail\n"
+	"	movq $0x1111, %rbx\n"            /* fork round trip: callee-saved markers, fork, child + parent verify */
+	"	movq $0x2222, %rbp\n"
+	"	movq $0x3333, %r12\n"
+	"	movq $0x4444, %r13\n"
+	"	movq $0x5555, %r14\n"
+	"	movq $0x6666, %r15\n"
+	"	subq $16, %rsp\n"                 /* status slot at (%rsp); the child never touches the stack */
+	"	movl $0xDEAD, (%rsp)\n"
+	"	movl $57, %eax\n"                 /* fork */
+	"	syscall\n"
+	"	testq %rax, %rax\n"
+	"	jz 5f\n"                         /* child: rax == 0 */
+	"	cmpq $2, %rax\n"                 /* parent: child pid from the backend */
+	"	movl $13, %edi\n	jne fail\n"
+	"	cmpq $0x1111, %rbx\n	movl $14, %edi\n	jne fail\n"
+	"	cmpq $0x2222, %rbp\n	movl $14, %edi\n	jne fail\n"
+	"	cmpq $0x3333, %r12\n	movl $14, %edi\n	jne fail\n"
+	"	cmpq $0x4444, %r13\n	movl $14, %edi\n	jne fail\n"
+	"	cmpq $0x5555, %r14\n	movl $14, %edi\n	jne fail\n"
+	"	cmpq $0x6666, %r15\n	movl $14, %edi\n	jne fail\n"
+	"	movl $61, %eax\n"                 /* wait4(-1, &status, 0, 0) runs the child, returns its pid */
+	"	movq $-1, %rdi\n"
+	"	movq %rsp, %rsi\n"
+	"	xorl %edx, %edx\n"
+	"	xorl %r10d, %r10d\n"
+	"	syscall\n"
+	"	cmpq $2, %rax\n"
+	"	movl $15, %edi\n	jne fail\n"
+	"	cmpl $0x0700, (%rsp)\n"          /* child exited with 7: WEXITSTATUS = 7 */
+	"	movl $16, %edi\n	jne fail\n"
+	"	cmpq $0x6666, %r15\n	movl $17, %edi\n	jne fail\n"  /* still intact after the child ran */
+	"	jmp 6f\n"
+	"5:	cmpq $0x1111, %rbx\n	jne 7f\n"  /* child sees the parent's registers */
+	"	cmpq $0x2222, %rbp\n	jne 7f\n"
+	"	cmpq $0x3333, %r12\n	jne 7f\n"
+	"	cmpq $0x4444, %r13\n	jne 7f\n"
+	"	cmpq $0x5555, %r14\n	jne 7f\n"
+	"	cmpq $0x6666, %r15\n	jne 7f\n"
+	"	movl $60, %eax\n	movl $7, %edi\n	syscall\n	ud2\n"
+	"7:	movl $60, %eax\n	movl $21, %edi\n	syscall\n	ud2\n"
+	"6:\n"
+	"	movl $169, %eax\n"                /* reboot with bad magic1 -> -EINVAL */
+	"	movl $0xfee1deae, %edi\n"
+	"	movl $672274793, %esi\n"
+	"	movl $0x4321fedc, %edx\n"
+	"	xorl %r10d, %r10d\n"
+	"	syscall\n"
+	"	cmpq $-22, %rax\n"
+	"	movl $18, %edi\n	jne fail\n"
+	"	movl $169, %eax\n"                /* reboot with unknown cmd -> -EINVAL */
+	"	movl $0xfee1dead, %edi\n"
+	"	movl $672274793, %esi\n"
+	"	movl $0x1234, %edx\n"
+	"	xorl %r10d, %r10d\n"
+	"	syscall\n"
+	"	cmpq $-22, %rax\n"
+	"	movl $19, %edi\n	jne fail\n"
+	"	movl $169, %eax\n"                /* reboot(POWER_OFF, verdict 0): ends the QEMU run via the test backend */
+	"	movl $0xfee1dead, %edi\n"
+	"	movl $672274793, %esi\n"
+	"	movl $0x4321fedc, %edx\n"
+	"	xorl %r10d, %r10d\n"            /* r10 = verdict; the negative control sets it to 1 */
+	"	syscall\n"
+	"	movl $22, %edi\n"               /* reboot returned: failure */
+	"fail:	movl $60, %eax\n"            /* exit(edi) */
+	"	syscall\n"
+	"	ud2\n"
+	"msg:	.ascii \"hello from ring 3 via real dispatcher\\n\"\n"
+	"msg_end:\n"
+	"msg2:	.ascii \"[writev part 2]\\n\"\n"
+	"msg2_end:\n"
+	"ax_sc_end:\n"
+	".popsection\n");
+extern const uint8_t ax_sc_start[], ax_sc_end[];
+
+static inline void outb(uint16_t p, uint8_t v) { __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(p)); }
+static void qemu_exit(int ok) { outb(0xf4, ok ? 0x10 : 0x11); for (;;) __asm__ volatile("cli; hlt"); }
+
+static uint64_t hhdm;
+static uint64_t cr3_read(void) { uint64_t v; __asm__ volatile("movq %%cr3, %0" : "=r"(v)); return v; }
+static uint64_t v2p(uint64_t va)
+{
+	uint64_t *t = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
+	static const int sh[4] = { 39, 30, 21, 12 };
+	for (int l = 0; l < 4; l++) {
+		uint64_t e = t[(va >> sh[l]) & 511];
+		if (!(e & PG_P)) return 0;
+		if (l == 3 || (e & 0x80)) {
+			uint64_t mask = (1ULL << sh[l]) - 1;
+			return (e & 0x000FFFFFFFFFF000ULL & ~mask) | (va & mask);
+		}
+		t = (uint64_t *)(hhdm + (e & 0x000FFFFFFFFFF000ULL));
+	}
+	return 0;
+}
+
+/* ---- stub backend ---- */
+static int cp_from(void *d, uint64_t s, size_t n) { for (size_t i = 0; i < n; i++) ((char *)d)[i] = ((const char *)(uintptr_t)s)[i]; return 0; }
+static int cp_to(uint64_t d, const void *s, size_t n) { for (size_t i = 0; i < n; i++) ((char *)(uintptr_t)d)[i] = ((const char *)s)[i]; return 0; }
+static int64_t con_write(const void *b, size_t n) { for (size_t i = 0; i < n; i++) printk("%c", ((const char *)b)[i]); return (int64_t)n; }
+static int64_t stub_getpid(void) { return 1; }
+
+/* ---- cooperative fork scaffolding (no scheduler, no COW: shared address space; the test child
+ * never touches the user stack). fork saves a frame copy; wait4 runs the child on its own kernel stack
+ * and __builtin_longjmp()s back when the child exits. ---- */
+static uint8_t child_kstack[16384] __attribute__((aligned(16)));
+static ax_syscall_frame_t child_frame;
+static int have_child, in_child, child_status;
+static void *wait_jb[5];
+static int64_t stub_fork(const ax_syscall_frame_t *f)
+{
+	child_frame = *f;            /* includes rbx..r15 and user_sp from the stub */
+	have_child = 1;
+	return 2;                    /* child pid */
+}
+static int64_t __attribute__((noinline)) stub_wait4(int64_t pid, int *kstatus, uint64_t options)
+{
+	(void)pid; (void)options;
+	if (!have_child) return -AX_ECHILD;
+	if (__builtin_setjmp(wait_jb) == 0) {
+		in_child = 1;
+		ax_usermode_set_kstack((uint64_t)(uintptr_t)(child_kstack + sizeof child_kstack));
+		ax_enter_user_frame(&child_frame, child_frame.user_sp);   /* rax = 0 in the child */
+	}
+	/* back here after the child's exit(): continue the parent's wait4 */
+	ax_usermode_set_kstack((uint64_t)(uintptr_t)(kstack + sizeof kstack));
+	in_child = 0; have_child = 0;
+	*kstatus = child_status;
+	return 2;
+}
+static void stub_exit(int status, int whole)
+{
+	(void)whole;
+	if (in_child) {
+		child_status = (status & 0xff) << 8;
+		printk("AXV-TEST child exit status=%d\n", status);
+		__builtin_longjmp(wait_jb, 1);
+	}
+	printk("AXV-TEST %s syscall.ring3_dispatch (exit status=%d; nonzero = number of the failed check)\n",
+	       status == 0 ? "PASS" : "FAIL", status);
+	printk("AXV-TEST END syscall-ring3 pass=%d fail=%d skip=0\n", status == 0, status != 0);
+	qemu_exit(status == 0);
+}
+
+extern int64_t ax_test_shutdown(int how, int status);   /* ops_test_shutdown.c, needs -DAX_TEST_BUILD */
+static int64_t stub_shutdown(int how, int status)
+{
+	printk("AXV-TEST reboot how=%d verdict=%d\n", how, status);
+	printk("AXV-TEST %s syscall.ring3_dispatch (verdict=%d via reboot(2); exit status of failed check is printed by exit path)\n",
+	       status == 0 ? "PASS" : "FAIL", status);
+	printk("AXV-TEST END syscall-ring3 pass=%d fail=%d skip=0\n", status == 0, status != 0);
+	return ax_test_shutdown(how, status);
+}
+
+void ax_syscall_ring3_selftest(void)
+{
+	static const ax_syscall_ops_t ops = {
+		.arch_copy_from_user = cp_from, .arch_copy_to_user = cp_to,
+		.console_write = con_write, .getpid = stub_getpid, .exit = stub_exit,
+		.fork = stub_fork, .wait4 = stub_wait4, .shutdown = stub_shutdown,
+	};
+	printk("AXV-TEST BEGIN syscall-ring3\n");
+	hhdm = limine_hhdm_request.response->offset;
+	uint64_t *cur = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
+	for (int i = 256; i < 512; i++) pml4[i] = cur[i];
+
+	uint64_t lo, hi;
+	__asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xC0000080u));
+	uint64_t nx = ((lo >> 11) & 1) ? PG_NX : 0;
+	for (size_t i = 0; i < (size_t)(ax_sc_end - ax_sc_start); i++) ucode_page[i] = ax_sc_start[i];
+
+	pml4[0] = v2p((uint64_t)(uintptr_t)pdpt) | PG_P | PG_W | PG_U;
+	pdpt[0] = v2p((uint64_t)(uintptr_t)pd) | PG_P | PG_W | PG_U;
+	pd[2]   = v2p((uint64_t)(uintptr_t)pt) | PG_P | PG_W | PG_U;
+	pt[0]   = v2p((uint64_t)(uintptr_t)ucode_page) | PG_P | PG_U;
+	pt[1]   = v2p((uint64_t)(uintptr_t)ustack_page) | PG_P | PG_W | PG_U | nx;
+
+	ax_syscall_init(&ops);   /* real tables, real handlers */
+	ax_usermode_init((uint64_t)(uintptr_t)(kstack + sizeof kstack));
+	__asm__ volatile("movq %0, %%cr3" : : "r"(v2p((uint64_t)(uintptr_t)pml4)) : "memory");
+	ax_enter_user(UCODE_VA, USTACK_VA + 4096);
+}
