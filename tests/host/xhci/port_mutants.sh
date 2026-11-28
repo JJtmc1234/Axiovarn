@@ -10,19 +10,29 @@ T=$(mktemp -d "$C/xhci-pmut.XXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT INT TERM
 export AX_CACHE="$T"
 SRC=kernel/drivers/usb/xhci_port.c
-killed=0; crashed=0; missed=0; bad=0; idx=0
+killed=0; crashed=0; missed=0; known=0; bad=0; idx=0
+# Survivors we understand. Anything else that survives is a failure. Reasons are printed with each.
+why() { case "$1" in
+  'PED not required after reset'|'link state not required to be U0') echo 'W08 fake has one failure mode (PED=0 and PLS!=U0 together); needs FX_PR_NOPED / FX_PR_BADPLS' ;;
+  'speed id not validated') echo 'W08 fake rejects undefined speed ids at attach; needs a post-reset speed override' ;;
+  'residual not bounded') echo 'W08 fake cannot report a residual larger than the request; needs a fault for it' ;;
+  'slot id range not checked') echo 'equivalent: W06 xhci_cmd already rejects slot ids outside 1..max_slots (XHCI_E_PROTO); ours is a second line of defence' ;;
+  'short 8-byte header accepted') echo 'equivalent while the descriptor buffer is zeroed: bMaxPacketSize0 then reads 0 and is rejected anyway' ;;
+  'no reclaim of EP0 ring') echo 'not observable through the public API: 6 TRBs of a 64-TRB ring are used per device' ;;
+  *) return 1 ;; esac; }
 while IFS='|' read -r name expr; do
   [ -n "$name" ] || continue
   idx=$((idx+1)); [ -z "${ONE:-}" ] || [ "$ONE" = "$idx" ] || continue
   sed "$expr" "$SRC" > "$T/mut.c"
   if cmp -s "$SRC" "$T/mut.c"; then echo "BAD MUTANT (no change): $name"; bad=$((bad+1)); continue; fi
   SRC="$T/mut.c" AX_SAN=0 tests/host/xhci/port_fx_run.sh >"$T/out.txt" 2>&1; rc=$?
-  if [ "$rc" -eq 0 ]; then echo "MISSED:  $name"; missed=$((missed+1))
+  if [ "$rc" -eq 0 ]; then
+    if r=$(why "$name"); then echo "survived (known): $name -- $r"; known=$((known+1)); else echo "MISSED:  $name"; missed=$((missed+1)); fi
   elif [ "$rc" -eq 3 ]; then echo "BAD MUTANT (does not build): $name"; bad=$((bad+1))
   elif [ "$rc" -eq 99 ]; then echo "killed by crash (exit 99): $name  [$(grep -m1 CRASH "$T/out.txt")]"; crashed=$((crashed+1))
   else echo "killed:  $name ($(grep -c '  FAIL ' "$T/out.txt") failing checks)"; killed=$((killed+1)); fi
 done <<'LIST'
-ack mask includes PED (disables the port)|s/#define PORTSC_CHANGE  0x00FE0000u/#define PORTSC_CHANGE  0x00FE0002u/
+PED written together with PR (disables the port)|s/xhci_portsc_update(x, i, rst, 0);/xhci_portsc_update(x, i, rst | PORTSC_PED, 0);/
 no wait for PRC after reset|s/if (!xhci_wait32(x, xhci_portsc_off(x, i), PORTSC_PRC, PORTSC_PRC, XHCI_MS(RESET_TIMEOUT_MS)))/if (0)/
 PED not required after reset|s/if (!(v \& PORTSC_PED)) {/if (0) {/
 link state not required to be U0|s/if (PORTSC_PLS(v) != PLS_U0) {/if (0) {/
@@ -46,5 +56,5 @@ no Evaluate Context for FS|s/if (want != mps) {/if (0) {/
 no reclaim of EP0 ring|s/^\txhci_ring_reclaim(ring);.*$/\t(void)ring;/
 dev_info returns -2 for no device|s/!out || !g_port\[n\].info.valid)/!out) return -1; if (!g_port[n].info.valid) return -2; if (0)/
 LIST
-echo "mutants: killed=$killed killed_by_crash=$crashed missed=$missed bad=$bad"
+echo "mutants: killed=$killed killed_by_crash=$crashed survived_known=$known missed=$missed bad=$bad"
 [ "$missed" -eq 0 ] && [ "$bad" -eq 0 ]
