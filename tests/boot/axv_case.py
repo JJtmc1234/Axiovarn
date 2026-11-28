@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Axiovarn boot test case loader (T004, owner L08-W04).
+
+A case file (tests/boot/cases/*.case) is plain text, one `key=value` per line.
+Blank lines and lines starting with '#' are ignored. Keys:
+
+  name          required. [A-Za-z0-9_.-]+, must equal the file stem.
+  image         required. Path to ISO/kernel/disk image. Relative paths resolve
+                against the directory of the case file. ${VAR} and ${VAR:-default}
+                are expanded from the environment (unset without default: left
+                verbatim and listed in Case.unresolved; the runner must refuse to run it).
+                Never under /dev/.
+  timeout       seconds, integer 1..3600. Default 60.
+  expect_suites comma separated suite names (no spaces inside a name) that must
+                each appear with BEGIN..END and pass. Default: empty (the case
+                then only requires a clean run; the entry point decides).
+  accel         kvm | tcg | auto. Default auto.
+  expect_banner text (rest of line, spaces allowed) that the serial log must
+                contain. A case passes only if all its expectations hold.
+  firmware      uefi | bios. Default uefi (matches run.sh). Passed as AXV_FIRMWARE.
+                An image ending in .img (BIOS boot sector) requires firmware=bios.
+  memory        guest RAM: integer MiB, optionally suffixed M or G. Default 256M.
+  smp           CPU count, integer 1..64. Default 1.
+
+Unknown keys, duplicate keys, missing required keys and bad values are errors.
+
+API:  load_case(path) -> Case;  load_cases(dir_or_files) -> [Case] sorted by name;
+      load_dir(dir); CaseError.  Case: name path image timeout(float s) expect_suites
+      expect_banner accel memory("256M") memory_mib smp
+Default set: tests/boot/cases/*.case (non-recursive, ISO cases only). Fixture
+cases live in tests/boot/cases/fixtures/ and are run only by explicit path.
+Case.image_problem() gives a "image not found: X; build it with Y" message.
+CLI:  axv_case.py [--json] [--check-images] FILE_OR_DIR...   exit 0 ok, 1 invalid
+"""
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass, asdict, field
+
+NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+SUITE_RE = re.compile(r"^\S+$")
+KEYS = {"name", "image", "timeout", "expect_suites", "expect_banner", "accel", "firmware", "memory", "smp"}
+VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+REQUIRED = {"name", "image"}
+
+
+class CaseError(ValueError):
+    pass
+
+
+@dataclass
+class Case:
+    name: str
+    image: str                      # absolute path
+    timeout: float = 60.0
+    expect_suites: list = field(default_factory=list)
+    expect_banner: object = None   # str or None
+    accel: str = "auto"
+    firmware: str = "uefi"
+    memory_mib: int = 256
+    smp: int = 1
+    path: str = ""
+    unresolved: list = field(default_factory=list)   # env vars unset in image
+
+    @property
+    def memory(self):
+        return f"{self.memory_mib}M"
+
+    source = property(lambda self: self.path)
+
+    def image_problem(self):
+        """None if the image exists, else a clear message with a build hint.
+
+        Call before running a case; report the message as a harness error.
+        """
+        return image_problem(self.image, self.unresolved)
+
+    def to_dict(self):
+        return asdict(self)
+
+
+def _int(key, val, lo, hi):
+    if not re.fullmatch(r"[0-9]+", val):
+        raise CaseError(f"{key}: not an integer: {val!r}")
+    n = int(val)
+    if not lo <= n <= hi:
+        raise CaseError(f"{key}: {n} out of range {lo}..{hi}")
+    return n
+
+
+def _memory(val):
+    m = re.fullmatch(r"([0-9]+)([MG]?)", val)
+    if not m:
+        raise CaseError(f"memory: bad value {val!r} (use 256, 256M or 1G)")
+    n = int(m.group(1)) * (1024 if m.group(2) == "G" else 1)
+    if not 16 <= n <= 65536:
+        raise CaseError(f"memory: {n} MiB out of range 16..65536")
+    return n
+
+
+def _expand(val, unresolved):
+    def rep(m):
+        v = os.environ.get(m.group(1))
+        if v:
+            return v
+        if m.group(2) is not None:
+            return m.group(2)
+        unresolved.append(m.group(1))
+        return m.group(0)
+    return VAR_RE.sub(rep, val)
+
+
+def parse_case(text, source="<string>", base_dir=None):
+    raw = {}
+    for lineno, line in enumerate(text.splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        if "=" not in s:
+            raise CaseError(f"{source}:{lineno}: expected key=value, got {s!r}")
+        key, val = (p.strip() for p in s.split("=", 1))
+        if key not in KEYS:
+            raise CaseError(f"{source}:{lineno}: unknown key {key!r}")
+        if key in raw:
+            raise CaseError(f"{source}:{lineno}: duplicate key {key!r}")
+        raw[key] = val
+    missing = REQUIRED - raw.keys()
+    if missing:
+        raise CaseError(f"{source}: missing required key(s): {', '.join(sorted(missing))}")
+    try:
+        if not NAME_RE.match(raw["name"]):
+            raise CaseError(f"name: invalid {raw['name']!r}")
+        if not raw["image"]:
+            raise CaseError("image: empty")
+        unresolved = []
+        image = _expand(raw["image"], unresolved)
+        if not os.path.isabs(image) and not unresolved:
+            image = os.path.join(base_dir or os.getcwd(), image)
+        image = os.path.normpath(image)
+        if image == "/dev" or image.startswith("/dev/"):
+            raise CaseError(f"image: device paths are forbidden: {image}")
+        suites = [x.strip() for x in raw.get("expect_suites", "").split(",") if x.strip()]
+        for s in suites:
+            if not SUITE_RE.match(s):
+                raise CaseError(f"expect_suites: bad suite name {s!r}")
+        accel = raw.get("accel", "auto")
+        if accel not in ("kvm", "tcg", "auto"):
+            raise CaseError(f"accel: must be kvm, tcg or auto, got {accel!r}")
+        firmware = raw.get("firmware", "uefi")
+        if firmware not in ("uefi", "bios"):
+            raise CaseError(f"firmware: must be uefi or bios, got {firmware!r}")
+        if firmware == "uefi" and image.lower().endswith(".img"):
+            raise CaseError("image: BIOS boot sector images need firmware=bios "
+                            f"(got .img image {image!r} with firmware=uefi)")
+        return Case(
+            name=raw["name"], image=image,
+            timeout=float(_int("timeout", raw["timeout"], 1, 3600)) if "timeout" in raw else 60.0,
+            expect_suites=suites, expect_banner=raw.get("expect_banner") or None, unresolved=unresolved, accel=accel, firmware=firmware,
+            memory_mib=_memory(raw["memory"]) if "memory" in raw else 256,
+            smp=_int("smp", raw["smp"], 1, 64) if "smp" in raw else 1,
+            path=source,
+        )
+    except CaseError as e:
+        raise CaseError(f"{source}: {e}") from None
+
+
+FIXTURES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
+
+def image_problem(image, unresolved=()):
+    if unresolved:
+        return f"image path uses unset variable(s): {', '.join(unresolved)}; export them (e.g. AXV_ISO=path/to/axiovarn.iso)"
+    if os.path.exists(image):
+        return None
+    if os.path.commonpath([os.path.abspath(image), FIXTURES_DIR]) == FIXTURES_DIR:
+        hint = "tests/boot/fixtures/build.sh"
+    else:
+        hint = "`make iso` or scripts/mkiso.sh"
+    return f"image not found: {image}; build it with {hint}"
+
+
+def load_case(path):
+    with open(path, encoding="utf-8") as f:
+        case = parse_case(f.read(), source=path, base_dir=os.path.dirname(os.path.abspath(path)))
+    stem = os.path.splitext(os.path.basename(path))[0]
+    if case.name != stem:
+        raise CaseError(f"{path}: name {case.name!r} must equal file stem {stem!r}")
+    return case
+
+
+def load_dir(directory):
+    names = sorted(n for n in os.listdir(directory) if n.endswith(".case"))
+    cases = [load_case(os.path.join(directory, n)) for n in names]
+    seen = set()
+    for c in cases:
+        if c.name in seen:
+            raise CaseError(f"duplicate case name {c.name!r}")
+        seen.add(c.name)
+    return cases
+
+
+def load_cases(targets):
+    if isinstance(targets, str):
+        targets = [targets]
+    cases = []
+    for t in targets:
+        cases += load_dir(t) if os.path.isdir(t) else [load_case(t)]
+    names = [c.name for c in cases]
+    for n in set(names):
+        if names.count(n) > 1:
+            raise CaseError(f"duplicate case name {n!r}")
+    return sorted(cases, key=lambda c: c.name)
+
+
+def main(argv):
+    as_json = "--json" in argv
+    check = "--check-images" in argv
+    targets = [a for a in argv if not a.startswith("--")]
+    if not targets:
+        targets = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "cases")]
+    cases, bad = [], 0
+    try:
+        cases = load_cases(targets)
+    except (CaseError, OSError) as e:
+        print(f"ERROR {e}", file=sys.stderr)
+        return 1
+    for c in cases:
+        if c.unresolved:
+            print(f"WARN {c.path}: unset variable(s): {', '.join(c.unresolved)}", file=sys.stderr)
+            if check:
+                bad += 1
+    if check:
+        for c in cases:
+            msg = None if c.unresolved else c.image_problem()
+            if msg:
+                print(f"ERROR {c.path}: {msg}", file=sys.stderr)
+                bad += 1
+    if as_json:
+        print(json.dumps([c.to_dict() for c in cases], indent=2))
+    else:
+        for c in cases:
+            print(f"{c.name}: image={c.image} timeout={c.timeout}s accel={c.accel} "
+                  f"fw={c.firmware} mem={c.memory_mib}M smp={c.smp} suites={','.join(c.expect_suites) or '-'} "
+                  f"banner={c.expect_banner!r}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

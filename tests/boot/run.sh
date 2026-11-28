@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# tests/boot/run.sh - build and exec the QEMU command line for the Axiovarn boot tests.
+# Owner: L08-W01. See agents/L08/T004-PLAN.md.
+#
+# Note: runs qemu as a child (not exec) so the QMP socket dir can be cleaned; signals are forwarded.
+# usage: run.sh (--iso FILE | --kernel FILE) [options] [-- extra qemu args]
+#   --iso FILE        boot FILE as a read-only cdrom (UEFI via OVMF)
+#   --kernel FILE     pass FILE to qemu -kernel (read-only by nature)
+#   --disk FILE       raw disk/boot-sector image, read-only (floppy under bios, ide-hd under uefi)
+#   --firmware F      uefi (default, OVMF pflash) | bios (SeaBIOS, no pflash)
+#   --accel A         kvm | tcg | auto (default auto: kvm if /dev/kvm is usable)
+#   --memory M        guest RAM, default 512M
+#   --smp N           default 1
+#   --debug-exit      add isa-debug-exit at port 0xf4 (guest exit code = (v<<1)|1)
+#                     convention: guest writes 0x10 -> qemu exit 33 = success; 0x11 -> 35 = failure
+#   --dry-run         print the command line, do not start QEMU
+# env (all optional if flags given; flags override env):
+#   AXV_IMAGE         image path; *.iso cdrom, *.img --disk, otherwise -kernel
+#   AXV_FIRMWARE      uefi|bios
+#   AXV_ACCEL AXV_MEMORY AXV_SMP AXV_DEBUG_EXIT(0|1)   defaults for the flags above
+#   AXV_RUN_DIR       per-run directory (default: fresh mktemp dir). VARS copy lives here.
+#   AXV_SERIAL_LOG    serial output file (default $AXV_RUN_DIR/serial.log)
+#   AXV_OVMF_CODE / AXV_OVMF_VARS   override firmware discovery (both, see firmware.sh)
+#   AXV_QEMU          qemu binary (default qemu-system-x86_64)
+# shellcheck disable=SC2054,SC2329  # SC2054: commas are QEMU option syntax; SC2329: functions are used via trap
+set -euo pipefail
+
+die() { echo "run.sh: $*" >&2; exit 125; }
+
+iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} dry=0
+# AXV_IMAGE (env-only mode, used by axv-test): *.iso -> cdrom, anything else -> -kernel
+if [ -n "${AXV_IMAGE:-}" ]; then
+  case $AXV_IMAGE in *.iso) iso=$AXV_IMAGE ;; *.img) disk=$AXV_IMAGE ;; *) kernel=$AXV_IMAGE ;; esac
+fi
+while [ $# -gt 0 ]; do
+  case $1 in
+    --iso) iso=${2:?}; kernel=''; disk=''; shift 2 ;;
+    --kernel) kernel=${2:?}; iso=''; disk=''; shift 2 ;;
+    --disk) disk=${2:?}; iso=''; kernel=''; shift 2 ;;
+    --firmware) fwtype=${2:?}; shift 2 ;;
+    --accel) accel=${2:?}; shift 2 ;;
+    --memory) mem=${2:?}; shift 2 ;;
+    --smp) smp=${2:?}; shift 2 ;;
+    --debug-exit) dbgexit=1; shift ;;
+    --dry-run) dry=1; shift ;;
+    --) shift; break ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+extra=("$@")
+
+[ -n "$iso$kernel$disk" ] || die "need --iso, --kernel or --disk (or AXV_IMAGE)"
+img=${iso:-${kernel:-$disk}}
+case $fwtype in uefi|bios) ;; *) die "bad --firmware: $fwtype (uefi|bios)" ;; esac
+if [ -n "$kernel" ] && [ "$fwtype" = uefi ] && [ "$(head -c4 -- "$kernel" | od -An -c | tr -d ' ')" = '177ELF' ]; then
+  die "--kernel $kernel is an ELF (multiboot) image: -kernel loads it only through SeaBIOS, OVMF/UEFI cannot boot it. Use --firmware bios, or boot an ISO with --iso under UEFI."
+fi
+[ -f "$img" ] || die "not a regular file: $img"
+img=$(realpath -- "$img")
+case $img in /dev/*) die "refusing device path: $img" ;; esac
+
+case $accel in
+  kvm|tcg) ;;
+  auto) if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=kvm; else accel=tcg; fi ;;
+  *) die "bad --accel: $accel" ;;
+esac
+[ "$accel" = kvm ] && { [ -w /dev/kvm ] || die "kvm requested but /dev/kvm is not usable"; }
+
+if [ -z "${AXV_RUN_DIR:-}" ]; then
+  AXV_RUN_DIR=$(mktemp -d "${TMPDIR:-/tmp}/axv-run.XXXXXX")
+fi
+mkdir -p -- "$AXV_RUN_DIR"
+AXV_SERIAL_LOG=${AXV_SERIAL_LOG:-$AXV_RUN_DIR/serial.log}
+
+here=$(dirname -- "$(realpath -- "$0")")
+code='' vars=''
+if [ "$fwtype" = uefi ]; then
+  # W11's firmware.sh picks OVMF CODE and makes the per-run VARS copy in $AXV_RUN_DIR
+  [ -x "$here/firmware.sh" ] || die "missing $here/firmware.sh"
+  export AXV_RUN_DIR
+  fw=$("$here/firmware.sh" --env) || die "firmware.sh failed"
+  eval "$fw"
+  code=$AXV_OVMF_CODE
+  vars=$AXV_OVMF_VARS
+fi
+
+# --- QMP socket: unix socket paths are limited to 107 bytes, run dirs can be longer,
+# so the socket lives in a short private dir; its path is recorded in $AXV_RUN_DIR/qmp.path
+qmpdir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/axv.XXXXXX")
+chmod 700 "$qmpdir"
+[ "${#qmpdir}" -lt 90 ] || { rm -rf -- "$qmpdir"; die "QMP socket dir path too long (${#qmpdir} bytes): $qmpdir (set XDG_RUNTIME_DIR or TMPDIR shorter)"; }
+[ "$dry" = 1 ] || printf '%s\n' "$qmpdir/qmp.sock" > "$AXV_RUN_DIR/qmp.path"
+
+# --- assemble
+qemu=${AXV_QEMU:-qemu-system-x86_64}
+cmd=("$qemu" -machine "q35,accel=$accel" -m "$mem" -smp "$smp")
+[ "$accel" = kvm ] && cmd+=(-cpu host) || cmd+=(-cpu max)
+if [ "$fwtype" = uefi ]; then
+  cmd+=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$code"
+        -drive "if=pflash,format=raw,unit=1,file=$vars")
+fi
+cmd+=(
+  -display none -monitor none -no-reboot
+  -serial "file:$AXV_SERIAL_LOG"
+  -nic none
+  -qmp "unix:$qmpdir/qmp.sock,server=on,wait=off"
+  -d cpu_reset,guest_errors -D "$AXV_RUN_DIR/qemu.log"
+)
+if [ -n "$iso" ]; then
+  cmd+=(-drive "if=none,id=boot,media=cdrom,format=raw,readonly=on,file=$img" -device "ide-cd,drive=boot,bootindex=0")
+elif [ -n "$disk" ]; then
+  if [ "$fwtype" = bios ]; then  # 512-byte boot sector fixtures: SeaBIOS, floppy
+    cmd+=(-drive "format=raw,file=$img,readonly=on,if=floppy")
+  else
+    cmd+=(-drive "if=none,id=boot,format=raw,readonly=on,file=$img" -device "ide-hd,drive=boot,bootindex=0")
+  fi
+else
+  cmd+=(-kernel "$img")
+fi
+[ "$dbgexit" = 1 ] && cmd+=(-device "isa-debug-exit,iobase=0xf4,iosize=0x04")
+cmd+=("${extra[@]}")
+
+# --- guard (W10): mandatory. Interface assumed: guard.py -- <argv...> (exit 0 = allowed)
+[ -f "$here/guard.py" ] || die "missing $here/guard.py, refusing to run unguarded"
+python3 -I "$here/guard.py" -- "${cmd[@]}" || die "guard.py rejected the command line"
+
+if [ "$dry" = 1 ]; then printf '%q ' "${cmd[@]}"; echo; rm -rf -- "$qmpdir"; exit 0; fi
+printf '%q ' "${cmd[@]}" > "$AXV_RUN_DIR/qemu.cmdline"; echo >> "$AXV_RUN_DIR/qemu.cmdline"
+
+# Not exec: we must remove $qmpdir afterwards. Signals are forwarded to qemu, and the
+# exit status is qemu's.
+qpid=''
+cleanup() { rm -rf -- "$qmpdir"; }
+fwd() { [ -n "$qpid" ] && kill -"$1" "$qpid" 2>/dev/null; }
+trap cleanup EXIT
+trap 'fwd TERM' TERM
+trap 'fwd INT' INT
+trap 'fwd HUP' HUP
+"${cmd[@]}" &
+qpid=$!
+rc=0
+while :; do
+  wait "$qpid" && rc=0 || rc=$?
+  # wait returns >128 when interrupted by a trapped signal; loop until qemu is really gone
+  kill -0 "$qpid" 2>/dev/null || break
+done
+# qemu exits 1 when it cannot start (bad option, unusable path, ...). A guest never causes
+# that (isa-debug-exit gives odd codes >= 33), so with an empty serial log call it a harness error.
+if [ "$rc" = 1 ] && [ ! -s "$AXV_SERIAL_LOG" ]; then
+  echo "run.sh: qemu failed to start (exit 1, no serial output); harness error" >&2
+  exit 125
+fi
+exit "$rc"
