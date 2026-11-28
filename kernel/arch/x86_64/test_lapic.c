@@ -3,6 +3,7 @@
  * Cases: mode_xapic|mode_x2apic (reports which mode ran), id_read, apic_base_enabled,
  * svr_enabled, version_sane, tpr_zero, eoi (self-IPI: ISR set before EOI, clear after),
  * spurious_counter_wired. Also prints one plain "lapic: ..." info line (not an AXV-TEST line). */
+#ifdef AXV_SELFTEST
 #include "test_axv.h"
 #include <ax/irq.h>
 #include "lapic.h"
@@ -104,3 +105,5 @@ unsigned axv_test_lapic(void)
 	axv_end(&s);
 	return s.fail;
 }
+
+#endif /* AXV_SELFTEST */

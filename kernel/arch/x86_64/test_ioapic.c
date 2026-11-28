@@ -1,3 +1,4 @@
+#ifdef AXV_SELFTEST
 /* Suite arch_x86_64_ioapic. UNVERIFIED. Owner: L04-W13.
  * Real IOAPIC route: GSI 4 (ISA IRQ4, COM1). Enabling the THR-empty interrupt
  * on the 16550 asserts the line immediately; the handler reads IIR to clear it. */
@@ -43,3 +44,4 @@ unsigned axv_test_ioapic(void)
 	axv_end(&s);
 	return s.fail;
 }
+#endif

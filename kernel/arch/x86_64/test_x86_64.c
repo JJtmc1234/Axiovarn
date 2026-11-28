@@ -1,3 +1,4 @@
+#ifdef AXV_SELFTEST
 /* Harness entry for L04 T006 suites. UNVERIFIED. Owner: L04-W13.
  * L06's kernel entry (or W15's stub) calls ax_arch_selftest() after arch_init()
  * when built with CONFIG_AXV_SELFTEST=y (see test.mk). */
@@ -13,3 +14,4 @@ unsigned ax_arch_selftest(void)
 	f += axv_test_ioapic();
 	return f;
 }
+#endif

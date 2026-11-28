@@ -1,3 +1,4 @@
+#ifdef AXV_SELFTEST
 /* Suite arch_x86_64_spurious. UNVERIFIED. Owner: L04-W13.
  * Software-raises the LAPIC spurious vector (0xFF) and checks the kernel
  * returns without panic and without invoking an unrelated registered handler. */
@@ -23,3 +24,4 @@ unsigned axv_test_spurious(void)
 	axv_end(&s);
 	return s.fail;
 }
+#endif

@@ -1,3 +1,4 @@
+#ifdef AXV_SELFTEST
 /* Suite arch_x86_64_exceptions. UNVERIFIED (not yet run in QEMU). Owner: L04-W13. */
 #include "test_axv.h"
 
@@ -38,3 +39,4 @@ unsigned axv_test_exceptions(void)
 	axv_end(&s);
 	return s.fail;
 }
+#endif

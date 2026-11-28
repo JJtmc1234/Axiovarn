@@ -17,7 +17,11 @@
 /* Arena VA and size come from ax/paging.h (AX_KSTACK_BASE/SIZE, recorded by
  * W06 with static asserts against the MMIO region and kernel image). */
 #define KSTACK_ARENA_BASE AX_KSTACK_BASE
+#ifdef AX_KSTACK_TEST_SIZE            /* host tests: tiny arena to reach exhaustion */
+#define KSTACK_ARENA_SIZE AX_KSTACK_TEST_SIZE
+#else
 #define KSTACK_ARENA_SIZE AX_KSTACK_SIZE
+#endif
 #define KSTACK_MAX_PAGES  64u                    /* 256 KiB per stack */
 #define KSTACK_FREE_SLOTS 256
 
@@ -26,6 +30,10 @@ struct extent { uint64_t base; size_t npages; };   /* includes the guard page */
 static uint64_t bump = KSTACK_ARENA_BASE;
 static struct extent freelist[KSTACK_FREE_SLOTS];
 
+#ifdef AX_HOST_TEST   /* host unit tests: no privileged instructions */
+static uint64_t irq_save(void) { return 0; }
+static void irq_restore(uint64_t f) { (void)f; }
+#else
 static uint64_t irq_save(void)
 {
 	uint64_t f;
@@ -38,14 +46,16 @@ static void irq_restore(uint64_t f)
 	if (f & (1u << 9))
 		__asm__ volatile("sti" ::: "memory");
 }
+#endif
 
 /* Take VA for guard + pages; returns the guard page address or 0. */
 static uint64_t va_take(size_t total)
 {
 	for (int i = 0; i < KSTACK_FREE_SLOTS; i++) {
-		if (freelist[i].npages == total) {
+		if (freelist[i].npages >= total) {   /* first fit, split the remainder */
 			uint64_t b = freelist[i].base;
-			freelist[i].npages = 0;
+			freelist[i].base += total * AX_PAGE_SIZE;
+			freelist[i].npages -= total;
 			return b;
 		}
 	}
@@ -58,6 +68,28 @@ static uint64_t va_take(size_t total)
 
 static void va_give(uint64_t base, size_t total)
 {
+	uint64_t end = base + total * AX_PAGE_SIZE;
+
+	/* Merge with neighbouring free extents. */
+	for (int i = 0; i < KSTACK_FREE_SLOTS; i++) {
+		if (freelist[i].npages == 0)
+			continue;
+		uint64_t eb = freelist[i].base;
+		uint64_t ee = eb + freelist[i].npages * AX_PAGE_SIZE;
+		if (ee == base) {            /* extent just below us */
+			base = eb;
+			freelist[i].npages = 0;
+		} else if (eb == end) {      /* extent just above us */
+			end = ee;
+			freelist[i].npages = 0;
+		}
+	}
+	total = (size_t)((end - base) / AX_PAGE_SIZE);
+
+	if (end == bump) {               /* top of the used arena: give it back to the bump pointer */
+		bump = base;
+		return;
+	}
 	for (int i = 0; i < KSTACK_FREE_SLOTS; i++) {
 		if (freelist[i].npages == 0) {
 			freelist[i].base = base;

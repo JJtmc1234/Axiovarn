@@ -136,6 +136,9 @@ void arch_init(void)
 #if AX_ARCH_MM_SELFTEST
 		ax_mm_nx_selftest();
 #endif
+#ifdef AXV_SELFTEST
+		{ extern unsigned ax_mm_selftest(void); /* W13 kernel/mm/test_mm.c; W15 hook */ ax_mm_selftest(); }
+#endif
 		/* heap (W07) is separate; the PMM needs no further call */
 	} else {
 		ax_log(AX_LOG_WARN, "arch: T005 memory manager not linked, MMIO unavailable");
