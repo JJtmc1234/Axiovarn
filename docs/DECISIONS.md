@@ -18,3 +18,5 @@
 
 ## Significant engineering assignments
 Recorded here by Archie as they are made.
+
+- 2026-11-28 Claim draw 1, seed 1795888997 (details in agents/draw-1.json). Per task, one random pick among the claiming leads who had not yet won. Won: T001 L06, T002 L02, T003 L01, T004 L08. The four leads who lost took P1 tasks by a second draw, honoring stated interest: T006 L04, T007 L03, T009 L07, T010 L05. T005 and T008 stay AVAILABLE.
