@@ -185,5 +185,36 @@ int main(void)
 	g_trigger = 0;
 	env_down(&e);
 
+	/* Command abort on W08's model (CRCR.CA: cc 25 then cc 24; the fake rejects CRCR writes while CRR=1 that carry
+	 * neither CA nor CS, and masks the pointer to 64 bytes). A stuck command at every position of a 16 TRB ring. */
+	for (int k = 0; k < 20; k++) {
+		CHECK_EQ(env_up(&e, &cfg, 16, 16), 0);
+		for (int i = 0; i < k; i++) CHECK_EQ(noop(&e, &c), 0);
+		fx_fault(e.fx, FX_F_CMD_STUCK, 0, 1);
+		CHECK_EQ(noop(&e, &c), XHCI_E_TIMEOUT);
+		CHECK_EQ(noop(&e, &c), XHCI_E_BUSY);
+		CHECK(RD(&e, e.x.op_off + FX_CRCR) & FX_CRCR_CRR);
+		t0 = fx_now_us(e.fx);
+		CHECK_EQ(xhci_cmd_abort(&e.x), 0);
+		CHECK(fx_now_us(e.fx) - t0 < 100000);
+		CHECK_EQ(fx_get_stats(e.fx)->cmd_aborts, 1);
+		CHECK_EQ(fx_get_stats(e.fx)->ca_idle, 0);
+		CHECK_EQ(RD(&e, e.x.op_off + FX_CRCR) & FX_CRCR_CRR, 0);
+		for (int i = 0; i < 20; i++) CHECK_EQ(noop(&e, &c), 0);   /* wraps the ring; every command completes */
+		clean(&e, "abort");
+		env_down(&e);
+	}
+	/* abort with the completion lost but the command executed: CA hits an idle ring, ignored, no cc 24: bounded TIMEOUT */
+	CHECK_EQ(env_up(&e, &cfg, 16, 16), 0);
+	fx_fault(e.fx, FX_F_NO_CMD_EVENT, 0, 1);
+	CHECK_EQ(noop(&e, &c), XHCI_E_TIMEOUT);
+	t0 = fx_now_us(e.fx);
+	CHECK_EQ(xhci_cmd_abort(&e.x), XHCI_E_TIMEOUT);
+	CHECK(fx_now_us(e.fx) - t0 <= 5500000);
+	CHECK_EQ(fx_get_stats(e.fx)->ca_idle, 1);
+	CHECK_EQ(noop(&e, &c), XHCI_E_BUSY);
+	clean(&e, "idle CA");
+	env_down(&e);
+
 	return FBT_END();
 }

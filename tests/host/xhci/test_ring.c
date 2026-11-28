@@ -27,6 +27,7 @@ static int setup(struct T *t, u32 cmd_n, u32 ev_n)
 }
 static void teardown(struct T *t)
 {
+	CHECK_EQ(t->f->n_zero_trb, 0);                                 /* the controller never ran an unwritten TRB */
 	CHECK_EQ(t->f->n_bad_dma, 0);                                  /* every address given to the controller was inside a DMA block */
 	xhci_rings_free(&t->x);
 	CHECK_EQ(rfmem.live, 0);
@@ -579,6 +580,19 @@ static void test_abort(void)
 		for (int i = 0; i < k; i++) CHECK_EQ(noop(&t, &comp), 0);
 		t.f->stuck_n = 1;
 		CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+		unsigned l0 = rf_printk_lines_get();
+		CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
+		CHECK_EQ(rf_printk_lines_get() - l0, 1);                    /* the wedge is logged once */
+		t.f->ca_delay_reads = 3;                                    /* CRR stays 1 for three CRCR reads: the driver must wait */
+		CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+		CHECK(t.f->delay_calls >= 2);
+		CHECK_EQ(t.r->n_events, t.f->n_ev_posted);                  /* cc 25 AND cc 24 were both consumed */
+		t.f->ca_delay_reads = 0;
+		t.f->stuck_n = 1;
+		CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+		l0 = rf_printk_lines_get();
+		CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
+		CHECK_EQ(rf_printk_lines_get() - l0, 1);                    /* a new wedge after an abort logs again */
 		CHECK_EQ(xhci_cmd_abort(&t.x), 0);
 		CHECK_EQ(t.f->cdeq & 0x3FULL, 0);
 		CHECK_EQ(t.f->cdeq, xhci_ring_enq_phys(t.r->cmd));
@@ -617,6 +631,17 @@ static void test_abort(void)
 	CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
 	teardown(&t);
 
+	/* a controller that ignores CA (CRR stays 1): bounded, TIMEOUT, still wedged */
+	setup(&t, 16, 16);
+	t.f->stuck_n = 1; t.f->ca_mode = 3;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	d0 = t.f->delay_calls;
+	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_E_TIMEOUT);
+	CHECK(t.f->delay_calls - d0 >= 200000 && t.f->delay_calls - d0 <= 300000);
+	CHECK(t.r->cmd_pending_phys != 0);
+	CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
+	teardown(&t);
+
 	/* a controller that never answers CA: bounded, TIMEOUT, still wedged */
 	setup(&t, 16, 16);
 	t.f->stuck_n = 1; t.f->ca_mode = 2;
@@ -632,9 +657,10 @@ static void test_abort(void)
 	setup(&t, 16, 16);
 	t.f->stuck_n = 1;
 	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
-	t.f->usbsts = 4; w0 = t.f->nlog;
+	t.f->usbsts = 4; w0 = t.f->nlog; unsigned l1 = rf_printk_lines_get();
 	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_E_DEAD);
 	CHECK_EQ(t.f->nlog, w0);
+	CHECK_EQ(rf_printk_lines_get() - l1, 1);                        /* one log line for the death */
 	t.f->usbsts = 0; t.f->hse_on_ca = 1; d0 = t.f->delay_calls;
 	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_E_DEAD);
 	CHECK(t.f->delay_calls - d0 <= 2);                              /* ends on the first pass, not after 5 s */

@@ -69,6 +69,17 @@ static void complete(struct rf *f, uint64_t trb_addr, const struct xhci_trb *c)
 	rf_post(f, e);
 }
 
+/* the controller stops the ring: CRR=0, then the events */
+static void rf_stop(struct rf *f, uint32_t v)
+{
+	f->crr = 0; f->stuck = 0; f->n_aborts++;
+	uint64_t at = f->stuck_at;
+	if (f->ca_mode == 2) return;
+	if ((v & 4u) && f->ca_mode == 0)
+		rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 25u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
+	rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 24u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
+}
+
 static void run_cmd_ring(struct rf *f)
 {
 	if (!f->cmd_armed) return;
@@ -77,6 +88,7 @@ static void run_cmd_ring(struct rf *f)
 		if (!t) { f->n_bad_dma++; return; }
 		if ((int)(t->control & 1) != f->ccs) { f->n_cmd_stalls++; return; }   /* the controller sees no new TRB */
 		uint32_t type = XHCI_TRB_TYPE(t->control);
+		if (type == 0) f->n_zero_trb++;                    /* the controller ran a TRB nobody enqueued */
 		if (type == XHCI_TRB_LINK) {
 			f->n_links++;
 			if (t->control & XHCI_TRB_LINK_TC) { f->ccs ^= 1; f->n_toggles++; }
@@ -107,7 +119,10 @@ static uint64_t hw_read(void *ctx, uint32_t off, uint8_t width)
 	struct rf *f = ctx;
 	if (width != 4) f->n_bad_width++;
 	if (off == OPOFF + 0x04) { f->n_usbsts_reads++; return f->usbsts; }
-	if (off == OPOFF + 0x18) return (uint32_t)(f->crcr & ~0x7ULL) | (f->crr ? 8u : 0u);
+	if (off == OPOFF + 0x18) {
+		if (f->ca_pending_reads > 0 && --f->ca_pending_reads == 0) rf_stop(f, (uint32_t)f->ca_pending_v);
+		return (uint32_t)(f->crcr & ~0x7ULL) | (f->crr ? 8u : 0u);
+	}
 	if (off == OPOFF + 0x1C) return (uint32_t)(f->crcr >> 32);
 	return 0;
 }
@@ -122,12 +137,9 @@ static void hw_write(void *ctx, uint32_t off, uint8_t width, uint64_t val)
 	if (off == OPOFF + 0x18 && (v & 6u)) {                    /* CS (bit 1) or CA (bit 2) */
 		if (!f->crr) { f->n_ca_idle++; return; }              /* nothing running: ignored */
 		if (f->hse_on_ca) { f->usbsts |= 5u; return; }
-		f->crr = 0; f->stuck = 0; f->n_aborts++;
-		uint64_t at = f->stuck_at;
-		if (f->ca_mode == 2) return;
-		if ((v & 4u) && f->ca_mode == 0)
-			rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 25u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
-		rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 24u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
+		if (f->ca_mode == 3) return;                          /* the controller ignores CA: CRR stays 1 */
+		if (f->ca_delay_reads > 0) { f->ca_pending_reads = f->ca_delay_reads; f->ca_pending_v = (int)v; return; }
+		rf_stop(f, v);
 		return;
 	}
 	if ((off == OPOFF + 0x18 || off == OPOFF + 0x1C) && f->crr) { f->n_crcr_while_crr++; return; }   /* rule violation, write ignored */

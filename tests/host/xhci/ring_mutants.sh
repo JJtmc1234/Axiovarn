@@ -62,6 +62,18 @@ bus-address-not-used@uint64_t b = ax_phys_to_bus(p);@uint64_t b = p;
 port-bound-removed@if (port == 0 || port > x->max_ports) {@if (port == 0) {
 poll-cap-20s@#define POLL_MAX_ITERS 3100000u@#define POLL_MAX_ITERS 1000000u
 free-leaves-regs@if (xhci_rd32(x, x->op_off + XHCI_OP_USBSTS) & XHCI_STS_HCH) {@if (0) {
+abort-no-ca-write@xhci_wr32(x, x->op_off + OP_CRCR, CRCR_CA);@(void)0;
+abort-no-align@	ring_align_enq(r->cmd);@	(void)ring_align_enq;
+abort-skipped-slot-left-zero@vwr32(&t->control, XHCI_TRB_MK(XHCI_CMD_NOOP, 0) | (r->pcs ? XHCI_TRB_CYCLE : 0u));@vwr32(&t->control, 0);
+abort-restart-cycle-lost@| (xhci_ring_cycle(r->cmd) ? CRCR_RCS : 0));@| 0);
+abort-crr-wait-skipped@if (!(lo & CRCR_CRR)) {@if (1) {
+abort-timeout-returns-ok@return XHCI_E_TIMEOUT;                 /* still wedged */@return 0;
+abort-ends-on-cc25@return cc != XHCI_CC_CMD_ABORTED && (((u64)ev->param_hi << 32) | ev->param_lo) == *(const u64 *)arg;@return (((u64)ev->param_hi << 32) | ev->param_lo) == *(const u64 *)arg;
+abort-pending-kept@	r->cmd_pending_phys = 0;\n	r->n_aborts++;@	r->n_aborts++;
+abort-no-early-look@	if (pr > 0) {\n		r->cmd_pending_phys = 0;\n		r->n_stale_cmd++;\n		return 0;                              /* it did complete: the ring is fine */@	if (0) {\n		return 0;
+abort-dead-ignored@	if (xhci_ctrl_check(x, "aborting a command"))\n		return XHCI_E_DEAD;@
+abort-dead-in-wait-ignored@		if (lo == 0xFFFFFFFFu || sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS)))\n			return XHCI_E_DEAD;@
+abort-wedge-log-kept@	r->busy_logged = false;\n	xhci_ring_reclaim(r->cmd);@	xhci_ring_reclaim(r->cmd);
 dead-check-before-doorbell-removed@if (xhci_ctrl_check(x, "ringing the command doorbell"))@if (0)
 dead-check-in-poll-removed@		if (sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS)))\n			return XHCI_E_DEAD;\n@
 dead-log-every-time@if (r && !r->dead_logged) {@if (r) {

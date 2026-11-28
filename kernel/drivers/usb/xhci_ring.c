@@ -176,10 +176,18 @@ int xhci_ring_enqueue(struct xhci_ring *r, u64 param, u32 status, u32 control, u
 /* CRCR holds the ring pointer in bits 63:6, so a restart address must be 64-byte aligned while TRBs are 16 bytes.
  * Move the enqueue pointer forward to the next 64-byte boundary (skipping the TRBs in between: the controller
  * restarts exactly there and never reads them); if that reaches the Link TRB, take the normal wrap (publish the
- * Link, toggle the cycle) and use TRB 0, which is aligned because the ring base is. */
+ * Link, toggle the cycle) and use TRB 0, which is aligned because the ring base is.
+ * Each skipped slot gets a No-Op TRB with the current cycle: a slot left zero would carry cycle 0, which equals the
+ * producer cycle of the NEXT lap, and the controller would run it as a command of type 0 when it gets there. */
 static void ring_align_enq(struct xhci_ring *r)
 {
 	while ((r->enq & 3u) != 0) {
+		struct xhci_trb *t = &r->trbs[r->enq];
+		vwr32(&t->param_lo, 0);
+		vwr32(&t->param_hi, 0);
+		vwr32(&t->status, 0);
+		ax_wmb();
+		vwr32(&t->control, XHCI_TRB_MK(XHCI_CMD_NOOP, 0) | (r->pcs ? XHCI_TRB_CYCLE : 0u));
 		r->enq++;
 		if (r->enq == r->n - 1) {
 			struct xhci_trb *lk = &r->trbs[r->n - 1];
