@@ -251,3 +251,6 @@ clean:
 # Removes build/ and the generated config. Never source files.
 distclean: clean
 	rm -f -- $(call ax_sq,$(CONFIG))
+
+# Release pipeline (T036): make release, make release-check.
+-include make/release.mk
