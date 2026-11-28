@@ -3,6 +3,7 @@
 #include <ax/cpu.h>
 #include <ax/irq.h>
 #include <ax/gdt.h>
+#include <ax/regs_layout.h>  /* compile-time pins of struct ax_regs offsets */
 #include "arch_internal.h"
 #include "idt_gate.h"
 
