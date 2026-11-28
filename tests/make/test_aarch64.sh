@@ -55,7 +55,9 @@ mk_env STUB_RC_a64=1 -- aarch64; assert_rc_nonzero "runner status 1: make aarch6
 mk_env STUB_RC_a64=77 -- test-aarch64 AARCH64_QEMU=true; assert_rc_nonzero "runner status 77 is not silently a pass" $RC
 
 # --- isolation from the x86-64 build
-rm -rf "$SB/build"; : > "$LOG"
+# fresh private sandbox (lib.sh ax_mktemp_into; removed by lib.sh at exit) instead of deleting build/ in the old one
+new_sandbox || { finish; exit 1; }
+SBR=$(realpath "$SB"); mkdir -p "$SB/tests/aarch64"; make_stub "$SB/tests/aarch64/run.sh" a64run a64
 mk aarch64
 [ ! -e "$SB/build/config.mk" ] && [ ! -e "$SB/build/generated" ] && pass "with a .config present, make aarch64 does not generate x86 config.mk/autoconf.h" || fail "make aarch64 created x86 config files"
 mk test-aarch64 AARCH64_QEMU=true
