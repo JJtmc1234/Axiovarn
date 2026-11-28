@@ -9,7 +9,8 @@ class T(unittest.TestCase):
     def test_layout_and_latest(self):
         d = A.new_run_dir(self.base)
         A.update_latest(d)
-        img = os.path.join(self.base, "img"); with open(img, "wb") as f:
+        img = os.path.join(self.base, "img")
+        with open(img, "wb") as f:
             f.write(b"abc")
         A.write_cmdline(d, ["qemu-system-x86_64", "-drive", "file=a b,readonly=on"])
         m = A.write_meta(d, image=img, accel="tcg")
