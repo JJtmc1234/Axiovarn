@@ -1,12 +1,12 @@
 # L02 STATE
 Updated: 2026-11-28
 
-T002 (Makefile + Kconfig). Integration branch: agent/L02 (all L02 worker branches merged). Plan: agents/L02/T002-PLAN.md.
+T002 (Makefile + Kconfig): MERGED to main (858b288 -> 7dfee08). Follow-up commit 41e39e7 (make test-iso) waits for Archie's boot check.
 
-Real results on agent/L02 (Mother, GNU make 4.4.1):
-- make help, doctor, version, modules (stub, says so), clean, oldconfig, menuconfig (no-tty list mode and real pty quit/discard), qemu/x86_64/vulcanus/mother _defconfig: OK
-- make check-make: 12 test files, all pass (clean_guard 88, clean_paths 18, clean 30, delegate_paths 11, delegates 43, dry_run 16, exit_codes 79, guards 31, missing_delegate 21, parallel 8, userspace_iso 35, version 11)
-- Python: axconfig 41, genconfig 14, axmenuconfig 9 pass
-- Integration with L06 kernel + L08 axv-test (W15, QEMU/KVM): doctor, defconfig, iso exit 0; headless boot shows "Axiovarn kernel booted" (exit 124 = timeout, kernel has no debug-exit yet). make test does NOT pass: kernel prints no AXV-TEST markers (cases time out), fixture-pass needs unbuilt fixtures (L08 fixing). Run 3 pending on agent/L02 0b87ef1+.
-Open: W14 mutation review of W07 suite; W15 run 3; L06 run-qemu.sh always -display none; L08 default case set = ISO cases only.
-Rules adopted: no big files in /tmp (use ~/.cache/axiovarn/<id>), no GUI windows, no disk serials/home paths/hostnames in commits.
+Verified on Mother (QEMU only): qemu_defconfig, make test rc 0 (smoke.sh banner fallback), make test-iso builds build/test/axiovarn.iso and it boots with exit 33 and AXV-TEST boot pass=7 fail=0, make check-make 14 files pass.
+Open:
+- W07: tests for W14's surviving mutants (modules, CFLAGS append, BUILD/CONFIG quote/space, DELETE_ON_ERROR, /bin/rm safety guard, anchor ISO check)
+- W14: integration review of the real make flow (REVIEW-INTEGRATION.md)
+- W01: `make help` line for test-iso
+- W15: standing task: full make test flow (test ISO + axv-test) once tests/boot/axv-test lands (L08 branch held for leak fixes)
+Rules: no big files in /tmp (use ~/.cache/axiovarn/<id>), no GUI windows, no disk serials/home paths/hostnames in commits.

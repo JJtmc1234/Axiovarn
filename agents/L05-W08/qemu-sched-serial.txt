@@ -1,0 +1,24 @@
+Limine 12.9.4 (x86-64, UEFI)                                    Axiovarn ARROWS Select    ENTER Boot    E EditS Firmware Setup    B Blank Entry                                                                                Booting automatically in 3...                                                                                Booting automatically in 2...                                                                                Booting automatically in 1...limine: Loading executable `boot():/boot/kernel.elf`...limine: Physical base:   0xa1ab000limine: Virtual base:    0xffffffff80000000limine: Slide:           0x0limine: ELF entry point: 0xffffffff80001030limine: Base revision:   3limine: Requests count:  4limine: Top of HHDM:     0x40000000limine: CPU has 5-level paging supportAxiovarn kernel booted
+AXV-TEST BEGIN sched
+AXV-TEST PASS sched.init-current-is-idle
+AXV-TEST PASS sched.yield-alone-returns
+AXV-TEST PASS sched.ready-count-3
+AXV-TEST PASS sched.round-robin-order
+AXV-TEST PASS sched.per-thread-run-counts
+AXV-TEST PASS sched.exited-threads-are-zombies
+AXV-TEST PASS sched.block-wake-order
+AXV-TEST PASS sched.wake-semantics
+AXV-TEST PASS sched.stack-contents-preserved
+ping 0
+pong 0
+ping 1
+pong 1
+ping 2
+pong 2
+ping 3
+pong 3
+ping 4
+pong 4
+AXV-TEST PASS sched.ping-pong-10-rounds
+AXV-TEST PASS sched.switch-counter-plausible
+AXV-TEST END sched pass=11 fail=0 skip=0
