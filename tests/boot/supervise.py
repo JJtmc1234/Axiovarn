@@ -2,10 +2,27 @@
 """supervise.py - run a command (normally QEMU) under a hard timeout.
 
 Usage: supervise.py --timeout S --run-dir D [--grace S] [--ok-codes 0,33]
-                    -- <cmd...>
+                    [--watch FILE [--until-count N] [--until-regex RE]]
+                    [--diag-watch] [--diag PATH] -- <cmd...>
+
+Diagnostics (W13's diag.py, next to this file unless --diag is given): on
+timeout, BEFORE teardown, `diag.py dump --run-dir D` runs if the QMP socket exists (path in D/qmp.path, else D/qmp.sock)
+(10s cap; any failure is logged and never changes the 124). With --diag-watch,
+`diag.py watch --run-dir D` runs as a sidecar; if it exits 126 (reset loop,
+triple fault, panic) while the command is still running, the command is torn
+down and we exit 126 with result "crash". Other sidecar exits are ignored.
+
+--watch: guests that pass usually idle in hlt after printing their last marker,
+so waiting for process exit would always time out. With --watch the serial log
+FILE is polled (~50ms); once RE (default '^AXV-TEST END ') has matched N
+(default 1) complete lines, the group is torn down and we exit 0 with result
+"done". The file may not exist yet; a partial last line is never matched; CR
+before LF is ignored. If the condition is never met the timeout (124) applies.
+If the command exits first, it is classified by its exit code as usual.
 
 Exit codes:
-  0    command exited with an accepted code (default: 0)
+  0    command exited with an accepted code (default: 0), or the --watch
+       condition was met (result "done")
   124  timeout: the command was still running after --timeout seconds
   125  harness error: bad arguments, run dir unusable, command cannot start
   126  guest crash: command exited with a non-accepted code (other than 125) or
@@ -25,6 +42,7 @@ import argparse
 import ctypes
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -88,6 +106,63 @@ def _child_setup():
         pass  # best effort
 
 
+class Watcher:
+    """Counts complete lines of a growing file that match a regex."""
+
+    def __init__(self, path, regex, count):
+        self.path, self.rx, self.need = path, re.compile(regex), count
+        self.pos, self.buf, self.seen = 0, b"", 0
+
+    def poll(self):
+        try:
+            with open(self.path, "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                if size < self.pos:  # truncated/replaced: start over
+                    self.pos, self.buf, self.seen = 0, b"", 0
+                f.seek(self.pos)
+                data = f.read()
+        except OSError:
+            return False
+        self.pos += len(data)
+        self.buf += data
+        *lines, self.buf = self.buf.split(b"\n")
+        for ln in lines:
+            text = ln.rstrip(b"\r").decode("utf-8", "replace")
+            if self.rx.search(text):
+                self.seen += 1
+        return self.seen >= self.need
+
+
+def qmp_present(run_dir):
+    """QMP socket exists: path named in D/qmp.path (short path, see run.sh),
+    else D/qmp.sock."""
+    try:
+        with open(os.path.join(run_dir, "qmp.path")) as f:
+            path = f.read().strip()
+        if path:
+            return os.path.exists(path)
+    except OSError:
+        pass
+    return os.path.exists(os.path.join(run_dir, "qmp.sock"))
+
+
+def diag_dump(diag, run_dir):
+    """Best effort: never raises, never alters the caller's result."""
+    if not qmp_present(run_dir):
+        return "skipped (no QMP socket)"
+    if not os.path.isfile(diag):
+        return "skipped (no diag.py)"
+    try:
+        r = subprocess.run([sys.executable, diag, "dump", "--run-dir", run_dir],
+                           stdin=subprocess.DEVNULL, timeout=10,
+                           start_new_session=True)
+        return "exit %d" % r.returncode
+    except subprocess.TimeoutExpired:
+        return "timed out"
+    except Exception as e:  # noqa: BLE001
+        return "failed: %s" % e
+
+
 def parse_args(argv):
     p = argparse.ArgumentParser(prog="supervise.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -98,6 +173,14 @@ def parse_args(argv):
     p.add_argument("--ok-codes", default="0",
                    help="comma list of exit codes counted as success (default 0); "
                         "QEMU isa-debug-exit uses (v<<1)|1, e.g. 33")
+    p.add_argument("--watch", metavar="FILE",
+                   help="serial log to poll for the completion condition")
+    p.add_argument("--until-count", type=int, default=1, metavar="N")
+    p.add_argument("--until-regex", default=r"^AXV-TEST END ", metavar="RE")
+    p.add_argument("--diag-watch", action="store_true",
+                   help="run diag.py watch as a sidecar (126 = guest crash)")
+    p.add_argument("--diag", default=os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "diag.py"), help=argparse.SUPPRESS)
     p.add_argument("cmd", nargs=argparse.REMAINDER)
     a = p.parse_args(argv)
     if a.cmd and a.cmd[0] == "--":
@@ -106,6 +189,12 @@ def parse_args(argv):
         p.error("no command given (use: -- <cmd...>)")
     if a.timeout <= 0 or a.grace < 0:
         p.error("--timeout must be > 0 and --grace >= 0")
+    if a.until_count < 1:
+        p.error("--until-count must be >= 1")
+    try:
+        re.compile(a.until_regex)
+    except re.error as e:
+        p.error("bad --until-regex: %s" % e)
     try:
         a.ok = {int(x) for x in a.ok_codes.split(",") if x.strip() != ""}
     except ValueError:
@@ -151,6 +240,19 @@ def main(argv=None):
                                   "error": str(e), "exit": EXIT_HARNESS})
         return EXIT_HARNESS
 
+    side = None
+    if a.diag_watch:
+        if os.path.isfile(a.diag):
+            try:
+                side = subprocess.Popen(
+                    [sys.executable, a.diag, "watch", "--run-dir", a.run_dir],
+                    start_new_session=True, stdin=subprocess.DEVNULL)
+            except OSError as e:
+                log("cannot start diag watch: %s" % e)
+        else:
+            log("--diag-watch: %s not found, continuing without" % a.diag)
+    diag_note = None
+    watcher = Watcher(a.watch, a.until_regex, a.until_count) if a.watch else None
     status, rc = None, None
     deadline = t0 + a.timeout
     while True:
@@ -160,12 +262,24 @@ def main(argv=None):
         if "sig" in got:
             status = "interrupted"
             break
+        if side is not None and side.poll() == EXIT_CRASH:
+            status = "crash"
+            diag_note = "diag watch reported guest crash"
+            break
+        if watcher and watcher.poll():
+            status = "done"
+            break
         if time.monotonic() >= deadline:
             status = "timeout"
             break
         time.sleep(0.02)
 
+    if status == "timeout":
+        diag_note = "dump: " + diag_dump(a.diag, a.run_dir)
+        log("diag " + diag_note)
     clean = teardown(proc, a.grace)
+    if side is not None:
+        clean = teardown(side, 1.0) and clean
     rc = proc.returncode if rc is None else rc
     elapsed = round(time.monotonic() - t0, 3)
 
@@ -173,6 +287,10 @@ def main(argv=None):
         code = 128 + got["sig"]
     elif status == "timeout":
         code = EXIT_TIMEOUT
+    elif status == "crash" and diag_note:
+        code = EXIT_CRASH
+    elif status == "done":
+        code = EXIT_OK
     elif rc in a.ok:
         status, code = "ok", EXIT_OK
     elif rc == EXIT_HARNESS:  # run.sh reports its own errors (bad image, guard) as 125
@@ -181,14 +299,16 @@ def main(argv=None):
         status, code = "crash", EXIT_CRASH
     if not clean:
         log("WARNING: processes survived teardown in group %d" % proc.pid)
-        if code == EXIT_OK:
+        if code == EXIT_OK:  # covers "ok" and "done"
             status, code = "harness-error", EXIT_HARNESS
 
     desc = ("signal %d" % -rc) if (rc is not None and rc < 0) else rc
     log("%s: child exit=%s elapsed=%.2fs -> exit %d" % (status, desc, elapsed, code))
     write_summary(a.run_dir, {"cmd": a.cmd, "result": status, "child_exit": rc,
                               "timeout_s": a.timeout, "elapsed_s": elapsed,
-                              "teardown_clean": clean, "exit": code})
+                              "teardown_clean": clean, "exit": code,
+                              "diag": diag_note,
+                              "watch_matches": watcher.seen if watcher else None})
     for s, h in old.items():
         signal.signal(s, h)
     return code
