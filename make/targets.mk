@@ -17,43 +17,57 @@ AXV_OWNER    ?= L08
 # Exit status used when a delegate is missing (EX_UNAVAILABLE). Never 0.
 AX_MISSING_RC ?= 69
 
-# Env handed to every delegate.
-AX_DELEGATE_ENV = ISO='$(ISO)' KERNEL='$(KERNEL)' BUILD='$(BUILD)' \
-                  AXV_ISO='$(ISO)' AXV_BUILD='$(BUILD)' AXV_CONFIG='$(CONFIG)'
+# Shell-safe single quoting of any value (handles embedded single quotes): $(call ax_sq,<value>)
+ax_sq = '$(subst ','\'',$(1))'
+
+# Absolute path of a value, resolved by the shell at run time (handles spaces; the path need not exist).
+# Delegates may chdir (axv-test runs its cases under tests/boot/cases), so they get ABSOLUTE paths.
+ax_abs = "$$(realpath -m -- $(call ax_sq,$(1)))"
+
+# Env handed to every delegate (all paths absolute).
+AX_DELEGATE_ENV = ISO=$(call ax_abs,$(ISO)) KERNEL=$(call ax_abs,$(KERNEL)) BUILD=$(call ax_abs,$(BUILD)) \
+                  AXV_ISO=$(call ax_abs,$(ISO)) AXV_BUILD=$(call ax_abs,$(BUILD)) AXV_CONFIG=$(call ax_abs,$(CONFIG))
 
 # $(call ax_delegate,<target>,<script>,<owner>,<args>[,<guest-pass-code>])
-# Optional 5th arg: a status treated as success with the message "guest reported pass
-# (isa-debug-exit N)". Used for run/debug only (run-qemu.sh documents 33 = guest pass); never for test.
-# Fails with "not yet available (owner Lxx)" if the script is missing or not executable.
-# Otherwise runs it; a non-zero status is reported with the exact code (make itself can only
-# exit 2 after a failed recipe, so the code is named in the message).
+# <args> must already be shell-quoted by the caller (use ax_sq / ax_abs).
+# Missing/non-executable script: "make <t>: not yet available: <path> does not exist|is not executable (owner Lxx)".
+# Delegate failure: "make <t>: <script> exited with status N". NOTE: make's own "Error N" line is NOT the
+# delegate's code (make exits 2); the real code is on the "exited with status N" line.
+# Optional 5th arg: a status treated as success with "guest reported pass (isa-debug-exit N)".
+# Used for run/debug only (run-qemu.sh documents 33 = guest pass); never for test.
 define ax_delegate
-	@if [ ! -e '$(2)' ]; then \
-		echo "make $(1): not yet available: $(2) does not exist (owner $(3))" >&2; exit $(AX_MISSING_RC); \
-	elif [ ! -x '$(2)' ]; then \
-		echo "make $(1): not yet available: $(2) is not executable (owner $(3))" >&2; exit $(AX_MISSING_RC); \
+	@if [ ! -e $(call ax_sq,$(2)) ]; then \
+		printf 'make %s: not yet available: %s does not exist (owner %s)\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) $(call ax_sq,$(3)) >&2; exit $(AX_MISSING_RC); \
+	elif [ ! -x $(call ax_sq,$(2)) ]; then \
+		printf 'make %s: not yet available: %s is not executable (owner %s)\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) $(call ax_sq,$(3)) >&2; exit $(AX_MISSING_RC); \
 	fi; \
-	$(AX_DELEGATE_ENV) '$(2)' $(4); rc=$$?; \
-	if [ -n '$(5)' ] && [ $$rc -eq '$(5)' ]; then echo "guest reported pass (isa-debug-exit $(5))"; exit 0; fi; \
-	if [ $$rc -ne 0 ]; then echo "make $(1): $(2) exited with status $$rc" >&2; fi; \
-	exit $$rc
+	$(AX_DELEGATE_ENV) $(call ax_sq,$(2)) $(4); rc=$$?; \
+	if [ -n $(call ax_sq,$(5)) ] && [ "$$rc" -eq $(call ax_sq,$(5)) ]; then \
+		printf 'guest reported pass (isa-debug-exit %s)\n' $(call ax_sq,$(5)); exit 0; \
+	fi; \
+	if [ "$$rc" -ne 0 ]; then printf 'make %s: %s exited with status %s\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) "$$rc" >&2; fi; \
+	exit "$$rc"
 endef
 
 .PHONY: iso run debug test modules clean distclean
 
 # $(KERNEL) is built by L06's kernel/Makefile.inc (via the top Makefile). If no rule exists
 # yet, make stops with "No rule to make target": a clear failure, never a fake kernel.
-$(ISO): $(KERNEL)
+$(ISO): $(KERNEL) $(wildcard boot/limine.conf)
 	$(call ax_delegate,iso,$(MKISO_SH),$(MKISO_OWNER),)
 
 iso: $(ISO)
 
-# 33 = guest pass via isa-debug-exit (documented in scripts/run-qemu.sh header).
+# 33 = guest pass via isa-debug-exit ((0x10<<1)|1). Confirmed on a scratch kernel by L06-W04 (KVM boot: outl(0xf4,0x10) -> 33,
+# outl(0xf4,0x00) -> 1); the real kernel has no debug-exit helper yet (ax_debug_exit coming). Status 1 is a FAIL, never a pass.
+# Agents never open GUI windows: run/debug ALWAYS pass --headless (no option to turn it off here; a human
+# can run scripts/run-qemu.sh directly). Without a guest debug-exit, a headless run ends with run-qemu.sh's
+# own timeout, status 124: that is a FAILURE here and is never mapped to success.
 run: iso
-	$(call ax_delegate,run,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso '$(ISO)',33)
+	$(call ax_delegate,run,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_abs,$(ISO)) --headless,33)
 
 debug: iso
-	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso '$(ISO)' --debug,33)
+	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_abs,$(ISO)) --debug --headless,33)
 
 test: iso
 	$(call ax_delegate,test,$(AXV_TEST),$(AXV_OWNER),)
@@ -63,8 +77,8 @@ modules:
 	@echo "make modules: STUB. There are no loadable modules yet, so nothing was built."
 
 clean:
-	rm -rf -- '$(BUILD)'
+	rm -rf -- $(call ax_sq,$(BUILD))
 
 # Removes build/ and the generated config. Never source files.
 distclean: clean
-	rm -f -- '$(CONFIG)'
+	rm -f -- $(call ax_sq,$(CONFIG))

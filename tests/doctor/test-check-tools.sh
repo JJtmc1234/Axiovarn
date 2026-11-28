@@ -54,6 +54,13 @@ else
 fi
 rm -f "$t/hang"
 
+echo "finding 4: found but --version fails is a note, not a failure"
+printf '#!/bin/sh\nexit 1\n' > "$t/badver"; chmod +x "$t/badver"
+expect version-query-fails 0 'found, version query failed' -- env XORRISO="$t/badver" "$ct"
+printf '#!/bin/sh\necho "usage: tool" >&2\nexit 2\n' > "$t/badver"
+expect version-query-fails-output 0 'found, version query failed' -- env QEMU="$t/badver" "$ct"
+rm -f "$t/badver"
+
 echo "make >= 4.3"
 for v in "GNU Make 4.2.1:1" "GNU Make 3.81:1" "BSD make:1" "GNU Make 4.3:0" "GNU Make 5.0:0"; do
     fake fm "${v%:*}"

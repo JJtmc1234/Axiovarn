@@ -6,7 +6,7 @@ Original, stdlib-only. Supported Kconfig subset:
   def_bool/def_int/def_hex/def_string V [if C]; prompt "t" [if C];
   default V [if C]; depends on E; select NAME [if C]; range LO HI [if C];
   help (indent-delimited); comment "t"; menu "t" ... endmenu [with depends on];
-  if E ... endif; source "relative/path" (globs ok, sorted; no match is fine).
+  if E ... endif; source "relative/path" (globs ok, sorted; no match is fine; no '..').
 Expressions: y n NAME "str" 123 0xFF ! && || = != ( ).
 NOT supported (clear error): tristate, choice, imply, option, visible if, ...
 
@@ -17,6 +17,19 @@ Public API (stable; used by axmenuconfig.py and genconfig.py):
   cfg.get(name) -> 'y'|'n'|int|str ; cfg.get_raw(name) -> str as written to .config
   cfg.visible(name) -> bool ; cfg.selected(name) -> bool ; cfg.set(name, value)
   cfg.write(path) ; cfg.write_defconfig(path) ; cfg.items() -> [(name, value)]
+  cfg.unset(name) ; cfg.modified (True after set/unset, False after load/write)
+  cfg.warnings -> [str] problems found by load() (bad/out-of-range/duplicate values, ...)
+  cfg.select_warnings() -> [str] selects that override an unmet "depends on"
+  kc.warnings -> [str] static findings (dependency/select cycles)
+  UI iteration, menu order: cfg.entries(show_all=False) -> [Entry]
+    Entry fields: kind ("menu"|"symbol"|"comment"), depth (0 = top level), name (symbol
+    name without CONFIG_, else None), type, prompt, title (menu/comment text), help,
+    value (get()), raw (get_raw()), visible, editable (visible and not forced by select),
+    selected, sym (Symbol or None).
+    Hidden symbols/menus (unmet depends, no prompt) are skipped unless show_all=True.
+  cfg.set(name, value) raises ConfigError for unknown names, bad type, out-of-range ints,
+    then re-evaluates all dependents and selects. Out-of-range values are NEVER clamped
+    silently: set() rejects them; load() drops them with a warning naming the new value.
   read_config_file(path) -> {NAME: raw_value}   (no Kconfig needed; for generators)
 .config format: CONFIG_X=y | "# CONFIG_X is not set" | CONFIG_X=42 | CONFIG_X="s".
 Reading also accepts CONFIG_X=n as "n".
@@ -27,6 +40,7 @@ import glob
 import os
 import re
 import sys
+from collections import namedtuple
 
 __all__ = ["ConfigError", "parse", "Kconfig", "Config", "Symbol", "Node",
            "read_config_file"]
@@ -35,6 +49,18 @@ __all__ = ["ConfigError", "parse", "Kconfig", "Config", "Symbol", "Node",
 class ConfigError(Exception):
     pass
 
+
+def _read_text(path):
+    try:
+        with open(path, encoding="utf-8-sig") as f:      # tolerate a UTF-8 BOM
+            return f.read()
+    except OSError as e:
+        raise ConfigError("cannot read %s: %s" % (path, e.strerror or e))
+    except UnicodeDecodeError:
+        raise ConfigError("cannot read %s: not valid UTF-8 text" % path)
+
+
+_NAME = re.compile(r"[A-Za-z0-9_]+")
 
 # ---------------------------------------------------------------- tokenizer
 _TOK = re.compile(r'\s*(?:(&&|\|\||!=|=|!|\(|\))|"((?:[^"\\]|\\.)*)"|\'([^\']*)\'|([^\s&|!=()"\']+))')
@@ -162,6 +188,7 @@ class Symbol:
         self.type = None          # bool|int|hex|string
         self.prompts = []         # [(text, cond)]
         self.defaults = []        # [(expr, cond)]
+        self.default_locs = []    # parallel to defaults: "file:line"
         self.depends = []         # [expr] (own + enclosing menu/if)
         self.selects = []         # [(target name, cond)]
         self.ranges = []          # [(lo expr, hi expr, cond)]
@@ -188,9 +215,12 @@ class Kconfig:
         self.files = []
 
     def validate(self):
+        self.warnings = []
         for s in self.syms.values():
             if s.type is None:
                 raise ConfigError("%s: symbol %s has no type" % (s.loc, s.name))
+            for (e, _c), dloc in zip(s.defaults, s.default_locs):
+                self._check_default(s, e, dloc)
             refs = set()
             for e in s.depends:
                 expr_syms(e, refs)
@@ -210,6 +240,61 @@ class Kconfig:
             for r in sorted(refs):
                 if r not in self.syms:
                     raise ConfigError("%s: %s references undefined symbol %s" % (s.loc, s.name, r))
+        self._find_cycles()
+
+    def _check_default(self, s, e, loc):
+        if e[0] == "const":
+            v = e[1]
+            ok = {"bool": v in ("y", "n"),
+                  "int": re.fullmatch(r"-?\d+", v) is not None,
+                  "hex": re.fullmatch(r"0[xX][0-9a-fA-F]+", v) is not None,
+                  "string": True}[s.type]
+            if not ok:
+                raise ConfigError("%s: default %r is not a valid %s value for %s" % (loc, v, s.type, s.name))
+        elif e[0] == "sym" and e[1] not in self.syms:
+            raise ConfigError("%s: default %s for %s %s is neither a defined symbol nor a valid "
+                              "literal (strings must be quoted)" % (loc, e[1], s.type, s.name))
+
+    def _find_cycles(self):
+        """Static check over depends/select edges (Tarjan SCC). Warnings only."""
+        edges = {n: set() for n in self.syms}
+        for s in self.syms.values():
+            refs = set()
+            for d in s.depends:
+                expr_syms(d, refs)
+            refs.update(t for t, _ in s.selects)
+            edges[s.name] = {r for r in refs if r in self.syms}
+        index, low, onstk, stack, counter = {}, {}, set(), [], [0]
+
+        def strong(v):
+            index[v] = low[v] = counter[0]
+            counter[0] += 1
+            stack.append(v)
+            onstk.add(v)
+            for w in sorted(edges[v]):
+                if w not in index:
+                    strong(w)
+                    low[v] = min(low[v], low[w])
+                elif w in onstk:
+                    low[v] = min(low[v], index[w])
+            if low[v] == index[v]:
+                comp = []
+                while True:
+                    w = stack.pop()
+                    onstk.discard(w)
+                    comp.append(w)
+                    if w == v:
+                        break
+                if len(comp) > 1 or v in edges[v]:
+                    names = sorted(comp)
+                    self.warnings.append("%s: dependency cycle among %s" % (
+                        self.syms[names[0]].loc, ", ".join(names)))
+
+        import sys as _sys
+        _sys.setrecursionlimit(max(_sys.getrecursionlimit(), 4 * len(self.syms) + 100))
+        for v in self.syms:
+            if v not in index:
+                strong(v)
 
 
 # ------------------------------------------------------------------ parser
@@ -235,11 +320,7 @@ class _Parser:
         real = os.path.realpath(path)
         if real in self.stack:
             raise ConfigError("%s: recursive source" % path)
-        try:
-            with open(path, encoding="utf-8") as f:
-                lines = f.read().split("\n")
-        except OSError as e:
-            raise ConfigError("cannot read %s: %s" % (path, e.strerror))
+        lines = _read_text(path).replace("\r\n", "\n").split("\n")
         self.stack.append(real)
         self.kc.files.append(path)
         self.block(path, lines, parent, deps, ifdeps)
@@ -266,6 +347,8 @@ class _Parser:
                 if len(rest) != 1 or rest[0][0] != "word":
                     raise ConfigError("%s: '%s' needs one name" % (loc, kw))
                 name = rest[0][1]
+                if not _NAME.fullmatch(name):
+                    raise ConfigError("%s: invalid symbol name %r (allowed: A-Z a-z 0-9 _)" % (loc, name))
                 sym = self.kc.syms.get(name)
                 if sym is None:
                     sym = self.kc.syms[name] = Symbol(name, loc)
@@ -304,12 +387,14 @@ class _Parser:
                 else:
                     val, cond = self.val_if(rest, loc)
                     cursym.defaults.append((val, cond))
+                    cursym.default_locs.append(loc)
             elif kw == "prompt":
                 self.need_sym(cursym, kw, loc)
                 cursym.prompts.append(self.prompt_if(rest, loc))
             elif kw == "default":
                 self.need_sym(cursym, kw, loc)
                 cursym.defaults.append(self.val_if(rest, loc))
+                cursym.default_locs.append(loc)
             elif kw == "depends":
                 if not rest or rest[0] != ("word", "on"):
                     raise ConfigError("%s: expected 'depends on'" % loc)
@@ -363,6 +448,8 @@ class _Parser:
             elif kw == "source":
                 cursym = None
                 rel = self.one_str(rest, loc)
+                if ".." in rel.replace("\\", "/").split("/") or os.path.isabs(rel):
+                    raise ConfigError("%s: source path %r must be relative and stay inside the tree" % (loc, rel))
                 full = os.path.join(self.srctree, rel)
                 if any(ch in rel for ch in "*?["):
                     # glob: sorted for determinism; zero matches is fine
@@ -413,6 +500,10 @@ def _unquote(s):
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
+Entry = namedtuple("Entry", "kind depth name type prompt title help value raw visible "
+                            "editable selected sym")
+
+
 class Config:
     """User settings + resolved values for a Kconfig. All reads see resolved state."""
     MAX_PASSES = 64
@@ -424,6 +515,10 @@ class Config:
         self._vis, self._sel = {}, {}
         self.dirty = True
         self.new_syms = []        # symbols not present in the last loaded .config
+        self.warnings = []        # problems found by load()
+        self.modified = False
+        self._deps = {}
+        self._overrides = {}
         self.recompute()
 
     # ---- user input
@@ -434,9 +529,24 @@ class Config:
         elif sym.type == "int":
             if not re.fullmatch(r"-?\d+", raw):
                 raise ConfigError("%s: not a decimal integer: %r" % (sym.name, raw))
+            if not -2**63 <= int(raw) < 2**63:
+                raise ConfigError("%s: integer %s does not fit in 64 bits" % (sym.name, raw))
         elif sym.type == "hex":
             if not re.fullmatch(r"0[xX][0-9a-fA-F]+", raw):
                 raise ConfigError("%s: hex must look like 0x1F, got %r" % (sym.name, raw))
+            if int(raw, 16) >= 2**64:
+                raise ConfigError("%s: hex value %s does not fit in 64 bits" % (sym.name, raw))
+        self._check_range(sym, raw)
+
+    def _check_range(self, sym, raw):
+        if sym.type not in ("int", "hex"):
+            return
+        for lo, hi, cond in sym.ranges:
+            if self._ev(cond) == "y":
+                lo_v, hi_v, v = _num(self._ev(lo)), _num(self._ev(hi)), _num(raw)
+                if None not in (lo_v, hi_v, v) and not lo_v <= v <= hi_v:
+                    raise ConfigError("%s: %s is outside the allowed range %d..%d" % (sym.name, raw, lo_v, hi_v))
+                return
 
     def set(self, name, value):
         if name not in self.kc.syms:
@@ -446,35 +556,62 @@ class Config:
         self._check(sym, raw)
         self.user[name] = raw
         self.recompute()
+        self.modified = True
 
     def unset(self, name):
         self.user.pop(name, None)
         self.recompute()
+        self.modified = True
 
     def load(self, path):
         """Load a .config (or defconfig fragment): sets user values for known visible symbols;
         unknown symbols are ignored. Records symbols missing from the file in self.new_syms."""
-        found = read_config_file(path)
-        self.load_dict(found, present=found)
+        self.warnings = []
+        dups = []
+        found = read_config_file(path, warnings=dups)
+        self.load_dict(found, present=found, origin=path)
+        self.warnings = dups + self.warnings
         return found
 
-    def load_dict(self, values, present=None):
+    def load_dict(self, values, present=None, origin=".config"):
         """Like load() but from a dict; `present` = names that count as already
-        in the user's .config (the rest of kc.syms are reported in new_syms)."""
+        in the user's .config (the rest of kc.syms are reported in new_syms).
+        Invalid values never pass silently: they are dropped and a warning in
+        self.warnings names the key, the problem and the value used instead."""
         present = values if present is None else present
-        found = values
-        self.user = {}
-        for name, raw in found.items():
+        self.user, self.warnings = {}, []
+        bad = []
+        self.recompute()                      # ranges may depend on other symbols
+        for name, raw in values.items():
             sym = self.kc.syms.get(name)
             if sym is None:
                 continue
             try:
                 self._check(sym, raw)
-            except ConfigError:
-                continue          # stale/invalid value: fall back to default (reported by CLI)
+            except ConfigError as e:
+                bad.append((name, raw, str(e)))
+                continue
             self.user[name] = raw
         self.new_syms = [n for n in self.kc.syms if n not in present]
         self.recompute()
+        # range checks need the final values of other symbols: re-check with all loaded
+        for name in list(self.user):
+            sym = self.kc.syms[name]
+            if sym.type in ("int", "hex") and self._vis.get(name):
+                try:
+                    self._check_range(sym, self.user[name])
+                except ConfigError as e:
+                    bad.append((name, self.user.pop(name), str(e)))
+        if bad:
+            self.recompute()
+        for name, raw, why in bad:
+            self.warnings.append("%s: CONFIG_%s=%s rejected (%s); using %s" % (
+                origin, name, raw, why.split(": ", 1)[-1], self._shown(name)))
+        self.modified = False
+
+    def _shown(self, name):
+        s, v = self.kc.syms[name], self.vals[name]
+        return v if s.type != "string" else '"%s"' % v
 
     load_defconfig = load
 
@@ -550,9 +687,10 @@ class Config:
                     for t, c in s.selects:
                         if self._ev(c) == "y":
                             sel[t] = True
-            new, vis = {}, {}
+            new, vis, depsok = {}, {}, {}
             for s in kc.syms.values():
                 deps_ok = all(self._ev(d) == "y" for d in s.depends)
+                depsok[s.name] = deps_ok
                 shown = deps_ok and any(self._ev(c) == "y" for _, c in s.prompts)
                 vis[s.name] = shown
                 if s.type == "bool":
@@ -574,10 +712,44 @@ class Config:
                     v = self._clamp(s, v)
                 new[s.name] = v
             if new == self.vals:
-                self._vis, self._sel = vis, sel
+                self._vis, self._sel, self._deps = vis, sel, depsok
+                self._overrides = {}
+                for s in kc.syms.values():
+                    if self.vals[s.name] == "y" and s.type == "bool":
+                        for t, c in s.selects:
+                            if self._ev(c) == "y" and not depsok[t]:
+                                self._overrides.setdefault(t, []).append(s.name)
                 return
             self.vals = new
         raise ConfigError("configuration does not converge (dependency cycle?)")
+
+    def select_warnings(self):
+        return ["CONFIG_%s is forced on by select from %s although its 'depends on' is unmet"
+                % (t, ", ".join("CONFIG_" + x for x in by)) for t, by in sorted(self._overrides.items())]
+
+    def entries(self, show_all=False):
+        """Flat list of Entry in menu order for UIs (see module docstring)."""
+        out = []
+
+        def walk(node, depth):
+            for ch in node.children:
+                if ch.kind == "symbol":
+                    sym = ch.sym
+                    vis = self._vis[sym.name]
+                    if vis or show_all:
+                        out.append(Entry("symbol", depth, sym.name, sym.type, sym.prompt, None,
+                                         sym.help, self.get(sym.name), self.vals[sym.name], vis,
+                                         vis and not self._sel[sym.name], self._sel[sym.name], sym))
+                else:
+                    vis = all(self._ev(d) == "y" for d in ch.dep)
+                    if not (vis or show_all):
+                        continue
+                    out.append(Entry(ch.kind, depth, None, None, None, ch.title, None, None, None,
+                                     vis, False, False, None))
+                    if ch.kind == "menu":
+                        walk(ch, depth + 1)
+        walk(self.kc.root, 0)
+        return out
 
     # ---- output
     def _line(self, name):
@@ -601,6 +773,7 @@ class Config:
 
     def write(self, path):
         _atomic_write(path, self.render())
+        self.modified = False
 
     def write_defconfig(self, path):
         """Minimal config: only values that differ from the default (what a fresh
@@ -614,45 +787,51 @@ class Config:
 
 
 def _atomic_write(path, text):
-    d = os.path.dirname(os.path.abspath(path))
-    os.makedirs(d, exist_ok=True)
-    tmp = path + ".tmp.%d" % os.getpid()
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    tmp = "%s.tmp.%d" % (path, os.getpid())
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError as e:
+        raise ConfigError("cannot write %s: %s" % (path, e.strerror or e))
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
 
 _CFG = re.compile(r'^CONFIG_([A-Za-z0-9_]+)=(.*)$')
 _NOTSET = re.compile(r'^#\s*CONFIG_([A-Za-z0-9_]+) is not set\s*$')
 
 
-def read_config_file(path):
-    """Parse a .config/defconfig -> {NAME: raw}. Strings are unquoted/unescaped. Bool-n is 'n'."""
-    res = {}
-    try:
-        f = open(path, encoding="utf-8")
-    except OSError as e:
-        raise ConfigError("cannot read %s: %s" % (path, e.strerror))
-    with f:
-        for no, line in enumerate(f, 1):
-            line = line.rstrip("\n")
-            if not line.strip():
-                continue
-            m = _NOTSET.match(line)
-            if m:
-                res[m.group(1)] = "n"
-                continue
-            if line.lstrip().startswith("#"):
-                continue
+def read_config_file(path, warnings=None):
+    """Parse a .config/defconfig -> {NAME: raw}. Strings are unquoted/unescaped. Bool-n is 'n'.
+    Duplicate keys: last wins and a message is appended to `warnings` (list) if given."""
+    res, seen = {}, {}
+    for no, line in enumerate(_read_text(path).replace("\r\n", "\n").split("\n"), 1):
+        if not line.strip():
+            continue
+        m = _NOTSET.match(line)
+        if m:
+            name, val = m.group(1), "n"
+        elif line.lstrip().startswith("#"):
+            continue
+        else:
             m = _CFG.match(line)
             if not m:
                 raise ConfigError("%s:%d: malformed line %r" % (path, no, line))
-            val = m.group(2)
+            name, val = m.group(1), m.group(2)
             if val.startswith('"'):
                 if len(val) < 2 or not val.endswith('"'):
                     raise ConfigError("%s:%d: unterminated string" % (path, no))
                 val = re.sub(r'\\(.)', r'\1', val[1:-1])
-            res[m.group(1)] = val
+        if name in seen and warnings is not None:
+            warnings.append("%s:%d: duplicate CONFIG_%s (first at line %d), last value wins"
+                            % (path, no, name, seen[name]))
+        seen.setdefault(name, no)
+        res[name] = val
     return res
 
 
@@ -669,17 +848,29 @@ def _main(argv=None):
     ap.add_argument("-q", "--quiet", action="store_true")
     a = ap.parse_args(argv)
     say = (lambda *x: None) if a.quiet else (lambda m: print(m))
+
+    def warn(msg):                      # warnings are never hidden by -q
+        print("axconfig: warning: %s" % msg, file=sys.stderr)
+
+    def unknowns(found, origin):
+        for n in found:
+            if n not in kc.syms:
+                warn("%s: CONFIG_%s is not defined by any Kconfig, dropped" % (origin, n))
+
     try:
         kc = parse(a.kconfig)
+        for w in kc.warnings:
+            warn(w)
         cfg = Config(kc)
         if a.command == "defconfig":
             if not a.file:
                 ap.error("defconfig needs a defconfig file")
             found = cfg.load(a.file)
-            for n in found:
-                if n not in kc.syms:
-                    print("axconfig: warning: %s: CONFIG_%s is not defined by any Kconfig, dropped"
-                              % (a.file, n), file=sys.stderr)
+            unknowns(found, a.file)
+            for w in cfg.warnings:
+                warn(w)
+            for w in cfg.select_warnings():
+                warn(w)
             cfg.write(a.config)
             say("axconfig: wrote %s from %s" % (a.config, a.file))
         elif a.command in ("oldconfig", "olddefconfig"):
@@ -689,29 +880,35 @@ def _main(argv=None):
                 raise ConfigError("defconfig %s not found" % dpath)
             fill = read_config_file(dpath) if os.path.exists(dpath) else {}
             if os.path.exists(a.config):
-                found = read_config_file(a.config)
-                for n in found:
-                    if n not in kc.syms:
-                        print("axconfig: warning: %s: CONFIG_%s is not defined by any Kconfig, dropped"
-                              % (a.config, n), file=sys.stderr)
+                dups = []
+                found = read_config_file(a.config, warnings=dups)
+                unknowns(found, a.config)
                 merged = dict(fill)
                 merged.update(found)           # existing values always win
-                cfg.load_dict(merged, present=found)
+                cfg.load_dict(merged, present=found, origin=a.config)
+                for w in dups + cfg.warnings:
+                    warn(w)
                 for n in cfg.new_syms:
                     say("axconfig: new symbol CONFIG_%s = %s%s" % (
                         n, cfg.get_raw(n), " (from defconfig)" if n in fill else " (default)"))
             else:
                 say("axconfig: %s missing, using %s" % (a.config, dpath if fill else "Kconfig defaults"))
-                cfg.load_dict(fill, present={})
+                cfg.load_dict(fill, present={}, origin=dpath)
+                for w in cfg.warnings:
+                    warn(w)
+            for w in cfg.select_warnings():
+                warn(w)
             cfg.write(a.config)
             say("axconfig: wrote %s" % a.config)
         else:
             if os.path.exists(a.config):
                 cfg.load(a.config)
+                for w in cfg.warnings:
+                    warn(w)
             out = a.file or "defconfig"
             cfg.write_defconfig(out)
             say("axconfig: wrote %s" % out)
-    except ConfigError as e:
+    except (ConfigError, OSError, UnicodeError, RecursionError) as e:
         print("axconfig: error: %s" % e, file=sys.stderr)
         return 1
     return 0

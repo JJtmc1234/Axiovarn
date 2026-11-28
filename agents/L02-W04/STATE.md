@@ -1,8 +1,9 @@
 # L02-W04 STATE
 
 - Task: T002 scripts/axmenuconfig.py (curses UI + list mode) on W03's axconfig API
-- Status: REVIEW-ready against a STUB API. NOT yet run against W03's real axconfig.py (not on any branch when checked).
-- CLI: axmenuconfig.py [--config .config] [--kconfig Kconfig] [--list]. Exit 0 ok, 1 error (stderr msg), 2 bad usage.
-- Tests: cd tests/make && python3 -m unittest test_axmenuconfig (5 pass: list mode, edit logic, no-tty, load error, real pty curses drive with toggle+save+quit, all with stub)
-- Open: W03 has not confirmed the API names (see proposal sent to L02-W03). Integration with real axconfig + real Kconfig pending.
-- Owned: scripts/axmenuconfig.py, tests/make/test_axmenuconfig.py
+- Status: REVIEW. Adapted to real axconfig (W03 b104021: parse, Config, entries, set, modified, write).
+- CLI: axmenuconfig.py [--config .config] [--kconfig Kconfig] [--list]. Exit 0 ok, 1 error (stderr), 2 bad usage.
+- Verified (real axconfig.py b104021 copied into ~/.cache/axiovarn/L02-W04/tree, no stubs): 9 tests in tests/make/test_axmenuconfig.py, incl. real-pty curses runs (toggle+save, int edit+discard, W02 Kconfig 54ceef8 open+save+quit) and no-tty subprocess. 
+- NOT verified: `source "kernel/*/Kconfig"` glob (not landed); `make menuconfig` end to end (W01 Makefile); help screen and PgUp/PgDn only by code reading; visual layout on a real terminal.
+- Note: scripts/axconfig.py is not on my branch; tests import it from the same tree, so they pass once merged with agent/L02-W03.
+- Scratch lives in ~/.cache/axiovarn/L02-W04 (not /tmp).

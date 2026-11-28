@@ -159,12 +159,16 @@ class TestEval(Base):
         self.assertEqual(c.get("SERIAL"), "y")
         self.assertTrue(c.visible("LOG"))
 
-    def test_range_clamp(self):
+    def test_range_rejected_not_clamped(self):
         c = self.cfg()
-        c.set("LOG", 99)
+        for name, val in [("LOG", 99), ("TEL", -5), ("TEL", 10)]:
+            with self.subTest(name + str(val)):
+                with self.assertRaises(ConfigError) as cm:
+                    c.set(name, val)
+                self.assertIn("outside the allowed range", str(cm.exception))
+        self.assertEqual(c.get("LOG"), 4)           # unchanged
+        c.set("LOG", 7)
         self.assertEqual(c.get("LOG"), 7)
-        c.set("TEL", -5)
-        self.assertEqual(c.get("TEL"), 0)
 
     def test_select(self):
         c = self.cfg()
@@ -350,6 +354,155 @@ class TestGlobAndUnknown(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("CONFIG_BOGUS_TWO", r.stderr)
         self.assertNotIn("BOGUS", rd(cfgp))
+
+
+class TestHardening(Base):
+    def cli(self, *args, kconfig=None, config=None):
+        return subprocess.run(
+            [sys.executable, "-I", os.path.join(ROOT, "scripts", "axconfig.py"),
+             "--kconfig", kconfig or self.kpath, "--config", config or os.path.join(self.dir, ".config"),
+             *args], capture_output=True, text=True)
+
+    # (A) UI API
+    def test_entries_menu_order_and_visibility(self):
+        c = self.cfg()
+        es = c.entries()
+        names = [(e.kind, e.name or e.title, e.depth) for e in es]
+        self.assertIn(("menu", "Levels", 0), names)
+        self.assertIn(("symbol", "LOG", 1), names)
+        self.assertNotIn("ARCH", [e.name for e in es])       # no prompt: hidden
+        dbg = next(e for e in es if e.name == "DEBUG")
+        self.assertEqual((dbg.type, dbg.prompt, dbg.value, dbg.visible, dbg.editable),
+                         ("bool", "Debug", "y", True, True))
+        self.assertEqual(dbg.help, "Debug build.\nSecond line.")
+        order = [e.name for e in es if e.name]
+        self.assertLess(order.index("DEBUG"), order.index("LOG"))
+        c.set("DEBUG", "n")
+        self.assertNotIn("LOG", [e.name for e in c.entries()])
+        self.assertIn("LOG", [e.name for e in c.entries(show_all=True)])
+        self.assertNotIn("Levels", [e.title for e in c.entries()])   # menu depends
+
+    def test_entries_selected_not_editable(self):
+        c = self.cfg()
+        c.set("CORE", "y")
+        feat = next(e for e in c.entries() if e.name == "FEAT")
+        self.assertTrue(feat.selected)
+        self.assertFalse(feat.editable)
+
+    def test_modified_flag(self):
+        c = self.cfg()
+        self.assertFalse(c.modified)
+        c.set("LOG", 5)
+        self.assertTrue(c.modified)
+        c.write(os.path.join(self.dir, "o"))
+        self.assertFalse(c.modified)
+        c.unset("LOG")
+        self.assertTrue(c.modified)
+        c.load(os.path.join(self.dir, "o"))
+        self.assertFalse(c.modified)
+
+    # (B) no silent bad input
+    def test_bad_values_warn_and_name_replacement(self):
+        for bad, key in [("abc", "LOG"), ("99", "LOG"), ("-1", "LOG"), ("maybe", "DEBUG"), ("y", "BASE"),
+                         ("12", "BASE"), ("99999999999999999999999", "LOG")]:
+            with self.subTest(key + "=" + bad):
+                cfgp = self.w("bad.config", "CONFIG_%s=%s\n" % (key, bad))
+                c = self.cfg()
+                c.load(cfgp)
+                self.assertEqual(len(c.warnings), 1, c.warnings)
+                self.assertIn("CONFIG_%s=%s rejected" % (key, bad), c.warnings[0])
+                self.assertIn("using", c.warnings[0])
+
+    def test_bad_value_cli_warns_even_quiet_and_writes_default(self):
+        cfgp = self.w("c1", "CONFIG_LOG=99\nCONFIG_TEL=abc\n")
+        r = self.cli("oldconfig", "-q", config=cfgp)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("CONFIG_LOG=99 rejected", r.stderr)
+        self.assertIn("using 4", r.stderr)
+        self.assertIn("CONFIG_TEL=abc rejected", r.stderr)
+        self.assertEqual(axconfig.read_config_file(cfgp)["LOG"], "4")
+
+    def test_duplicate_keys_warn(self):
+        cfgp = self.w("c2", "CONFIG_LOG=2\nCONFIG_LOG=3\n")
+        r = self.cli("oldconfig", "-q", config=cfgp)
+        self.assertIn("duplicate CONFIG_LOG", r.stderr)
+        self.assertEqual(axconfig.read_config_file(cfgp)["LOG"], "3")
+
+    # (C) names, cycles, select-over-depends
+    def test_invalid_symbol_names_rejected(self):
+        for n in ["foo-bar", "a.b", "x$y"]:
+            with self.subTest(n):
+                with self.assertRaises(ConfigError) as cm:
+                    axconfig.parse(self.w("n", 'config %s\n\tbool "x"\n' % n))
+                self.assertIn("invalid symbol name", str(cm.exception))
+
+    def test_cycle_warnings(self):
+        kc = axconfig.parse(self.w("cy", 'config A\n\tbool "a"\n\tselect B\nconfig B\n\tbool "b"\n\tdepends on A\n'
+                                         'config C\n\tbool "c"\n\tdepends on C\nconfig D\n\tbool "d"\n'))
+        self.assertEqual(len(kc.warnings), 2)
+        self.assertTrue(any("A, B" in w for w in kc.warnings))
+        self.assertTrue(any(w.endswith("among C") for w in kc.warnings))
+        self.assertEqual(self.kc.warnings, [])
+
+    def test_select_over_unmet_depends_warns(self):
+        p = self.w("so", 'config DEP\n\tbool "dep"\nconfig B\n\tbool "b"\n\tdepends on DEP\n'
+                         'config A\n\tbool "a"\n\tdefault y\n\tselect B\n')
+        c = axconfig.Config(axconfig.parse(p))
+        self.assertEqual(c.get("B"), "y")
+        w = c.select_warnings()
+        self.assertEqual(len(w), 1)
+        self.assertIn("CONFIG_B", w[0])
+        self.assertIn("CONFIG_A", w[0])
+        self.assertEqual(self.cfg().select_warnings(), [])
+        r = self.cli("defconfig", self.w("dc", ""), kconfig=p)
+        self.assertIn("forced on by select", r.stderr)
+
+    def test_bad_default_literal_message(self):
+        for text in ['config A\n\tint "a"\n\tdefault abc\n', 'config A\n\tbool "a"\n\tdefault maybe\n',
+                     'config A\n\tint "a"\n\tdefault 0x10\n', 'config A\n\tstring "a"\n\tdefault foo\n']:
+            with self.subTest(text):
+                with self.assertRaises(ConfigError) as cm:
+                    axconfig.parse(self.w("bd", text))
+                msg = str(cm.exception)
+                self.assertIn("bd:3:", msg)                       # the default line, not the config line
+                self.assertNotIn("references undefined", msg)
+
+    def test_source_dotdot_rejected(self):
+        with self.assertRaises(ConfigError):
+            axconfig.parse(self.w("sd", 'source "../etc/passwd"\n'))
+
+    def test_bom_accepted(self):
+        p = os.path.join(self.dir, "bom")
+        with open(p, "wb") as f:
+            f.write(b"\xef\xbb\xbfconfig A\n\tbool \"a\"\n")
+        self.assertIn("A", axconfig.parse(p).syms)
+
+    # (D) no tracebacks, no stale tmp
+    def assert_clean_error(self, r):
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("axconfig: error:", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_non_utf8_inputs(self):
+        bad = os.path.join(self.dir, "bin")
+        with open(bad, "wb") as f:
+            f.write(b"\xff\xfe\x00garbage\x80")
+        self.assert_clean_error(self.cli("oldconfig", kconfig=bad))
+        self.assert_clean_error(self.cli("oldconfig", config=bad))
+        self.assert_clean_error(self.cli("defconfig", bad))
+
+    def test_unwritable_and_directory_config(self):
+        self.assert_clean_error(self.cli("oldconfig", config="/proc/nope/.config"))
+        d = os.path.join(self.dir, "adir")
+        os.makedirs(d)
+        r = self.cli("oldconfig", config=d)
+        self.assert_clean_error(r)
+        self.assertEqual([x for x in os.listdir(self.dir) if ".tmp." in x], [])
+        # writing onto a directory path: no stale tmp either
+        r = self.cli("defconfig", self.w("dd", ""), config=d)
+        self.assert_clean_error(r)
+        self.assertEqual([x for x in os.listdir(self.dir) if ".tmp." in x], [])
+        self.assertEqual([x for x in os.listdir(os.path.dirname(d)) if ".tmp." in x], [])
 
 
 if __name__ == "__main__":
