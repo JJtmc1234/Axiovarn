@@ -6,7 +6,11 @@
 # via run.sh), isa-debug-exit on (guest exit 33 = pass, 35 = fail, through the boot-test glue in kmain).
 # Scratch: private mktemp -d under ${AX_CACHE:-$HOME/.cache/axiovarn/host-tests}; the trap removes only that dir.
 # AXV_LOG_OUT=file copies the serial log (+ file.cmdline). AXV_KEEP=1 keeps the dir.
-# Env: AXV_XHCI_DEVICES (default "usb-kbd", space separated -device names), AXV_XHCI_EXPECT (default "0627:0001",
+# Env: AXV_XHCI_CPU (default unset = run.sh's -cpu host): run.sh --cpu value. On KVM with `-cpu host` OVMF places
+#      the 64-bit BAR at ~56 TiB, above ax_mmio_map's 512 GiB limit, so the xhci driver cannot map BAR0 (observed
+#      2026-11-28, W05 5310f170). `AXV_XHCI_CPU=host,phys-bits=39,host-phys-bits=off` puts it at 0x7000000000 and
+#      the driver then runs. The default stays honest: no override, so that failure shows.
+#      AXV_XHCI_DEVICES (default "usb-kbd", space separated -device names), AXV_XHCI_EXPECT (default "0627:0001",
 #      the vendor:product QEMU gives usb-kbd, usb-mouse and usb-tablet; space separated list, ALL must be reported).
 #
 # GUEST CONTRACT (xhci selftest; lines on COM1, CRLF tolerated; suite name `xhci` through axv_test.h):
@@ -55,11 +59,12 @@ if [ "$mode" != none ]; then
   extra=(-device qemu-xhci,id=xhci0)
   for d in ${AXV_XHCI_DEVICES:-usb-kbd}; do extra+=(-device "$d,bus=xhci0.0"); done
 fi
-clean() { tr -d '\r' <"$log" 2>/dev/null || true; }
+clean() { tr -d '\r' 2>/dev/null <"$log" || true; }
 has() { clean | grep -qE -- "$1"; }
 verdict=0 rc=0
 fail() { echo "FAIL xhci.$mode: $*"; verdict=1; }
-timeout "${to:-90}" "$here/run.sh" --iso "$iso" --debug-exit --memory "${mem:-512M}" --smp "${smp:-1}" --firmware "${fw:-uefi}" -- "${extra[@]}" &
+cpuarg=(); [ -n "${AXV_XHCI_CPU:-}" ] && cpuarg=(--cpu "$AXV_XHCI_CPU")
+timeout "${to:-90}" "$here/run.sh" --iso "$iso" --debug-exit "${cpuarg[@]}" --memory "${mem:-512M}" --smp "${smp:-1}" --firmware "${fw:-uefi}" -- "${extra[@]}" &
 qpid=$!
 seen=0
 while kill -0 "$qpid" 2>/dev/null; do

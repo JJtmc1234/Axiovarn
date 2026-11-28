@@ -57,7 +57,7 @@ case $mode in
   shutdown-control) extra=(-no-shutdown) ;;
   reboot-counter)   extra=(-action reboot=reset) ;;   # later -action overrides run.sh's -no-reboot (checked on QEMU 11.1.2)
 esac
-clean() { tr -d '\r' <"$log" 2>/dev/null || true; }
+clean() { tr -d '\r' 2>/dev/null <"$log" || true; }
 has() { clean | grep -q -- "$1"; }
 waitfor() {   # waitfor PATTERN SECONDS: 0 when seen, 1 on timeout or QEMU gone without it
   local i
