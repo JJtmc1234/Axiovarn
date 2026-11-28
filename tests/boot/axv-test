@@ -191,7 +191,9 @@ def judge_case(case, jr, parse):
     completed = (case.expect_banner in strip_ansi(text)) if smoke else done >= want
     if rc == 124:
         if not completed:
-            return _result(case, "timeout", "timed out after %ss" % case.timeout, **kw)
+            note = suspected_firmware_hang(case, text, run_dir)
+            return _result(case, "timeout", "timed out after %ss" % case.timeout,
+                           note=note, **kw)
         # hlt-then-kill: guest finished but never exited; log decides, visibly.
         return _verdict(case, ok, reason, smoke, "completed_before_timeout_kill", kw)
     if rc == 126:
@@ -204,6 +206,27 @@ def judge_case(case, jr, parse):
             return _result(case, "fail", why + (" after all expected output"), **kw)
         return _result(case, "crash", why, **kw)
     return _verdict(case, ok, reason, smoke, None, kw)
+
+
+def suspected_firmware_hang(case, text, run_dir):
+    """Note for a UEFI timeout where the guest never got past the firmware:
+    no banner and (after stripping escapes) under ~200 bytes with no Limine text.
+    Informational only; the outcome stays TIMEOUT."""
+    fw = getattr(case, "firmware", None) or os.environ.get("AXV_FIRMWARE") or "uefi"
+    clean = strip_ansi(text)
+    banner = getattr(case, "expect_banner", None)
+    if fw != "uefi" or len(clean.strip()) >= 200 or "limine" in clean.lower() \
+            or (banner and banner in clean):
+        return None
+    note = "suspected_firmware_hang"
+    try:
+        with open(os.path.join(run_dir, "regs.txt"), errors="replace") as f:
+            m = re.search(r"RIP=([0-9a-fA-F]+)", f.read())
+        if m:
+            note += " rip=0x%s" % m.group(1).lstrip("0")
+    except OSError:
+        pass
+    return note
 
 
 def _child_exit(run_dir):
@@ -266,7 +289,10 @@ def text_report(results):
     for r in results:
         lines.append("%-14s %s  (%s)" % (r["outcome"].upper(), r["name"], r["reason"]))
         if r.get("note"):
-            lines.append("               note: %s (guest never exited; killed by timeout)" % r["note"])
+            why = ("UEFI firmware never reached the kernel; not a test failure of the guest"
+                   if r["note"].startswith("suspected_firmware_hang")
+                   else "guest never exited; killed by timeout")
+            lines.append("               note: %s (%s)" % (r["note"], why))
         if r["outcome"] != "pass" and r["run_dir"]:
             lines.append("               run dir: %s" % r["run_dir"])
     s = summarize(results)
