@@ -42,6 +42,10 @@ $AXT_CC $AXT_CFLAGS -Werror -DAXT_NO_SCRATCH "$FW_DIR/selftest/noscratch.c" -o "
 "$W/nosc" >"$W/nosc.out" 2>&1; echo $? >"$W/nosc.rc"
 chk "noscratch: exit 0, pass=2 skip=1" '[ "$(cat $W/nosc.rc)" = 0 ] && grep -qx "SUMMARY pass=2 fail=0 skip=1" $W/nosc.out'
 chk "noscratch: skip reason" 'grep -q "# SKIP needs scratch fs" $W/nosc.out'
+# non-dumpable defense in depth (PR_GET_DUMPABLE read-back only; no fault is ever raised)
+$AXT_CC $AXT_CFLAGS -Werror "$FW_DIR/selftest/nodump.c" -o "$W/nodump" || { echo "FAIL selftest: build nodump"; exit 1; }
+mkdir "$W/s-nodump"; "$W/nodump" "$W/s-nodump/root" >"$W/nodump.out" 2>&1; echo $? >"$W/nodump.rc"
+chk "nodump: runner and fork children non-dumpable, re-arm works" '[ "$(cat $W/nodump.rc)" = 0 ] && grep -qx "SUMMARY pass=3 fail=0 skip=0" $W/nodump.out && ! grep -q "# warning" $W/nodump.out'
 chk "neg: exit 1 (not a signal)" '[ "$(cat $W/neg.rc)" = 1 ]'
 chk "neg: SUMMARY pass=2 fail=8 skip=1" 'grep -qx "SUMMARY pass=2 fail=8 skip=1" $W/neg.out'
 chk "neg: not ok lines present" '[ "$(grep -c "^not ok" $W/neg.out)" = 9 ]'
