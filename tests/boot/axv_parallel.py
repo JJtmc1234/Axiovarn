@@ -20,8 +20,6 @@ import argparse
 import dataclasses
 import json
 import os
-import re
-import secrets
 import subprocess
 import sys
 import time
@@ -43,23 +41,12 @@ def parse_jobs(value, cpus=None):
     return n
 
 
-def _safe(name):
-    return re.sub(r"[^A-Za-z0-9._-]", "_", name)[:64] or "job"
+# One run-dir layout for the whole harness: W08's allocator (agreed by L08).
+from axv_artifacts import new_run_dir
 
 
 def make_run_dir(base_dir, name):
-    """Create a unique run dir. mkdir is atomic, so concurrent callers (even from
-    separate processes) can never get the same directory."""
-    base = Path(base_dir)
-    base.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%dT%H%M%S")
-    while True:
-        d = base / f"{stamp}-{os.getpid()}-{secrets.token_hex(3)}-{_safe(name)}"
-        try:
-            d.mkdir()
-            return d
-        except FileExistsError:
-            continue
+    return Path(new_run_dir(base_dir, name))
 
 
 @dataclasses.dataclass
@@ -85,9 +72,8 @@ def _run_one(job, base_dir):
     err = ""
     argv = [str(x).replace("{run_dir}", str(run_dir)) for x in job["argv"]]
     try:
-        with open(run_dir / "stdout.log", "wb") as so, open(run_dir / "stderr.log", "wb") as se:
-            rc = subprocess.run(argv, env=env, cwd=str(run_dir),
-                                stdin=subprocess.DEVNULL, stdout=so, stderr=se).returncode
+        with open(run_dir / "stdout.log", "wb") as so, open(run_dir / "stderr", "wb") as se:
+            rc = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, stdout=so, stderr=se).returncode
     except OSError as e:
         rc, err = -1, str(e)
     end = time.time()

@@ -49,6 +49,15 @@ class T(unittest.TestCase):
             ds = list(ex.map(lambda _: P.make_run_dir(self.base, "same"), range(200)))
         self.assertEqual(len(set(ds)), 200)
 
+    def test_relative_argv0(self):
+        sh = Path(self.base, "t.sh"); sh.write_text("#!/bin/sh\nexit 0\n"); sh.chmod(0o755)
+        old = os.getcwd(); os.chdir(self.base)
+        try:
+            r = P.run_jobs(self.jobs(1, ["./t.sh"]), 1, Path(self.base, "runs"))
+        finally:
+            os.chdir(old)
+        self.assertEqual((r[0].returncode, r[0].error), (0, ""))
+
     def test_run_dir_placeholder(self):
         argv = ["sh", "-c", "echo $0 > $0/x", "{run_dir}"]
         r = P.run_jobs(self.jobs(2, argv), 2, self.base)
