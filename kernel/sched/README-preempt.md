@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Preemption, wait queues, sleep, interruptible waits (L05-W09)
 
-Files: `preempt.c` (tick hook, slices, preempt disable/enable, user-return hook), `waitq.c` (wait queues, timed and
+Files: `wait_bind.c` (L07 axfs/wait.h binder, see below), `preempt.c` (tick hook, slices, preempt disable/enable, user-return hook), `waitq.c` (wait queues, timed and
 interruptible waits, `wait_cond`), `preempt_selftest.c` (QEMU only, `-DAX_PREEMPT_SELFTEST`).
 API contract and the per-function rules: the comment block at the top of `kernel/include/ax/preempt.h`.
 `Makefile.inc` self-enables these files when `kernel/arch/x86_64/time.c` (L04) exists.
@@ -33,6 +33,8 @@ block). Syscall-exit delivery is separate and not affected.
 | Same code on W08's real scheduler with real context switches, 28 checks (`test_waitq_real.c`) | HOST-TESTED |
 | Tick preemption, sleep, timeouts, slice rates, preempt disable/enable (`tests/qemu/preempt.sh`) | QEMU-TESTED (KVM, x2APIC) |
 | Wake and interrupt from a NON-timer IRQ (self-IPI), `ax_waitq_wait_cond_ms` bounds | QEMU-TESTED, negative control `preempt.sh noproducer` (rc 35) |
+| axfs binder `wait_bind.c` (tty-style read: data, VTIME timeout, signal -> `-AX_EINTR`, lost-wakeup window, hash collision, wake_all), 28 checks (`test_wait_bind.c`, real scheduler) | HOST-TESTED; mutations of wait_bind.c fail by CHECK |
+| Binder on QEMU: `ax_wait_until` woken by `ax_wake` from a self-IPI, `-AX_EINTR` from an ISR, `ax_wait_until_ms` vs `ax_tty_now_ms` | QEMU-TESTED **only on a scratch tree with L07's header added** (37 pass, `noproducer` rc 35); on this branch alone it prints SKIP: L07's `axfs/wait.h` is not in main |
 | Ring-0 tick with a pending signal does not call the user-return hook | QEMU-TESTED |
 | User-return hook called for a ring-3 frame, after the yield | HOST-TESTED (synthetic frame) only; **NOT QEMU-TESTED** |
 | xAPIC mode, TCG, SMP | NOT TESTED (the IRQ cases print SKIP in xAPIC mode) |
@@ -50,3 +52,14 @@ later.
 
 - Host: `sh tests/host/preempt/run.sh` (also picked up by `tests/host/run-all.sh`). Writes only under `$AX_TMP`.
 - QEMU (needs KVM): `sh tests/qemu/preempt.sh`, negatives `... nohook` and `... noproducer`.
+
+## axfs/wait.h binder (`wait_bind.c`)
+
+`ax_wait_until(chan, cond, arg)` -> 0 or `-AX_EINTR`; `ax_wait_until_ms(chan, cond, arg, ms)` -> 1 cond true / 0 timeout /
+`-AX_EINTR`; `ax_wake(chan)` = wake_all; `ax_tty_now_ms()` = `ax_now_ms()`. A channel is an opaque pointer hashed onto one of 64
+wait queues; sharing a slot only causes spurious wakes, which the wait absorbs because it re-tests its own cond. All waits are
+interruptible and `-AX_ERESTARTSYS` is mapped to `-AX_EINTR` inside the file. The queue-based function that used to be called
+`ax_wait_until_ms` is now `ax_waitq_wait_cond_ms` (the name belongs to the axfs header). `Makefile.inc` builds `wait_bind.c`
+only when `kernel/fs/include/axfs/wait.h` exists; until L07's header is in the tree it is excluded from the kernel image.
+The lost-wakeup window inside the binder is closed by the same IRQ-off argument as above (ARGUED); the host test shows that the
+old check-then-sleep pattern loses a wakeup in the same schedule and that the binder does not.
