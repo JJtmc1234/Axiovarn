@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ax: config files, version pins, recovery snapshots
 
 Status: draft 2 (T012, phase 1, L12-W06), reconciled with W15 review report 1, FORMAT.md, TRANSACTIONS.md and LOGGING.md. Part of the `ax` package manager spec set.

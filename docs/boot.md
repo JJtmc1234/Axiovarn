@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Boot path (T001)
 
 Limine boots a minimal x86-64 kernel in QEMU. The kernel prints a banner on COM1. Everything here runs in QEMU only; no physical disk is touched (the only drive is the read-only ISO).

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ax repositories (DRAFT 3)
 
 Owner: L12-W03. Status: draft 3 (aligned with FORMAT.md 8e8a2810 and TRUST.md 49d51078); first draft for W11 (`axrepo.py`) and W08 (`axresolve.py`) to build on.

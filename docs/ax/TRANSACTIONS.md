@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ax transactions: install, remove, upgrade, rollback
 
 Status: draft 2 (L12-W05), reconciled with FORMAT.md (8e8a2810), TRUST.md (49d51078), CONFIG-SNAPSHOTS.md (3d3f9fdd) and UPDATES.md (e89c6095). Log events are defined in LOGGING.md. Config merge rules belong to CONFIG-SNAPSHOTS.md, signature checks and trust levels to TRUST.md, archive layout and hook names to FORMAT.md, service restart policy and pending state to UPDATES.md. Where this file and a sibling disagree, the owning sibling wins for its topic.
