@@ -5,7 +5,6 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | ID | Pri | State | Owner | Task |
 |---|---|---|---|---|
 | T002 | P0 | IN_PROGRESS | L02 | Makefile and Kconfig with defconfig, menuconfig, iso, run, debug, test, clean. make test still fails, boot-suite ISO and relative AXV_ISO fixes pending |
-| T004 | P0 | REVIEW | L08 | Automated QEMU boot test harness with serial log capture. Passes real kernel in UEFI and BIOS (7 of 7). Merge held for QEMU leak fixes |
 | T005 | P1 | IN_PROGRESS | L04 | Physical memory manager and page tables (0.0.2). Mapper and NX verified in QEMU on a trial tree (not yet a commit). Waiting for clean agent/L04-combo. pmm, aspace, heap host-tested only |
 | T006 | P1 | IN_PROGRESS | L04 | IDT, exceptions, APIC and timer (0.0.2). Slice 1 (GDT, IDT, exceptions) merged, not called from main.c. LAPIC, IOAPIC, timer pass in QEMU on trial tree only. Needs L06's arch_init call |
 | T007 | P1 | CLAIMED | L03 | Interactive serial and framebuffer console (0.0.2) |
