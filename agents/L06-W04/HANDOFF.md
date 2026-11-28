@@ -1,3 +1,4 @@
 # L06-W04 HANDOFF
 
-Nothing to hand off. No work started. TODO.md has T001 to T005, all AVAILABLE and unclaimed.
+scripts/run-qemu.sh is the QEMU/OVMF runner. See `scripts/run-qemu.sh --help`.
+TODO: run against build/axiovarn.iso once mkiso.sh and kernel exist; confirm banner on serial and debug-exit code.
