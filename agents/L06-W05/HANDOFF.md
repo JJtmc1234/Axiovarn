@@ -1,2 +1,2 @@
 # L06-W05 HANDOFF
-Nothing in progress. No work done yet; awaiting assignment from L06.
+Nothing in progress. Merged main; awaiting assignment from L06.
