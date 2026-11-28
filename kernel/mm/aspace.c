@@ -12,7 +12,9 @@
  * shared frames) are never freed and are shared by reference on clone.
  * Intermediate tables in the user half are always owned by the space.
  *
- * BSP only for now: the "current space" is one static, TODO per-CPU.
+ * The "active space" (what CR3 holds) is per CPU: one slot per CPU, see ACTIVE_SLOT below.
+ * A NULL slot means unknown/kernel (a fresh AP): ax_aspace_current() reports the kernel
+ * space and the first ax_aspace_switch_cpu() always writes CR3.
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -31,7 +33,29 @@ struct ax_aspace {
 };
 
 static struct ax_aspace kernel_as;
-static struct ax_aspace *current_as;
+
+/* Where the calling CPU's active space lives.
+ *  - AX_HOST_TEST: a fake array indexed by a settable fake cpu number, and a fake CR3 write.
+ *  - AX_ASPACE_PERCPU: the percpu block field (L04-W02 percpu3, `active_aspace`; defined once percpu is on main).
+ *  - default: one static, valid while only the BSP runs mm code (what main did before). */
+#if defined(AX_HOST_TEST)
+extern uint32_t ax_host_cpu(void);
+extern struct ax_aspace *ax_host_active_slot[];
+extern void ax_host_cr3_write(uint64_t root_phys);
+extern uint64_t ax_host_cr3_read(void);
+#define ax_read_cr3 ax_host_cr3_read   /* cpu.h's is a privileged instruction */
+#define ACTIVE_SLOT()  (&ax_host_active_slot[ax_host_cpu()])
+#define CR3_WRITE(v)   ax_host_cr3_write(v)
+#else
+#if defined(AX_ASPACE_PERCPU)
+#include <ax/percpu.h>
+#define ACTIVE_SLOT()  (&ax_percpu()->active_aspace)
+#else
+static struct ax_aspace *boot_active;
+#define ACTIVE_SLOT()  (&boot_active)
+#endif
+#define CR3_WRITE(v)   __asm__ volatile("mov %0, %%cr3" : : "r"(v) : "memory")
+#endif
 
 static uint64_t hhdm;  /* set by ax_paging_init; virt = phys + hhdm */
 
@@ -66,12 +90,17 @@ int ax_paging_init(uint64_t hhdm_offset)
 			return -12; /* -ENOMEM */
 		kernel_as.root[i] = t | AX_PTE_P | AX_PTE_W;
 	}
-	current_as = &kernel_as;
+	__atomic_store_n(ACTIVE_SLOT(), &kernel_as, __ATOMIC_RELAXED);
 	return 0;
 }
 
 struct ax_aspace *ax_aspace_kernel(void) { return &kernel_as; }
-struct ax_aspace *ax_aspace_current(void) { return current_as; }
+struct ax_aspace *ax_aspace_current(void)
+{
+	struct ax_aspace *a = __atomic_load_n(ACTIVE_SLOT(), __ATOMIC_RELAXED);
+	return a ? a : &kernel_as;
+}
+struct ax_aspace *ax_aspace_active(void) { return ax_aspace_current(); }
 uint64_t ax_aspace_root_phys(const struct ax_aspace *as) { return as->root_phys; }
 
 struct ax_aspace *ax_aspace_new(void)
@@ -117,8 +146,10 @@ void ax_aspace_destroy(struct ax_aspace *as)
 {
 	if (!as || as == &kernel_as)
 		return;
-	if (as == current_as)
-		ax_panic("ax_aspace_destroy: space is current");
+	/* Only THIS CPU's slot is checked. Caller guarantee for the other CPUs: see ax/paging.h
+	 * (a per-space active_cpus mask would go here once lazy CR3 / TLB shootdown exist). */
+	if (as == __atomic_load_n(ACTIVE_SLOT(), __ATOMIC_RELAXED))
+		ax_panic("ax_aspace_destroy: space is active on this CPU");
 	for (int i = 0; i < KERNEL_FIRST_SLOT; i++)
 		if (as->root[i] & AX_PTE_P)
 			free_table(ax_pte_get_phys(as->root[i], 0), 3);
@@ -185,11 +216,23 @@ fail:
 	return NULL;
 }
 
-void ax_aspace_switch(struct ax_aspace *as)
+/* Called by schedule() with IF=0 and scheduler locks held: it must not allocate, print, take or spin on
+ * any lock, sleep, touch user memory or panic; it reads only as->root_phys. The slot is written ONLY here,
+ * by its own CPU, BEFORE the CR3 write; other CPUs may read it (TLB shootdown) with a relaxed atomic load. */
+void ax_aspace_switch_cpu(struct ax_aspace *as)
 {
-	if (as == current_as)
+	struct ax_aspace **slot = ACTIVE_SLOT();
+	if (!as)
+		as = &kernel_as;
+	if (__atomic_load_n(slot, __ATOMIC_RELAXED) == as)
 		return;
+	/* Publish FIRST, then load CR3 (W05's shootdown design): a remote CPU changing a PTE of `as` between the
+	 * two sees the new slot and sends a (possibly spurious) IPI; the other order could skip it and leave a
+	 * stale translation. The barrier keeps the compiler from sinking the store below the CR3 write. */
+	__atomic_store_n(slot, as, __ATOMIC_RELAXED);
+	__asm__ volatile("" ::: "memory");
 	/* TODO W05's mm_cpu.c may provide the CR3 write; kept local until then. */
-	__asm__ volatile("mov %0, %%cr3" : : "r"(as->root_phys) : "memory");
-	current_as = as;
+	CR3_WRITE(as->root_phys);
 }
+
+void ax_aspace_switch(struct ax_aspace *as) { ax_aspace_switch_cpu(as); }

@@ -47,20 +47,30 @@ int ax_paging_init(uint64_t hhdm_offset);
 
 struct ax_aspace *ax_aspace_kernel(void);              /* never freed */
 struct ax_aspace *ax_aspace_new(void);                 /* kernel half shared; NULL on ENOMEM */
-void              ax_aspace_destroy(struct ax_aspace *as); /* frees owned frames and tables;
-                                                              must not be the current space */
+void              ax_aspace_destroy(struct ax_aspace *as); /* frees owned frames and tables.
+   Panics if `as` is the active space of the CALLING CPU. CALLER GUARANTEE for every other CPU: `as` is
+   not loaded in any CPU's CR3 (L05 stage 1: a CPU switches to the kernel space whenever it runs a thread
+   without a user space, so the reaper/parent destroys only after the exiting thread's CPU has switched
+   away). No per-space active_cpus/refcount exists yet; it arrives with lazy CR3 + TLB shootdown. */
 /* Duplicate `parent` for fork. v1 deep-copies every user frame; copy-on-write
  * will arrive behind this same call. Kernel half shared. NULL on ENOMEM.
  * Refcounting of address spaces is owned by the caller (L05 scheduler/process
  * code): this layer keeps no reference count, ax_aspace_destroy frees outright.
  * Frames whose leaf PTE has AX_PTE_OWNED (software bit 9) are copied (4 KiB and
  * 2 MiB leaves); non-owned frames are shared by reference. Owned 1 GiB leaves are
- * unsupported: clone returns NULL. Current-space tracking is a single static,
- * BSP only (TODO per-CPU). Implementation: kernel/mm/aspace.c (W02). */
+ * unsupported: clone returns NULL. Implementation: kernel/mm/aspace.c (W02). */
 struct ax_aspace *ax_aspace_clone(struct ax_aspace *parent);
 
+/* The active (CR3) space is per CPU. Never NULL after ax_paging_init (a CPU that never switched reports the kernel space). */
 struct ax_aspace *ax_aspace_current(void);             /* of the calling CPU */
-void              ax_aspace_switch(struct ax_aspace *as);  /* load CR3 (PCID later) */
+struct ax_aspace *ax_aspace_active(void);              /* same as ax_aspace_current() */
+/* Load `as` (NULL = the kernel space) into this CPU's CR3 unless it is already active here (PCID later).
+ * Precondition: IF=0 or preemption off (it is called from schedule()). It allocates nothing, prints nothing, takes
+ * no lock, never sleeps or panics, touches no user memory, and reads only as->root_phys. The per-CPU slot is
+ * written only here, by its own CPU, BEFORE the CR3 write (a remote PTE change in between can then only cause a spurious IPI); other CPUs may read it with a relaxed atomic load.
+ * ax_aspace_switch() is the older name, same behaviour. */
+void              ax_aspace_switch_cpu(struct ax_aspace *as);
+void              ax_aspace_switch(struct ax_aspace *as);
 uint64_t          ax_aspace_root_phys(const struct ax_aspace *as);  /* CR3 value */
 
 /* ---- mappings (addresses and lengths page aligned; return 0 or -errno) ---- */
