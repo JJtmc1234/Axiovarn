@@ -5,3 +5,4 @@ releases/*.iso
 agents/_prompts/
 agents/*.log
 agents/SESSIONS.tsv
+build/
