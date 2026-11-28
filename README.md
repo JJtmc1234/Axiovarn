@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Axiovarn
 
 Axiovarn is an original Unix-like operating system by Multiverse Enterprises, aiming to be a competitive daily-driver OS for ordinary users, gamers, developers, administrators, server operators and AI researchers. It was previously called Prometheus. Trademark clearance for the name is pending.
