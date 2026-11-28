@@ -4,5 +4,6 @@ image=../../fixtures/out/pass.img
 timeout=20
 expect_suites=fixture
 accel=tcg
+firmware=bios
 memory=64M
 smp=1

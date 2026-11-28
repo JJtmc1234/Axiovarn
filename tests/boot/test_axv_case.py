@@ -18,6 +18,16 @@ class T(unittest.TestCase):
         self.assertEqual(A.parse_case("name=x\nimage=a\n").firmware, "uefi")
         self.assertEqual(A.parse_case("name=x\nimage=a\nfirmware=bios\n").firmware, "bios")
 
+    def test_img_needs_bios(self):
+        self.bad("name=x\nimage=a.img\n", "BIOS boot sector images need firmware=bios")
+        self.bad("name=x\nimage=/p/A.IMG\nfirmware=uefi\n", "need firmware=bios")
+        self.assertEqual(A.parse_case("name=x\nimage=a.img\nfirmware=bios\n").firmware, "bios")
+        self.assertEqual(A.parse_case("name=x\nimage=a.iso\n").firmware, "uefi")
+
+    def test_fixture_cases_use_bios(self):
+        for c in A.load_cases(os.path.join(HERE, "cases", "fixtures")):
+            self.assertEqual(c.firmware, "bios", c.name)
+
     def test_full(self):
         c = A.parse_case("# c\n\nname=x\nimage=/tmp/a\ntimeout=5\nexpect_suites=a, b\naccel=tcg\nmemory=2G\nsmp=2\n")
         self.assertEqual((c.timeout, c.memory_mib, c.smp, c.expect_suites), (5, 2048, 2, ["a", "b"]))
@@ -60,7 +70,7 @@ class T(unittest.TestCase):
         self.assertTrue(cs[0].image.endswith("tests/boot/fixtures/out/pass.img"))
 
     def test_image_problem_hints(self):
-        fx = A.parse_case("name=x\nimage=%s/out/none.img\n" % A.FIXTURES_DIR)
+        fx = A.parse_case("name=x\nimage=%s/out/none.img\nfirmware=bios\n" % A.FIXTURES_DIR)
         self.assertIn("image not found", fx.image_problem())
         self.assertIn("tests/boot/fixtures/build.sh", fx.image_problem())
         iso = A.parse_case("name=x\nimage=/nonexistent/a.iso\n")
