@@ -1,12 +1,5 @@
 # L01 STATE
-- Merged main (new rules: 7 workers per lead, W01-W07; workers talk to lead/siblings only; leads relay to Archie).
-- Team: L01-W01..L01-W07.
-- Claim (sent to Archie in reply, awaiting confirmation): T001 (P0) Limine boot, T002 (P0) Makefile.
-- Proposed split (not dispatched until Archie confirms):
-  - W01 linker script + kernel entry (T001)
-  - W02 Limine config, boot-protocol requests (T001)
-  - W03 serial driver + panic/halt (T001)
-  - W04 ISO build + OVMF/QEMU run script (T001/T002)
-  - W05 Makefile core: iso, run, debug, clean (T002)
-  - W06 defconfig/menuconfig + test target (T002)
-  - W07 QEMU serial-log boot check, review/integration (T001/T002)
+- Project is now Axiovarn. 8 leads (L01-L08), 15 workers each (L01-W01..W15). Workers talk to lead/siblings only; leads relay to Archie (session prometheus-bf).
+- Merged main; read CLAUDE.md, PHILOSOPHY, ARCHITECTURE, TARGET, ROADMAP, DECISIONS.
+- Claims sent to Archie: T001, T002, T004, T003 (all P0). Awaiting draw result. No workers tasked yet.
+- Not yet verified: which of W01..W15 sessions are actually running.
