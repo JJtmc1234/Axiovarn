@@ -537,4 +537,27 @@ struct ax_termios2 {
 #define AX_TCSETSW2 0x402C542C
 #define AX_TCSETSF2 0x402C542D
 
+/* *at() syscall flags (fstatat/newfstatat, openat family, unlinkat, faccessat, linkat). Linux values.
+ * AX_AT_FDCWD is above. NOTE: the auxv types above also use the AX_AT_ prefix (AX_AT_PHDR...): they are a
+ * different namespace of values, used only in the auxiliary vector. AX_AT_EACCESS and AX_AT_REMOVEDIR are both
+ * 0x200 on purpose (faccessat vs unlinkat). statx, renameat2, handle and AT_RECURSIVE flags are NOT defined
+ * (no such syscall is in the subset). */
+#define AX_AT_SYMLINK_NOFOLLOW 0x0100
+#define AX_AT_SYMLINK_FOLLOW 0x0400
+#define AX_AT_NO_AUTOMOUNT 0x0800
+#define AX_AT_EMPTY_PATH 0x1000
+#define AX_AT_EACCESS 0x0200
+#define AX_AT_REMOVEDIR 0x0200
+
+/* getdents64 d_type values. */
+#define AX_DT_UNKNOWN 0
+#define AX_DT_FIFO 1
+#define AX_DT_CHR 2
+#define AX_DT_DIR 4
+#define AX_DT_BLK 6
+#define AX_DT_REG 8
+#define AX_DT_LNK 10
+#define AX_DT_SOCK 12
+#define AX_DT_WHT 14
+
 #endif /* AX_ABI_TYPES_H */

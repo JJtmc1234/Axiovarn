@@ -17,6 +17,7 @@
 #include <time.h>
 #include <sys/random.h>
 #include <sys/mman.h>
+#include <dirent.h>
 #include <termios.h>
 #include <sys/ioctl.h>
 #include <signal.h>
@@ -273,6 +274,23 @@ _Static_assert(AX_MSYNC_SYNC == MS_SYNC, "AX_MSYNC_SYNC vs glibc");
  * macros but leaves struct termios2 incomplete (it lives only in the kernel's asm/termbits.h, which clashes with
  * <termios.h>), so those are verified against the kernel uapi and an independent recomputation instead. */
 _Static_assert(AX_FIONBIO == FIONBIO && AX_FIOCLEX == FIOCLEX && AX_FIONCLEX == FIONCLEX, "AX_FIO ioctls vs glibc");
+
+/* *at flags and dirent d_type vs glibc <fcntl.h>/<dirent.h> */
+_Static_assert(AX_AT_SYMLINK_NOFOLLOW == AT_SYMLINK_NOFOLLOW, "AX_AT_SYMLINK_NOFOLLOW vs glibc");
+_Static_assert(AX_AT_SYMLINK_FOLLOW == AT_SYMLINK_FOLLOW, "AX_AT_SYMLINK_FOLLOW vs glibc");
+_Static_assert(AX_AT_NO_AUTOMOUNT == AT_NO_AUTOMOUNT, "AX_AT_NO_AUTOMOUNT vs glibc");
+_Static_assert(AX_AT_EMPTY_PATH == AT_EMPTY_PATH, "AX_AT_EMPTY_PATH vs glibc");
+_Static_assert(AX_AT_EACCESS == AT_EACCESS, "AX_AT_EACCESS vs glibc");
+_Static_assert(AX_AT_REMOVEDIR == AT_REMOVEDIR, "AX_AT_REMOVEDIR vs glibc");
+_Static_assert(AX_DT_UNKNOWN == DT_UNKNOWN, "AX_DT_UNKNOWN vs glibc");
+_Static_assert(AX_DT_FIFO == DT_FIFO, "AX_DT_FIFO vs glibc");
+_Static_assert(AX_DT_CHR == DT_CHR, "AX_DT_CHR vs glibc");
+_Static_assert(AX_DT_DIR == DT_DIR, "AX_DT_DIR vs glibc");
+_Static_assert(AX_DT_BLK == DT_BLK, "AX_DT_BLK vs glibc");
+_Static_assert(AX_DT_REG == DT_REG, "AX_DT_REG vs glibc");
+_Static_assert(AX_DT_LNK == DT_LNK, "AX_DT_LNK vs glibc");
+_Static_assert(AX_DT_SOCK == DT_SOCK, "AX_DT_SOCK vs glibc");
+_Static_assert(AX_DT_WHT == DT_WHT, "AX_DT_WHT vs glibc");
 
 static int pass, fail;
 static void t(const char *n, int ok) { printf("AXV-TEST %s abi_libc.%s\n", ok ? "PASS" : "FAIL", n); ok ? pass++ : fail++; }

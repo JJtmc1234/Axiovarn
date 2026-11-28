@@ -166,6 +166,15 @@ doc = os.path.join(root, "docs/SYSCALL-ABI.md")
 m = re.search(r"\((\d+) now", read(doc)) if os.path.exists(doc) else None
 case("doc_entry_count_matches_header", bool(m) and int(m.group(1)) == len(sysc), f"docs/SYSCALL-ABI.md says {m.group(1) if m else None}, header has {len(sysc)}")
 
+# *at flags (vs linux/fcntl.h text) and dirent d_type (vs glibc dirent.h enum text).
+AT_NAMES = {"AT_SYMLINK_NOFOLLOW", "AT_SYMLINK_FOLLOW", "AT_NO_AUTOMOUNT", "AT_EMPTY_PATH", "AT_EACCESS", "AT_REMOVEDIR"}
+at_ours = {n: v for n, v in ours("AT_").items() if n in AT_NAMES}
+at_host = {n: v for n, v in hostdefs("/usr/include/linux/fcntl.h", "AT_").items() if n in AT_NAMES}
+case("at_flags_match_host", set(at_ours) == AT_NAMES and at_ours == {n: at_host.get(n) for n in AT_NAMES}, f"ours {at_ours} host {at_host}")
+dt_ours = {n: int(v) for n, v in re.findall(r"^#define AX_DT_(\w+)\s+(\d+)\s*$", htext, re.M)}
+dt_host = {n: int(v) for n, v in re.findall(r"^\s*DT_(\w+)\s*=\s*(\d+)", read("/usr/include/dirent.h"), re.M)} if os.path.exists("/usr/include/dirent.h") else {}
+case("dt_types_match_glibc_dirent_h", len(dt_ours) == 9 and dt_ours == dt_host, f"ours {dt_ours} host {dt_host}")
+
 # W05 interactive dash trace (docs/SHELL-DECISION.md on agent/L05-W05 5380f04): every syscall must be in the subset.
 TRACE = ("arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid "
          "getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend "

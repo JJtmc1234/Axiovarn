@@ -395,6 +395,13 @@ OFF(struct ax_termios2, struct termios2, c_ispeed, c_ispeed); OFF(struct ax_term
 VAL(AX_TCGETS2, TCGETS2); VAL(AX_TCSETS2, TCSETS2); VAL(AX_TCSETSW2, TCSETSW2); VAL(AX_TCSETSF2, TCSETSF2);
 _Static_assert(_IOC_SIZE(AX_TCGETS2) == sizeof(struct ax_termios2), "TCGETS2 encodes the termios2 size");
 
+VAL(AX_AT_SYMLINK_NOFOLLOW, AT_SYMLINK_NOFOLLOW);
+VAL(AX_AT_SYMLINK_FOLLOW, AT_SYMLINK_FOLLOW);
+VAL(AX_AT_NO_AUTOMOUNT, AT_NO_AUTOMOUNT);
+VAL(AX_AT_EMPTY_PATH, AT_EMPTY_PATH);
+VAL(AX_AT_EACCESS, AT_EACCESS);
+VAL(AX_AT_REMOVEDIR, AT_REMOVEDIR);
+
 /* DRAFT ax_procinfo: no Linux counterpart, so fixed expected values. */
 _Static_assert(sizeof(struct ax_procinfo) == 80, "ax_procinfo size");
 _Static_assert(offsetof(struct ax_procinfo, pid) == 4 && offsetof(struct ax_procinfo, state) == 20 &&

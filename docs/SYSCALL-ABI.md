@@ -116,3 +116,8 @@ Which of these a user program passes: dash on the host issued only `TIOCGPGRP` (
 Contract (from W11) for the first, single-threaded version:
 - `tkill(tid, sig)`: `tid <= 0` or `sig` outside 0..64 -> -AX_EINVAL; no live process with `pid == tid` -> -AX_ESRCH; permission as for `kill` (caller uid equals target uid, or caller uid 0) else -AX_EPERM; `sig == 0` is an existence/permission probe and delivers nothing.
 - `tgkill(tgid, tid, sig)`: `tgid <= 0` or `tid <= 0` -> -AX_EINVAL; -AX_ESRCH unless a live process has `pid == tid` and `tgid == tid`; then as `tkill`. Real thread ids (CLONE_THREAD) are a later phase.
+
+## *at flags and d_type
+`AX_AT_SYMLINK_NOFOLLOW` 0x100, `AX_AT_EACCESS` 0x200, `AX_AT_REMOVEDIR` 0x200, `AX_AT_SYMLINK_FOLLOW` 0x400, `AX_AT_NO_AUTOMOUNT` 0x800, `AX_AT_EMPTY_PATH` 0x1000 (`AX_AT_FDCWD` -100 already existed). EACCESS and REMOVEDIR share 0x200 on purpose (faccessat vs unlinkat). The auxv types `AX_AT_PHDR`.. share the `AX_AT_` prefix but are a separate value space. statx sync flags, `AT_RECURSIVE`, renameat2 and handle flags are NOT defined (no such syscall in the subset). W10's `#ifndef` fallbacks in `syscall_dispatch.h` for `AX_AT_SYMLINK_NOFOLLOW`, `AX_AT_NO_AUTOMOUNT` and `AX_AT_EMPTY_PATH` are now superseded: abi_types.h owns those three names.
+`AX_DT_UNKNOWN` 0, `FIFO` 1, `CHR` 2, `DIR` 4, `BLK` 6, `REG` 8, `LNK` 10, `SOCK` 12, `WHT` 14. `struct ax_dirent64` offsets 0/8/16/18/19 are asserted as literals as well as against glibc.
+Verified: AT_* against `linux/fcntl.h` (kernel uapi text, by name) and glibc `<fcntl.h>`; DT_* against glibc `<dirent.h>` (no kernel uapi header defines them, so two sources: glibc compile and the text parse); dirent layout against glibc plus literals.
