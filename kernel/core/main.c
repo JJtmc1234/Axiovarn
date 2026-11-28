@@ -11,6 +11,7 @@
 #include <ax/sched_boot.h>
 #endif
 #include <ax/klog.h>
+#include <ax/pci.h>
 #include <ax/boot.h>
 #include <ax/boot_requests.h>
 #include <ax/fb.h>
@@ -57,7 +58,11 @@ void kmain(void)
 	ax_sched_boot_init();
 #endif
 	console_bringup();
+	ax_pci_init();                  /* T022 (L01): after mm bring-up (ECAM needs mapping, else legacy 0xCF8); never fatal */
 	bootcheck_run();
+#ifdef AX_BOOT_TEST
+	(void)ax_pci_selftest();        /* prints AXV-TEST pci suite; failures show in its END line */
+#endif
 #ifdef CONFIG_KLOG_DEBUG
 	klog_dump_json();
 #endif
