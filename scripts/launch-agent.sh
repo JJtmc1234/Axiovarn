@@ -1,26 +1,39 @@
 #!/usr/bin/env bash
-# usage: launch-agent.sh ID WORKSPACE   (ID like L01 or L01-W01)
+# usage: launch-agent.sh ID [foot|alacritty]
+# Reads agents/SESSIONS.tsv. Resumes the saved Claude session if there is one, else starts fresh.
 set -euo pipefail
-id=$1; ws=$2
-root=$HOME/Projects/Prometheus
-wt=$root/.worktrees/$id
+id=$1; term=${2:-foot}
+root=/home/jj/Projects/Prometheus
+IFS=$'\t' read -r _ sid wt ws < <(awk -F'\t' -v i="$id" '$1==i' "$root/agents/SESSIONS.tsv")
+[ -n "${wt:-}" ] || { echo "no registry row for $id" >&2; exit 1; }
 [ -d "$wt" ] || git -C "$root" worktree add -q -b "agent/$id" "$wt" main
-mkdir -p "$wt/agents/$id"
+mkdir -p "$wt/agents/$id" "$root/agents/_prompts"
 lead=${id%%-*}
 if [[ $id == *-W* ]]; then
   role="worker $id under lead $lead"
-  extra="Wait for your lead $lead to assign work. Until then read the docs, then talk to siblings or Archie if needed. Do not message leads directly."
+  extra="Talk to your lead $lead and your siblings under $lead. Do not message Archie. Your lead relays anything for Archie."
 else
   role="lead $id"
-  extra="Pick an AVAILABLE task in TODO.md and send Archie a claim. After Archie confirms, split it among your 15 workers ($lead-W01 to $lead-W15)."
+  extra="Your team is $lead-W01 to $lead-W15. Claim AVAILABLE tasks in TODO.md through Archie, then split them among your 15 workers."
 fi
-prompt="You are $role of Project Prometheus. Your worktree is $wt on branch agent/$id. Read CLAUDE.md, docs/ORGANIZATION.md and TODO.md first. Keep agents/$id/STATE.md current. $extra"
-mkdir -p "$root/agents/_prompts"; printf '%s\n' "$prompt" > "$root/agents/_prompts/$id.txt"
+fresh="You are $role of Axiovarn. Your worktree is $wt on branch agent/$id. Read CLAUDE.md, docs/ORGANIZATION.md and TODO.md first. Keep agents/$id/STATE.md current. $extra"
+resume="Archie here. Your terminal was restarted and your session resumed, so carry on from where you were. Updates from JJ: the organization is now 8 leads with 15 workers each (L01 to L08, W01 to W15). Workers talk to their lead and siblings, never to Archie. Leads relay to Archie. Run git merge main in your worktree to get the new CLAUDE.md and docs. The project is now called Axiovarn. Atlas (ChatGPT) is the Chief Planning Officer, parallel to Archie. Workers: your lead will relay new instructions. $extra"
+if [ "$sid" != "-" ]; then
+  printf '%s\n' "$resume" > "$root/agents/_prompts/$id.txt"; resumeflag="--resume $sid"
+else
+  printf '%s\n' "$fresh" > "$root/agents/_prompts/$id.txt"; resumeflag=""
+fi
 run=$root/agents/_prompts/$id.run.sh
 cat > "$run" <<RUN
 #!/usr/bin/env bash
 cd $wt
-exec claude --model sonnet --advisor opus --name $id --permission-mode auto "\$(cat $root/agents/_prompts/$id.txt)"
+exec claude $resumeflag --model sonnet --advisor opus --settings '{"enabledPlugins":{"progress-bar@progress-bar":false}}' --name $id --permission-mode auto "\$(cat $root/agents/_prompts/$id.txt)"
 RUN
 chmod +x "$run"
-hyprctl dispatch "hl.dsp.exec_cmd(\"[workspace $ws silent] alacritty --title $id --class prom-$id -e $run\")" >/dev/null
+if [ "$term" = foot ]; then
+  pgrep -x foot >/dev/null || { hyprctl dispatch 'hl.dsp.exec_cmd("foot --server")' >/dev/null; sleep 1; }
+  cmd="footclient --no-wait -a prom-$id -T $id -D $wt $run"
+else
+  cmd="alacritty --title $id --class prom-$id --working-directory $wt -e $run"
+fi
+hyprctl dispatch "hl.dsp.exec_cmd(\"[workspace $ws silent] $cmd\")" >/dev/null
