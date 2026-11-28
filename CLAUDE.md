@@ -11,7 +11,7 @@ The project folder on Mother is still `~/Projects/Prometheus` so that git worktr
 - Atlas and Archie are parallel and neither outranks the other. Atlas proposes, JJ approves, Archie coordinates implementation. Disagreements go to QUESTIONS.md with evidence.
 
 ## Workforce
-Archie plus 8 leads (L01 to L08) plus 120 workers (L01-W01 to L08-W15), 15 per lead. 129 Claude sessions. Sonnet with the built-in Opus advisor.
+Archie plus 16 leads (L01 to L16) plus 240 workers (L01-W01 to L16-W15), 15 per lead. 257 Claude sessions. Sonnet with the built-in Opus advisor.
 
 ## Rules for every agent
 - Read this file, docs/ORGANIZATION.md, docs/PHILOSOPHY.md and TODO.md before you start.

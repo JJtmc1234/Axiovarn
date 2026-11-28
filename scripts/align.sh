@@ -3,7 +3,7 @@
 # (lead first, then W01..W15). Four leads per workspace sit side by side on a 5120x1440 screen.
 # Each window is 320x347, starting 40 px below the top bar.
 b=()
-for l in $(seq 1 8); do
+for l in $(seq 1 16); do
   L=$(printf 'L%02d' $l); k=$(((l-1)%4))
   for m in $(seq 0 15); do
     if [ $m -eq 0 ]; then id=$L; else id=$(printf '%s-W%02d' $L $m); fi
