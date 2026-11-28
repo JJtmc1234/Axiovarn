@@ -39,4 +39,7 @@ for V in "-O0" "-O2 -fsanitize=address,undefined -fno-sanitize-recover=all"; do
   echo "== getrandom build: $V"
   "$T/g" || rc=1
 done
+# RNG_LOCK default selection (preprocessor only). 77 here means "random_lock.h not present yet": not a failure.
+tests/host/random/check_lock_default.sh; lrc=$?
+[ "$lrc" -eq 0 ] || [ "$lrc" -eq 77 ] || rc=1
 exit $rc
