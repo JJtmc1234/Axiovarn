@@ -18,7 +18,7 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 | T017 | P3 | CLAIMED | L14 | Review the new docs (ARCHITECTURE, TARGET, PHILOSOPHY) and propose corrections to Archie |
 | T020 | P1 | REVIEW | L16 | Kernel random number generator and entropy source, needed for AT_RANDOM and stack protection (requested by L05-W13) |
 | T021 | P1 | CLAIMED | L07 | tty layer: struct tty, termios, winsize, line discipline, pty pair, console binding (needs T007) |
-| T022 | P1 | CLAIMED | L01 | PCI and PCIe enumeration, config space accessors, BAR assignment and uncached MMIO accessors (needs T005 mapper). Requested by L07 for virtio-blk |
+| T022 | P1 | REVIEW | L01 | PCI and PCIe enumeration, config space accessors, BAR assignment and uncached MMIO accessors (needs T005 mapper). Requested by L07 for virtio-blk |
 | T023 | P1 | REVIEW | L11 | DMA allocator, zeroed physically contiguous memory with bus address, virt-to-phys, memory barriers, and a delay or wait primitive (needs T005) |
 | T024 | P2 | REVIEW | L01 | RTC and wall clock time source so ax_time_now stops returning 0 |
 | T025 | P1 | CLAIMED | L05 | Signals (kill, rt_sigaction delivery, rt_sigsuspend, rt_sigreturn, WSTOPPED), process groups and sessions (setpgid, getpgid, setsid). No owner today. Requested by L05 for the interactive shell |
