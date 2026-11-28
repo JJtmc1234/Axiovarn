@@ -1,0 +1,255 @@
+/* SPDX-License-Identifier: MIT */
+/* AXSRC: kernel/drivers/usb/xhci_core.c kernel/drivers/usb/xhci_ring.c kernel/drivers/usb/xhci_port.c */
+/* AXFLAGS: -Ikernel/drivers/usb -Wno-unused-parameter */
+/* MOCK: xhci_port.c (W07) running on the real xhci_core.c (W05) and xhci_ring.c (W06) against W08's fake xHCI
+ * (fakexhci.c, written from the spec, not from this driver). The fake is software, not hardware.
+ * Built by tests/host/xhci/run.sh. Guest memory: host memory with phys == virt below 4 GiB. */
+#include "fakexhci.h"
+#include "fbtest.h"
+#include <ax/xhci.h>
+#include <ax/dma.h>
+#include <ax/log.h>
+#include "xhci_core.h"
+#include "xhci_ring.h"
+#include <stdarg.h>
+#include <string.h>
+#include <sys/mman.h>
+
+/* ---- shims for the kernel names the three sources use ---- */
+static int n_warn, n_info; static char last_warn[256];
+void printk(const char *f, ...) { (void)f; }
+void ax_log(int level, const char *fmt, ...)
+{
+	va_list ap; char b[256];
+	va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
+	if (level <= AX_LOG_WARN) { n_warn++; snprintf(last_warn, sizeof last_warn, "%s", b); } else n_info++;
+	if (getenv("XHCI_TEST_VERBOSE")) printf("    log[%d] %s\n", level, b);
+}
+static struct fakexhci *FX_CUR;
+void ax_udelay(uint32_t us) { if (FX_CUR) fx_advance(FX_CUR, us); }
+void ax_mmio_unmap(void *v, size_t l) { (void)v; (void)l; }
+const struct ax_pci_dev *ax_pci_find_class(u32 c, u32 m, int n) { (void)c; (void)m; (void)n; return NULL; }
+int ax_pci_enable(const struct ax_pci_dev *d, u16 b) { (void)d; (void)b; return 0; }
+void *ax_pci_map_bar(const struct ax_pci_dev *d, int b) { (void)d; (void)b; return NULL; }
+uint64_t ax_phys_to_bus(uint64_t p) { return p; }
+
+#define ARENA (8u << 20)
+static uint8_t *arena; static size_t used; static int live, bad_free;
+static struct blk { void *v; size_t sz; int live; } blks[128]; static int nblk;
+void *ax_dma_alloc_flags(size_t size, size_t align, uint32_t flags, uint64_t *phys)
+{
+	size_t off = (used + 65535) & ~(size_t)65535, rounded = (size + 4095) & ~(size_t)4095;
+	(void)align; (void)flags;
+	if (off + rounded > ARENA || nblk >= 128) return NULL;
+	used = off + rounded; memset(arena + off, 0, size);
+	blks[nblk++] = (struct blk){ arena + off, size, 1 }; live++;
+	*phys = (uint64_t)(uintptr_t)(arena + off);
+	return arena + off;
+}
+void *ax_dma_alloc(size_t s, size_t a, uint64_t *p) { return ax_dma_alloc_flags(s, a, 0, p); }
+void ax_dma_free(void *v, size_t size)
+{
+	int i;
+	for (i = 0; i < nblk; i++) if (blks[i].v == v && blks[i].live) { if (blks[i].sz != size) bad_free++; blks[i].live = 0; live--; return; }
+	bad_free++;
+}
+
+static struct ax_xhci X; static struct ax_xhci_hw HW; static struct fx_cfg CFG; static int up;
+static const uint8_t KBD[18] = { 18, 1, 0x00, 0x02, 0, 0, 0, 64, 0x6d, 0x04, 0x2b, 0xc5, 0x10, 0x03, 1, 2, 0, 1 };
+static uint8_t desc_for(uint8_t mps0, uint8_t cls, uint16_t vid, uint16_t pid, uint8_t *d)
+{
+	memcpy(d, KBD, 18); d[7] = mps0; d[4] = cls; d[8] = (uint8_t)vid; d[9] = (uint8_t)(vid >> 8); d[10] = (uint8_t)pid; d[11] = (uint8_t)(pid >> 8);
+	return 18;
+}
+static void world(const struct fx_cfg *cfg)
+{
+	FX_CUR = NULL; used = 0; live = 0; bad_free = 0; nblk = 0; memset(blks, 0, sizeof blks); n_warn = n_info = 0; up = 0;
+	FX_CUR = fx_new(cfg); fx_set_phys_map(FX_CUR, fx_phys_identity, NULL);
+	HW = fx_hw(FX_CUR);
+	memset(&X, 0, sizeof X); X.hw = &HW; X.mmio_len = 0x10000;
+}
+/* bring the controller up with whatever is attached; returns xhci_bringup's result */
+static int bring(void) { int r = xhci_bringup(&X); up = (r == 0); return r; }
+static void done(void)
+{
+	if (up) { xhci_ports_free(&X); xhci_rings_free(&X); }
+	xhci_core_teardown(&X); fx_free(FX_CUR); FX_CUR = NULL;
+}
+static void clean(void)
+{
+	const struct fx_stats *st = fx_get_stats(FX_CUR);
+	CHECK_EQ(st->bad_width, 0); CHECK_EQ(st->bad_offset, 0); CHECK_EQ(st->violations, 0);
+	CHECK_EQ(st->port_disable_writes, 0);
+	if (st->violations) printf("  model: %s\n", fx_violation(FX_CUR, 0));
+}
+#define SUITE(n) printf("MOCK TEST %s (fake xHCI model, not hardware)\n", n)
+#define NOINFO(n) do { struct ax_usb_devinfo _d; CHECK_EQ(ax_xhci_dev_info((n), &_d), -1); } while (0)
+
+static void t_no_device(void)
+{
+	SUITE("no device attached"); fx_cfg_default(&CFG); world(&CFG);
+	CHECK_EQ(bring(), 0); CHECK_EQ(ax_xhci_port_count(), 4); NOINFO(0); NOINFO(3); NOINFO(4); NOINFO(-1);
+	CHECK_EQ(ax_xhci_dev_info(0, NULL), -1);
+	CHECK_EQ(fx_get_stats(FX_CUR)->doorbell_slot, 0); CHECK_EQ(n_warn, 0);
+	clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
+}
+
+static void t_good(int ctx64)
+{
+	struct ax_usb_devinfo d; uint8_t desc[18]; const struct fx_addr_record *a;
+	printf("MOCK TEST good devices, %d-byte contexts (fake xHCI model, not hardware)\n", ctx64 ? 64 : 32);
+	fx_cfg_default(&CFG); CFG.ctx64 = ctx64; world(&CFG);
+	desc_for(64, 0, 0x046d, 0xc52b, desc); fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc);
+	desc_for(9, 9, 0x1234, 0x5678, desc); fx_port_attach(FX_CUR, 3, FX_SPEED_SUPER, desc);
+	desc_for(8, 3, 0xabcd, 0x0001, desc); fx_port_attach(FX_CUR, 4, FX_SPEED_LOW, desc);
+	CHECK_EQ(bring(), 0); CHECK_EQ(n_warn, 0);
+	NOINFO(0);
+	CHECK_EQ(ax_xhci_dev_info(1, &d), 0);
+	CHECK_EQ(d.port, 2); CHECK_EQ(d.speed, 3); CHECK_EQ(d.vendor, 0x046d); CHECK_EQ(d.product, 0xc52b); CHECK_EQ(d.dev_class, 0);
+	CHECK_EQ(d.max_packet0, 64); CHECK(d.valid); CHECK(d.slot_id >= 1 && d.slot_id <= 8);
+	CHECK_EQ(fx_slot_state(FX_CUR, d.slot_id), 2);                   /* addressed */
+	CHECK_EQ(ax_xhci_dev_info(2, &d), 0); CHECK_EQ(d.speed, 4); CHECK_EQ(d.vendor, 0x1234); CHECK_EQ(d.dev_class, 9); CHECK_EQ(d.max_packet0, 9);
+	CHECK_EQ(ax_xhci_dev_info(3, &d), 0); CHECK_EQ(d.speed, 2); CHECK_EQ(d.product, 1); CHECK_EQ(d.dev_class, 3);
+	CHECK_EQ(fx_addr_count(FX_CUR), 3);
+	a = fx_addr_get(FX_CUR, 0);
+	CHECK(a != NULL);
+	if (a) {
+		CHECK_EQ(a->root_hub_port, 2); CHECK_EQ(a->speed, 3); CHECK_EQ(a->route_string, 0); CHECK_EQ(a->context_entries, 1);
+		CHECK_EQ(a->ep_type, 4); CHECK_EQ(a->cerr, 3); CHECK_EQ(a->max_packet, 64); CHECK_EQ(a->dcs, 1);
+		CHECK_EQ(a->add_flags, 3); CHECK_EQ(a->drop_flags, 0); CHECK_EQ(a->bsr, 0); CHECK_EQ(a->result, FX_CC_SUCCESS);
+		CHECK(a->tr_dequeue != 0);
+	}
+	a = fx_addr_get(FX_CUR, 1); if (a) { CHECK_EQ(a->root_hub_port, 3); CHECK_EQ(a->speed, 4); CHECK_EQ(a->max_packet, 512); }
+	a = fx_addr_get(FX_CUR, 2); if (a) { CHECK_EQ(a->root_hub_port, 4); CHECK_EQ(a->speed, 2); CHECK_EQ(a->max_packet, 8); }
+	clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);   /* teardown frees every ring and context */
+}
+
+static void t_reset(void)
+{
+	uint8_t desc[18]; int k, modes[2] = { FX_PR_NEVER, FX_PR_FAIL };
+	for (k = 0; k < 2; k++) {
+		printf("MOCK TEST port reset mode %d (fake xHCI model, not hardware)\n", modes[k]);
+		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+		fx_port_set_reset(FX_CUR, 1, modes[k], 50000);
+		CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1);
+		CHECK_EQ(fx_get_stats(FX_CUR)->doorbell_slot, 0);               /* no slot was ever enabled */
+		CHECK(fx_now_us(FX_CUR) < 5000000);                            /* bounded: not an endless wait */
+		clean(); done(); CHECK_EQ(live, 0);
+	}
+}
+
+static void t_cmd_fail(void)
+{
+	uint8_t desc[18]; int k;
+	struct { unsigned type; int cc; const char *name; } c[] = {
+		{ FX_TRB_CMD_ENABLE_SLOT, FX_CC_NO_SLOTS, "Enable Slot cc 9" },
+		{ FX_TRB_CMD_ADDRESS_DEVICE, FX_CC_USB_TRANSACTION, "Address Device cc 4" },
+		{ FX_TRB_CMD_ADDRESS_DEVICE, FX_CC_CONTEXT_STATE, "Address Device cc 19" },
+	};
+	for (k = 0; k < 3; k++) {
+		printf("MOCK TEST %s (fake xHCI model, not hardware)\n", c[k].name);
+		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+		fx_script_cmd(FX_CUR, c[k].type, (enum fx_cc)c[k].cc, 1);
+		CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1);
+		CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0);                      /* a half-set-up slot is disabled again */
+		clean(); done(); CHECK_EQ(live, 0);
+	}
+}
+
+static void t_bad_slot_id(void)
+{
+	uint8_t desc[18]; uint8_t ids[2] = { 0, 200 }; int k;
+	for (k = 0; k < 2; k++) {
+		printf("MOCK TEST Enable Slot returns slot id %u (fake xHCI model, not hardware)\n", ids[k]);
+		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+		fx_script_slot_id(FX_CUR, ids[k]);
+		CHECK_EQ(bring(), 0); NOINFO(0); CHECK(n_warn >= 1);
+		CHECK_EQ(fx_addr_count(FX_CUR), 0);                            /* never got as far as Address Device */
+		clean(); done(); CHECK_EQ(live, 0);
+	}
+}
+
+static void t_short_and_stall(void)
+{
+	uint8_t desc[18]; int k; uint8_t lens[3] = { 4, 12, 17 };
+	for (k = 0; k < 3; k++) {
+		printf("MOCK TEST device sends only %u descriptor bytes (fake xHCI model, not hardware)\n", lens[k]);
+		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+		fx_port_set_desc_len(FX_CUR, 1, lens[k]);
+		CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0);
+		clean(); done(); CHECK_EQ(live, 0);
+	}
+	{
+		int n; for (n = 0; n <= 1; n++) {
+			printf("MOCK TEST device stalls after %d control requests (fake xHCI model, not hardware)\n", n);
+			fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+			fx_port_set_stall_after(FX_CUR, 1, n);
+			CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0);
+			clean(); done(); CHECK_EQ(live, 0);
+		}
+	}
+}
+
+static void t_xfer_faults(void)
+{
+	uint8_t desc[18]; int k;
+	struct { enum fx_fault f; uint64_t arg; const char *name; } c[] = {
+		{ FX_F_NO_XFER_EVENT, 0, "transfer event never arrives" },
+		{ FX_F_EVENT_PTR, 0x1234, "transfer event for an unknown TRB" },
+	};
+	for (k = 0; k < 2; k++) {
+		printf("MOCK TEST %s (fake xHCI model, not hardware)\n", c[k].name);
+		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+		CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+		fx_fault(FX_CUR, c[k].f, c[k].arg, 1);
+		xhci_enumerate_ports(&X);
+		NOINFO(0); CHECK(n_warn >= 1); CHECK_EQ(fx_slot_enabled(FX_CUR, 1), 0);
+		clean(); done(); CHECK_EQ(live, 0);
+	}
+	printf("MOCK TEST transfer completion code error (fake xHCI model, not hardware)\n");
+	fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+	CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+	fx_script_xfer(FX_CUR, FX_CC_USB_TRANSACTION, 1);
+	xhci_enumerate_ports(&X); NOINFO(0); CHECK_EQ(n_warn, 1); clean(); done(); CHECK_EQ(live, 0);
+}
+
+static void t_mps_update(void)
+{
+	struct ax_usb_devinfo d; uint8_t desc[18]; const struct fx_addr_record *a;
+	SUITE("full-speed device with 16-byte EP0 packets: Evaluate Context");
+	fx_cfg_default(&CFG); world(&CFG); desc_for(16, 0, 0x1111, 0x2222, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_FULL, desc);
+	CHECK_EQ(bring(), 0); CHECK_EQ(ax_xhci_dev_info(0, &d), 0); CHECK_EQ(d.max_packet0, 16); CHECK_EQ(d.vendor, 0x1111);
+	CHECK_EQ(n_warn, 0); a = fx_addr_get(FX_CUR, 0); if (a) CHECK_EQ(a->max_packet, 8);   /* default at Address Device */
+	clean(); done();
+	SUITE("invalid bMaxPacketSize0 for the speed");
+	fx_cfg_default(&CFG); world(&CFG); desc_for(12, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+	CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); clean(); done(); CHECK_EQ(live, 0);
+}
+
+static void t_multi(void)
+{
+	struct ax_usb_devinfo d; uint8_t desc[18];
+	SUITE("multiple ports, mixed outcomes"); fx_cfg_default(&CFG); CFG.max_ports = 8; world(&CFG);
+	desc_for(64, 0, 0x0001, 0x0001, desc); fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc);
+	fx_port_attach(FX_CUR, 3, FX_SPEED_HIGH, desc); fx_port_set_reset(FX_CUR, 3, FX_PR_NEVER, 50000);
+	desc_for(8, 0, 0x0002, 0x0002, desc); fx_port_attach(FX_CUR, 5, FX_SPEED_LOW, desc);
+	desc_for(9, 0, 0x0003, 0x0003, desc); fx_port_attach(FX_CUR, 8, FX_SPEED_SUPER, desc);
+	CHECK_EQ(bring(), 0); CHECK_EQ(ax_xhci_port_count(), 8);
+	CHECK_EQ(n_warn, 1);                                              /* exactly one line, for the stuck port */
+	NOINFO(0); NOINFO(2); NOINFO(3); NOINFO(5); NOINFO(6);
+	CHECK_EQ(ax_xhci_dev_info(1, &d), 0); CHECK_EQ(d.vendor, 1);
+	CHECK_EQ(ax_xhci_dev_info(4, &d), 0); CHECK_EQ(d.vendor, 2);
+	CHECK_EQ(ax_xhci_dev_info(7, &d), 0); CHECK_EQ(d.vendor, 3); CHECK_EQ(d.port, 8);
+	CHECK_EQ(fx_addr_count(FX_CUR), 3);
+	clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
+}
+
+int main(void)
+{
+	printf("MOCK TEST xhci_port on the real core and ring code over W08's fakexhci\n");
+	arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+	CHECK(arena != MAP_FAILED);
+	t_no_device(); t_good(0); t_good(1); t_reset(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults();
+	t_mps_update(); t_multi();
+	return FBT_END();
+}

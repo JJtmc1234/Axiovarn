@@ -69,12 +69,12 @@ static int port_reset(struct ax_xhci *x, int i, u32 *speed)
 		xhci_delay_us(x, POWER_ON_MS * 1000u);
 		v = xhci_portsc_rd(x, i);
 		if (!(v & PORTSC_PP)) {
-			ax_log(AX_LOG_WARN, "xhci: port %d: power on did not stick\n", i + 1);
+			ax_log(AX_LOG_WARN, "xhci: port %d: power on did not stick", i + 1);
 			return -1;
 		}
 	}
 	if (!(v & PORTSC_CCS)) {
-		ax_log(AX_LOG_INFO, "xhci: port %d: empty\n", i + 1);
+		ax_log(AX_LOG_INFO, "xhci: port %d: empty", i + 1);
 		return 1;
 	}
 	/* acknowledge stale change bits (write back only the ones we saw set; never PED) */
@@ -87,7 +87,7 @@ static int port_reset(struct ax_xhci *x, int i, u32 *speed)
 		xhci_portsc_update(x, i, rst, 0);
 	}
 	if (!xhci_wait32(x, xhci_portsc_off(x, i), PORTSC_PRC, PORTSC_PRC, XHCI_MS(RESET_TIMEOUT_MS))) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: reset did not complete in %u ms\n", i + 1, RESET_TIMEOUT_MS);
+		ax_log(AX_LOG_WARN, "xhci: port %d: reset did not complete in %u ms", i + 1, RESET_TIMEOUT_MS);
 		return -1;
 	}
 	v = xhci_portsc_rd(x, i);
@@ -95,20 +95,20 @@ static int port_reset(struct ax_xhci *x, int i, u32 *speed)
 	xhci_delay_us(x, RESET_RECOVERY_US);
 	v = xhci_portsc_rd(x, i);
 	if (!(v & PORTSC_CCS)) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: device gone after reset\n", i + 1);
+		ax_log(AX_LOG_WARN, "xhci: port %d: device gone after reset", i + 1);
 		return -1;
 	}
 	if (!(v & PORTSC_PED)) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: port not enabled after reset (PORTSC=0x%x)\n", i + 1, v);
+		ax_log(AX_LOG_WARN, "xhci: port %d: port not enabled after reset (PORTSC=0x%x)", i + 1, v);
 		return -1;
 	}
 	if (PORTSC_PLS(v) != PLS_U0) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: link state %u after reset, want U0\n", i + 1, PORTSC_PLS(v));
+		ax_log(AX_LOG_WARN, "xhci: port %d: link state %u after reset, want U0", i + 1, PORTSC_PLS(v));
 		return -1;
 	}
 	*speed = PORTSC_SPEED(v);
 	if (*speed < 1 || *speed > 5) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: unknown speed id %u\n", i + 1, *speed);
+		ax_log(AX_LOG_WARN, "xhci: port %d: unknown speed id %u", i + 1, *speed);
 		return -1;
 	}
 	return 0;
@@ -154,12 +154,12 @@ static void fill_input(void *in, u32 cs, int port0, u32 speed, u32 mps, u64 ring
 static bool xfer_event_ok(int port, const char *stage, const struct xhci_xfer_result *r, u64 want_trb, bool allow_short)
 {
 	if (r->cc != CC_SUCCESS && !(allow_short && r->cc == CC_SHORT)) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor %s stage failed, cc=%u (%s)\n", port, stage, r->cc,
+		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor %s stage failed, cc=%u (%s)", port, stage, r->cc,
 		       xhci_cc_name(r->cc));
 		return false;
 	}
 	if (r->trb_phys != want_trb) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor %s stage event is for another TRB\n", port, stage);
+		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor %s stage event is for another TRB", port, stage);
 		return false;
 	}
 	return true;
@@ -177,24 +177,24 @@ static int get_device_desc(struct ax_xhci *x, int port, u8 slot, struct xhci_rin
 	if (xhci_ring_enqueue(ring, setup, 8, XHCI_TRB_MK(XHCI_TRB_SETUP, TRB_IDT | TRB_TRT_IN), NULL) ||
 	    xhci_ring_enqueue(ring, buf_phys, len, XHCI_TRB_MK(XHCI_TRB_DATA, TRB_DIR_IN | TRB_ISP | TRB_IOC), &t_data) ||
 	    xhci_ring_enqueue(ring, 0, 0, XHCI_TRB_MK(XHCI_TRB_STATUS, TRB_IOC), &t_status)) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: EP0 ring full\n", port);
+		ax_log(AX_LOG_WARN, "xhci: port %d: EP0 ring full", port);
 		goto out;
 	}
 	xhci_ring_doorbell(x, slot, 1);   /* DCI 1 = EP0 */
 
 	if (xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS)) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor data stage timed out\n", port);
+		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor data stage timed out", port);
 		goto out;
 	}
 	if (!xfer_event_ok(port, "data", &r, t_data, true))
 		goto out;
 	if (r.residual > len) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: bad residual %u for %u byte read\n", port, r.residual, len);
+		ax_log(AX_LOG_WARN, "xhci: port %d: bad residual %u for %u byte read", port, r.residual, len);
 		goto out;
 	}
 	*got = len - r.residual;
 	if (xhci_xfer_wait(x, slot, 1, &r, XFER_TIMEOUT_MS)) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor status stage timed out\n", port);
+		ax_log(AX_LOG_WARN, "xhci: port %d: descriptor status stage timed out", port);
 		goto out;
 	}
 	if (!xfer_event_ok(port, "status", &r, t_status, false))
@@ -214,11 +214,11 @@ static int run_cmd(struct ax_xhci *x, int port, const char *what, u32 control, u
 	if (rc == 0)
 		return 0;
 	if (rc == XHCI_E_TIMEOUT)
-		ax_log(AX_LOG_WARN, "xhci: port %d: %s timed out\n", port, what);
+		ax_log(AX_LOG_WARN, "xhci: port %d: %s timed out", port, what);
 	else if (rc == XHCI_E_CC || rc == XHCI_E_NOSLOTS)
-		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, cc=%u (%s)\n", port, what, res->cc, xhci_cc_name(res->cc));
+		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, cc=%u (%s)", port, what, res->cc, xhci_cc_name(res->cc));
 	else
-		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, error %d\n", port, what, rc);
+		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, error %d", port, what, rc);
 	return -1;
 }
 
@@ -261,7 +261,7 @@ static void enumerate_one(struct ax_xhci *x, int i)
 	if (run_cmd(x, port, "Enable Slot", XHCI_TRB_MK(XHCI_CMD_ENABLE_SLOT, 0), 0, &res))
 		return;
 	if (res.slot_id == 0 || res.slot_id > x->max_slots_en) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: Enable Slot returned invalid slot id %u (max %u)\n",
+		ax_log(AX_LOG_WARN, "xhci: port %d: Enable Slot returned invalid slot id %u (max %u)",
 		       port, res.slot_id, x->max_slots_en);
 		return;
 	}
@@ -274,7 +274,7 @@ static void enumerate_one(struct ax_xhci *x, int i)
 	buf = ax_dma_alloc(64, 64, &buf_phys);
 	pr->ep0 = xhci_ring_new(x, 64);
 	if (!pr->outctx || !in || !buf || !pr->ep0) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: out of memory for slot %u contexts\n", port, slot);
+		ax_log(AX_LOG_WARN, "xhci: port %d: out of memory for slot %u contexts", port, slot);
 		goto fail;
 	}
 	mps = default_mps0(speed);
@@ -288,7 +288,7 @@ static void enumerate_one(struct ax_xhci *x, int i)
 	if (get_device_desc(x, port, slot, pr->ep0, buf_phys, 8, &got))
 		goto fail;
 	if (got < 8 || d[1] != 1 || d[0] < 8) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: short or bad descriptor header (got %u bytes, len %u type %u)\n",
+		ax_log(AX_LOG_WARN, "xhci: port %d: short or bad descriptor header (got %u bytes, len %u type %u)",
 		       port, got, d[0], d[1]);
 		goto fail;
 	}
@@ -306,7 +306,7 @@ static void enumerate_one(struct ax_xhci *x, int i)
 		default: ok = dm == 9; break;
 		}
 		if (!ok) {
-			ax_log(AX_LOG_WARN, "xhci: port %d: invalid bMaxPacketSize0 %u for speed %u\n", port, dm, speed);
+			ax_log(AX_LOG_WARN, "xhci: port %d: invalid bMaxPacketSize0 %u for speed %u", port, dm, speed);
 			goto fail;
 		}
 		if (want != mps) {
@@ -324,7 +324,7 @@ static void enumerate_one(struct ax_xhci *x, int i)
 	if (get_device_desc(x, port, slot, pr->ep0, buf_phys, 18, &got))
 		goto fail;
 	if (got < 18 || d[0] < 18 || d[1] != 1) {
-		ax_log(AX_LOG_WARN, "xhci: port %d: short or bad device descriptor (got %u bytes, len %u type %u)\n",
+		ax_log(AX_LOG_WARN, "xhci: port %d: short or bad device descriptor (got %u bytes, len %u type %u)",
 		       port, got, d[0], d[1]);
 		goto fail;
 	}
@@ -339,7 +339,7 @@ static void enumerate_one(struct ax_xhci *x, int i)
 	pr->info.valid = true;
 	ax_dma_free(in, in_size);
 	ax_dma_free(buf, 64);
-	ax_log(AX_LOG_INFO, "xhci: port %d: slot %u speed %u device %04x:%04x class %02x\n", port, slot, speed,
+	ax_log(AX_LOG_INFO, "xhci: port %d: slot %u speed %u device %04x:%04x class %02x", port, slot, speed,
 	       pr->info.vendor, pr->info.product, pr->info.dev_class);
 	return;
 
@@ -359,12 +359,28 @@ void xhci_enumerate_ports(struct ax_xhci *x)
 	for (i = 0; i < AX_XHCI_MAX_PORTS; i++)
 		g_port[i] = (struct port_rec){ 0 };
 	if (n > AX_XHCI_MAX_PORTS) {
-		ax_log(AX_LOG_WARN, "xhci: %d root ports, only the first %d are scanned\n", n, AX_XHCI_MAX_PORTS);
+		ax_log(AX_LOG_WARN, "xhci: %d root ports, only the first %d are scanned", n, AX_XHCI_MAX_PORTS);
 		n = AX_XHCI_MAX_PORTS;
 	}
 	g_nports = n;
 	for (i = 0; i < n; i++)
 		enumerate_one(x, i);
+}
+
+/* Release everything the enumerated devices hold (EP0 rings, output contexts, DCBAA entries) and forget them.
+ * Call before xhci_rings_free() (the Disable Slot commands need the command ring). Safe to call twice. */
+void xhci_ports_free(struct ax_xhci *x)
+{
+	int i;
+
+	for (i = 0; i < g_nports; i++) {
+		struct port_rec *pr = &g_port[i];
+
+		if (pr->info.valid)
+			release(x, pr, pr->info.slot_id, true);
+		*pr = (struct port_rec){ 0 };
+	}
+	g_nports = 0;
 }
 
 int ax_xhci_port_count(void)
@@ -374,10 +390,8 @@ int ax_xhci_port_count(void)
 
 int ax_xhci_dev_info(int n, struct ax_usb_devinfo *out)
 {
-	if (n < 0 || n >= g_nports || !out)
+	if (n < 0 || n >= g_nports || !out || !g_port[n].info.valid)
 		return -1;
-	if (!g_port[n].info.valid)
-		return -2;
 	*out = g_port[n].info;
 	return 0;
 }
