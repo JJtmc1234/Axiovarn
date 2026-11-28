@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Build dash static against W03's musl sysroot with clang. Host only, no network (run fetch.sh first).
 # Usage: build.sh   Env: BUILD (default build), SYSROOT (default $BUILD/userspace/musl/sysroot), CC (default clang)
 # Per L05: run with BUILD=$HOME/.cache/axiovarn/L05-W05/build (and TMPDIR under the same dir), never /tmp.

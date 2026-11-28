@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* signames.c for Axiovarn dash: original, hand-written replacement for the
  * build-time generated file (avoids running Bash's GPL mksignames.c).
  * Provides signal_names[], indexed by signal number; 0 is "EXIT".

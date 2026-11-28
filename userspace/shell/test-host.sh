@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # HOST test of the built static dash (NOT a QEMU test). Usage: test-host.sh [path-to-sh]
 # Output uses AXV-TEST markers. Externals use $EXT (default: busybox, static) to avoid host-glibc noise.
 SH=${1:-${BUILD:-build}/userspace/shell/sh}

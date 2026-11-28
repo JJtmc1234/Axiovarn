@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Fetch dash 0.5.12 into build/shell/dl and verify the pinned sha256. Network needed only here.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
