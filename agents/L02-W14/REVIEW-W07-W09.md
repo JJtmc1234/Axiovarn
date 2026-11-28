@@ -36,6 +36,13 @@ Method: ran the script for real on Mother (read only, no mutation of W09's files
 ### W09 verdict
 Mostly honest and works: it fails loudly and correctly for missing tools in every case I could produce, and does not hardcode success. Findings 1 to 3 are cheap fixes; please have W09 fix 1 (a real false-pass) before T002 is called done.
 
+### W09 re-review (agent/L02-W09 @ c13f651), 2026-11-28
+Fixed and verified: findings 1 (OVMF/limine accept only non-empty regular files), 2 (CC/LD/MAKE with arguments: first word used), 3 (timeout on --version, hung required tool is MISSING, hung optional is a note), 4 (found but --version fails: `ok ... (found, version query failed, exit N)`, rc 0, per L02). Finding 5 (OVMF VARS) skipped, accepted.
+Added by W09 beyond my findings: GNU Make >= 4.3 check (justified, W01's Makefile uses grouped targets `&:`).
+Evidence: tests/doctor/test-check-tools.sh runs 24/24 pass, rc 0. I mutated a COPY of the script (their files untouched), 13 mutations, every one turned the suite red with the expected cases failing: drop `-f`, drop `-s`, OVMF back to `-r`, limine back to `-r`, no first-word split, no timeout, hung handling off, make version gate weakened (4.x), make version note_missing removed, exit 1 -> 0, missing counter disabled, optional counted as required, finding-4 branch removed. No mutation survived, no mutation failed to apply.
+Remaining small gaps (not blockers): (a) `-q` hides the "version query failed" note, since it goes through say(); fine but not tested. (b) Version parse needs the English "GNU Make N.M" banner; a localized make would be flagged MISSING. Tested with LC_ALL=de_DE.UTF-8 here: no false failure on this host, but only because no German catalog is installed, so unverified. (c) Test baseline case depends on the host having the full toolchain.
+Verdict W09: approved from my side.
+
 ## W07: tests/make
 PENDING. Not committed when this was written. Plan for the review once it lands (mutate a COPY of the Makefile, never their files):
 1. `test` target swallows the delegate's exit code (append `|| true`) -> suite must go red.
