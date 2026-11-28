@@ -36,3 +36,9 @@ Plan:
 - Use ax_log (ax/log.h) or printk (ax/printk.h): %s %d %u %x %p %c %%, l/ll. Format: "Axiovarn fb: %ux%u bpp=%u".
 - bootcheck_run must not allocate (ax_alloc has no impl).
 - Still waiting: W02 on request symbol; base boot.
+
+## bootcheck status
+- W02 landed the request (9e51fa7 on agent/L06-W02): `extern volatile struct limine_framebuffer_request limine_framebuffer_request;`. Fields checked in ax/limine.h: response->framebuffer_count, framebuffers[0]->width/height/bpp.
+- Wrote kernel/include/ax/bootcheck.h and kernel/core/bootcheck.c (uses printk, non-allocating; prints "Axiovarn fb: none" if no fb).
+- Compile-checked only (clang freestanding, with W02's limine.h and W06's printk.h/types.h copied to scratchpad). NOT yet booted in QEMU: needs the call in kmain (W06) and the base to build/boot.
+- Open: does kernel/core need its own Makefile.inc / does W01's makefile glob kernel/**/*.c? ax_log in log.h is a declaration-only stub, so I used printk.
