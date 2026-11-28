@@ -26,3 +26,9 @@ NEG
 if "$CC" -std=c11 -Wall -Wextra -Werror -Ikernel/include -c "$T/neg.c" -o "$T/neg.o" 2>/dev/null; then
   echo "AXV-TEST FAIL syscall.random_signature_negative_control (a wrong-signature op compiled)"; exit 1
 else echo "AXV-TEST PASS syscall.random_signature_negative_control (wrong-signature op is rejected by the compiler)"; fi
+# The committed status table (docs/SYSCALL-KERNEL.md, T014 section) must match a fresh generation from the sources.
+if command -v python3 >/dev/null 2>&1; then
+  python3 tests/host/syscall/status_table.py --check || exit 1
+else
+  echo "status table check skipped: no python3"
+fi
