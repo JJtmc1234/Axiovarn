@@ -1,7 +1,7 @@
 # Prometheus ground rules
 
 Prometheus is an original Unix-like AI-native operating system by Multiverse Enterprises.
-CEO is JJ. Archie is the Chief Claude Officer. There are 16 leads (L01 to L16) and 240 workers (L01-W01 to L16-W15).
+CEO is JJ. Archie is the Chief Claude Officer. There are 16 leads (L01 to L16) and 112 workers (L01-W01 to L16-W07).
 
 ## Rules for every agent
 - Read this file, docs/ORGANIZATION.md and TODO.md before you start.
