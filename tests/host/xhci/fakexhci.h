@@ -141,6 +141,17 @@ struct fakexhci *fx_new(const struct fx_cfg *cfg);   /* NULL cfg = defaults */
 void fx_free(struct fakexhci *fx);
 struct ax_xhci_hw fx_hw(struct fakexhci *fx);        /* the register interface handed to the driver */
 
+/* ---- guest memory and kernel shims ---------------------------------------------------------------
+ * By default the model translates guest physical addresses with fake_phys_phys_to_host (tests/host/dma/fake_phys.c).
+ * A test whose mock ax_dma_alloc returns phys == host virtual address installs an identity map instead. */
+typedef void *(*fx_phys_map_fn)(void *ctx, uint64_t phys, size_t len);   /* NULL if unmapped */
+void fx_set_phys_map(struct fakexhci *fx, fx_phys_map_fn fn, void *ctx);
+void *fx_phys_identity(void *ctx, uint64_t phys, size_t len);            /* ready-made identity map */
+
+/* Optional kernel-name shims, compiled when fakexhci.c is built with -DFX_KERNEL_SHIMS: ax_udelay(us) and
+ * ax_clock_us() forward to the fake selected here (NULL deselects). They advance/read the fake clock. */
+void fx_set_current(struct fakexhci *fx);
+
 /* ---- time ---------------------------------------------------------------------------------------- */
 uint64_t fx_now_us(const struct fakexhci *fx);
 void fx_advance(struct fakexhci *fx, uint32_t us);   /* same as the driver calling delay_us */
