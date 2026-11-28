@@ -1,18 +1,11 @@
 # L02-W09 STATE
 
-Branch agent/L02-W09. Task: T002 sub-task, scripts/check-tools.sh and `make doctor` target text.
+Branch agent/L02-W09. Task: T002 sub-task, scripts/check-tools.sh and `make doctor`.
 
 ## Status
-REVIEW. scripts/check-tools.sh written and run on Mother.
-Run results: all present gives rc 0, forced missing clang/OVMF/limine files gives rc 1 listing exactly those, bad flag rc 2.
-Not run: inside a real Makefile (no top Makefile on my branch yet). Target text sent to W01 and L02.
-
-## Notes
-Required: clang, ld.lld, make, xorriso, qemu-system-x86_64, python3, limine, OVMF CODE, limine data files.
-Optional notes: git, qemu-img, /dev/kvm.
-Read only. Overrides by env: CC LD MAKE XORRISO QEMU PYTHON3 LIMINE OVMF_CODE LIMINE_DIR.
-
-## Update
-Added make >= 4.3 check (grouped targets). Required, names found version, non GNU make also fails.
-Run with fake make scripts: 4.2.1 rc1, 3.81 rc1, "BSD make" rc1, 4.3 rc0, 5.0 rc0, real 4.4.1 rc0.
-No committed mutation test yet, will add if W14 asks.
+REVIEW. W14 findings 1 to 3 fixed, make >= 4.3 check kept.
+- Firmware and limine files must be regular, readable, non-empty (-f -r -s).
+- CC LD MAKE may carry arguments, only the first word is looked up.
+- Every --version call has a timeout (5 s, CHECK_TOOLS_TIMEOUT overrides, needs timeout(1)). Hung required tool is a failure, hung optional tool is a note.
+Tests: tests/doctor/test-check-tools.sh, 22 cases, 22 pass. Against the previous script (8795cff) 10 of them fail, so they catch the bugs.
+Not done: W14 finding 4 (tool that exits non-zero on --version still shows ok) and 5 (OVMF VARS file not checked). Not run inside the real top Makefile by me.

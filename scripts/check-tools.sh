@@ -50,21 +50,56 @@ note_missing() {
     missing_list="$missing_list $1"
 }
 
-# first line of "$@" output, trimmed
-first_line() { "$@" 2>&1 | sed -n '1p'; }
+# usable_file PATH: a regular, readable, non-empty file (not a directory, not 0 bytes)
+usable_file() { [ -f "$1" ] && [ -r "$1" ] && [ -s "$1" ]; }
 
-# check_tool NAME PROGRAM REQUIRED(1|0) HINT [version args...]
+TIMEOUT_SECS=${CHECK_TOOLS_TIMEOUT:-5}
+if command -v timeout >/dev/null 2>&1; then
+    have_timeout=1
+else
+    have_timeout=0
+fi
+
+# run_version PATH: runs "PATH --version" with a time limit.
+# Sets VER_LINE (first output line) and VER_RC (124 means it hung).
+run_version() {
+    if [ "$have_timeout" -eq 1 ]; then
+        VER_OUT=$(timeout "$TIMEOUT_SECS" "$1" --version 2>&1 </dev/null)
+    else
+        VER_OUT=$("$1" --version 2>&1 </dev/null)
+    fi
+    VER_RC=$?
+    VER_LINE=$(printf '%s\n' "$VER_OUT" | sed -n '1p')
+}
+
+# check_tool NAME PROGRAM REQUIRED(1|0) HINT
+# PROGRAM may carry arguments (CC="ccache clang --target=x86_64-elf").
+# Only its first word is looked up and run.
 check_tool() {
-    name=$1; prog=$2; req=$3; hint=$4; shift 4
-    if path=$(command -v "$prog" 2>/dev/null) && [ -x "$path" ]; then
-        if [ $# -gt 0 ]; then
-            ver=$(first_line "$path" "$@")
+    name=$1; prog=$2; req=$3; hint=$4
+    # shellcheck disable=SC2086
+    set -- $prog
+    word=${1:-}
+    if [ -z "$word" ]; then
+        path=""
+    else
+        path=$(command -v "$word" 2>/dev/null) || path=""
+    fi
+    if [ -n "$path" ] && [ -x "$path" ] && [ ! -d "$path" ]; then
+        run_version "$path"
+        if [ "$VER_RC" -eq 124 ] && [ "$have_timeout" -eq 1 ]; then
+            if [ "$req" -eq 1 ]; then
+                printf 'MISSING  %s  %s hung: "--version" did not finish in %ss\n' "$name" "$path" "$TIMEOUT_SECS"
+                note_missing "$name"
+            else
+                printf 'optional %s  %s hung: "--version" did not finish in %ss\n' "$name" "$path" "$TIMEOUT_SECS"
+                optional_missing="$optional_missing $name"
+            fi
         else
-            ver=""
+            say "ok       $name  $path${VER_LINE:+  ($VER_LINE)}"
         fi
-        say "ok       $name  $path${ver:+  ($ver)}"
     elif [ "$req" -eq 1 ]; then
-        printf 'MISSING  %s  (program "%s" not found in PATH)  %s\n' "$name" "$prog" "$hint"
+        printf 'MISSING  %s  (program "%s" not found in PATH)  %s\n' "$name" "$word" "$hint"
         note_missing "$name"
     else
         printf 'optional %s  not found  %s\n' "$name" "$hint"
@@ -73,17 +108,24 @@ check_tool() {
 }
 
 say "Axiovarn tool check (read only)"
-check_tool "C compiler (clang)"   "$CC"      1 "install clang"                        --version
-check_tool "linker (ld.lld)"      "$LD"      1 "install lld"                          --version
-check_tool "make"                 "$MAKE"    1 "install make"                         --version
+check_tool "C compiler (clang)"   "$CC"      1 "install clang"
+check_tool "linker (ld.lld)"      "$LD"      1 "install lld"
+check_tool "make"                 "$MAKE"    1 "install make"
 # make must be GNU make 4.3 or newer: the top Makefile uses grouped targets (&:)
-if mpath=$(command -v "$MAKE" 2>/dev/null) && [ -x "$mpath" ]; then
-    mline=$("$mpath" --version 2>&1 | sed -n '1p')
+# shellcheck disable=SC2086
+set -- $MAKE
+mword=${1:-}
+if [ -n "$mword" ] && mpath=$(command -v "$mword" 2>/dev/null) && [ -x "$mpath" ] && [ ! -d "$mpath" ]; then
+    run_version "$mpath"
+    mline=$VER_LINE
     mver=$(printf '%s\n' "$mline" | sed -n 's/^GNU Make \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
-    if [ -z "$mver" ]; then
-        printf 'MISSING  make version  "%s" is not GNU Make, need GNU Make 4.3 or newer (found: %s)\n' "$MAKE" "${mline:-no version output}"
+    if [ "$VER_RC" -eq 124 ] && [ "$have_timeout" -eq 1 ]; then
+        : # already reported as hung by check_tool above
+    elif [ -z "$mver" ]; then
+        printf 'MISSING  make version  "%s" is not GNU Make, need GNU Make 4.3 or newer (found: %s)\n' "$mword" "${mline:-no version output}"
         note_missing "make>=4.3"
     else
+        # shellcheck disable=SC2086
         set -- $mver
         if [ "$1" -gt 4 ] || { [ "$1" -eq 4 ] && [ "$2" -ge 3 ]; }; then
             say "ok       make version  $1.$2 (>= 4.3 needed for grouped targets)"
@@ -93,20 +135,20 @@ if mpath=$(command -v "$MAKE" 2>/dev/null) && [ -x "$mpath" ]; then
         fi
     fi
 fi
-check_tool "xorriso"              "$XORRISO" 1 "install xorriso, needed to build the ISO" --version
-check_tool "qemu-system-x86_64"   "$QEMU"    1 "install qemu, needed to run and test" --version
-check_tool "python3"              "$PYTHON3" 1 "install python, needed by axconfig"   --version
-check_tool "limine"               "$LIMINE"  1 "install limine, needed to make the ISO bootable" --version
-check_tool "git"                  git        0 "only needed for version stamps"       --version
-check_tool "qemu-img"             qemu-img   0 "only needed to create VM disks"       --version
+check_tool "xorriso"              "$XORRISO" 1 "install xorriso, needed to build the ISO"
+check_tool "qemu-system-x86_64"   "$QEMU"    1 "install qemu, needed to run and test"
+check_tool "python3"              "$PYTHON3" 1 "install python, needed by axconfig"
+check_tool "limine"               "$LIMINE"  1 "install limine, needed to make the ISO bootable"
+check_tool "git"                  git        0 "only needed for version stamps"
+check_tool "qemu-img"             qemu-img   0 "only needed to create VM disks"
 
 # OVMF CODE firmware (UEFI boot in QEMU)
 ovmf=""
 if [ -n "${OVMF_CODE:-}" ]; then
-    if [ -r "$OVMF_CODE" ]; then
+    if usable_file "$OVMF_CODE"; then
         ovmf=$OVMF_CODE
     else
-        printf 'MISSING  OVMF CODE  OVMF_CODE=%s is not a readable file\n' "$OVMF_CODE"
+        printf 'MISSING  OVMF CODE  OVMF_CODE=%s is not a readable non-empty regular file\n' "$OVMF_CODE"
         note_missing "OVMF_CODE"
         ovmf=-
     fi
@@ -121,7 +163,7 @@ else
         /usr/share/ovmf/x64/OVMF_CODE.fd \
         /usr/share/qemu/OVMF_CODE.fd
     do
-        if [ -r "$f" ]; then ovmf=$f; break; fi
+        if usable_file "$f"; then ovmf=$f; break; fi
     done
 fi
 case $ovmf in
@@ -146,7 +188,7 @@ if [ -z "$ldir" ] || [ ! -d "$ldir" ]; then
 else
     lmiss=""
     for f in limine-bios.sys limine-bios-cd.bin limine-uefi-cd.bin BOOTX64.EFI; do
-        [ -r "$ldir/$f" ] || lmiss="$lmiss $f"
+        usable_file "$ldir/$f" || lmiss="$lmiss $f"
     done
     if [ -n "$lmiss" ]; then
         printf 'MISSING  limine files  %s lacks:%s\n' "$ldir" "$lmiss"
