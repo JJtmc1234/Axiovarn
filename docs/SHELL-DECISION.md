@@ -11,6 +11,20 @@ Built by `userspace/shell/build.sh` with clang against the musl 1.2.6 sysroot (l
 - License check: `mksignames` was never compiled or run (not in make.log; `signames.o` built from our `signames.c`); no GPL/Bash strings in the binary. The tarball still contains `mksignames.c` (GPL, unused). Ship `userspace/shell/COPYING.dash` (BSD-3 notices) with the binary.
 - Build quirk: dash's tarball has no config.sub, so cross detection relies on literal `--build/--host` triplets (configure.log: "cross compiling... yes", build compiler `cc`).
 
+## Interactive and globbing syscall trace (HOST-TESTED, pty, `strace -f -ff`)
+Driver: python pty running `strace -f -ff ... sh -i`, typing: echo, `cd /usr; pwd`, `echo /us*` (glob), a redirect, a background job (`busybox sleep 30 &`), `jobs`, `kill %1; wait`, `(exit 3); echo $?`, a pipeline, `exit`. Children counted up to their exec. 32 syscalls: arch_prctl brk chdir close dup2 execve exit_group fcntl fork getcwd getdents64 geteuid getpgid getpid getppid ioctl kill mmap munmap open pipe read rt_sigaction rt_sigprocmask rt_sigreturn rt_sigsuspend set_tid_address setpgid stat vfork wait4 write.
+Newly needed beyond the `-c` set (23): **ioctl, getdents64, getcwd, setpgid, getpgid, kill (incl. negative pid = process group), rt_sigsuspend, chdir, read**.
+Specifics for W10/L07 (what the kernel must really implement, not stub):
+- `fcntl(F_DUPFD, 10)` + `F_SETFD FD_CLOEXEC`: dash moves its tty fd to fd >= 10 (F_DUPFD must honour the minimum fd).
+- `ioctl(fd, TIOCGPGRP)` and `ioctl(fd, TIOCSPGRP)` on the controlling tty (job control; dash calls TIOCSPGRP on every foreground job switch). There is no `tcsetpgrp` syscall: musl's tcsetpgrp is this ioctl. The trace did not show dash itself issuing a TCGETS-family ioctl (isatty), but it is expected for non-tty detection elsewhere (e.g. busybox showed TCGETS2); return ENOTTY, not ENOSYS, for non-ttys. (Not observed from dash, so unverified.)
+- `setpgid(0, pgid)` and `getpgid`, `kill(-pgid, sig)` (job kill), `rt_sigsuspend` (dash waits for SIGCHLD with it), `wait4(-1, ..., WSTOPPED)` (job control flag).
+- `getdents64` on a directory fd for glob (`echo /us*` opens the dir via open + getdents64), `getcwd`, `chdir`.
+- Startup does `open("/dev/tty", O_RDWR)` (observed) when interactive; without a tty dash runs non-interactively, so a kernel with no ttys yet can still use `sh -c` and scripts (the 23-call set).
+Not traced: line editing (dash has none without libedit), history, `ulimit`, `times`, tilde expansion of `~user` (musl getpwnam reads /etc/passwd: open/read/close only).
+
+## patches/
+`userspace/shell/patches/` is intentionally empty (see its README): dash builds unpatched; the only changes are the original `signames.c` and the Makefile.in rule removal, both done inside `build.sh`.
+
 ## Evidence status of the original comparison (written before any build)
 - **HOST-TESTED:** source inspection only (downloaded tarballs in a scratch dir, extracted, read, grepped). Host `/usr/bin/busybox` binary inspected.
 - **NOT TESTED / NOT MEASURED:** I did **not** build any shell or musl. My attempt to build musl from source was refused by the session's permission classifier, so there are no binary sizes for dash, toybox or a busybox-ash-only build, and no strace syscall counts. No QEMU testing (no syscall layer/ELF loader yet, T008). Size figures below are labelled either "measured" (the one host binary) or "source size".
