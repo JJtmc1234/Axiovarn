@@ -21,3 +21,8 @@ Layout: Makefile, configs/defconfig, .config (generated, gitignored), build/ (gi
 - clean: remove build/ only
 Safety: no target touches any physical disk; QEMU uses file-backed images only.
 Open questions for L06: Kconfig tool choice for menuconfig; kernel language/toolchain (depends on T001); who owns kernel/ layout.
+
+## Provisional assumptions from L06 (pending Archie confirm; still NO Makefile code)
+1. Config: no Linux Kconfig on host. Plain `config/defconfig` KEY=value -> `.config`. menuconfig = small shell front end over whiptail (verified present at /usr/bin/whiptail; `dialog` absent; nano present as fallback editor).
+2. Toolchain: clang --target=x86_64-unknown-none-elf + ld.lld, freestanding. CC and LD are Makefile variables so T001 can override. (clang, ld.lld, gcc present; no x86_64-elf-gcc.)
+3. kernel/ is owned by T001. Makefile only assumes kernel/ produces build/kernel.elf; use wildcard/stub target so it works before T001 lands.
