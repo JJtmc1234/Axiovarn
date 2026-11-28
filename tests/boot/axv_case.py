@@ -18,6 +18,7 @@ Blank lines and lines starting with '#' are ignored. Keys:
   expect_banner text (rest of line, spaces allowed) that the serial log must
                 contain. A case passes only if all its expectations hold.
   firmware      uefi | bios. Default uefi (matches run.sh). Passed as AXV_FIRMWARE.
+                An image ending in .img (BIOS boot sector) requires firmware=bios.
   memory        guest RAM: integer MiB, optionally suffixed M or G. Default 256M.
   smp           CPU count, integer 1..64. Default 1.
 
@@ -149,6 +150,9 @@ def parse_case(text, source="<string>", base_dir=None):
         firmware = raw.get("firmware", "uefi")
         if firmware not in ("uefi", "bios"):
             raise CaseError(f"firmware: must be uefi or bios, got {firmware!r}")
+        if firmware == "uefi" and image.lower().endswith(".img"):
+            raise CaseError("image: BIOS boot sector images need firmware=bios "
+                            f"(got .img image {image!r} with firmware=uefi)")
         return Case(
             name=raw["name"], image=image,
             timeout=float(_int("timeout", raw["timeout"], 1, 3600)) if "timeout" in raw else 60.0,
