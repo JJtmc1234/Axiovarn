@@ -179,7 +179,12 @@ int xhci_ctrl_check(struct ax_xhci *x, const char *before);
  * stage 1 has no CRCR.CA abort (not testable on the shared fake), so recovery is a controller reset plus
  * xhci_rings_free/xhci_rings_init, which is W05's call. Every later xhci_cmd gives a late completion one look (no
  * waiting): if it arrived the ring recovers by itself, otherwise it returns XHCI_E_BUSY at once (one log line), so N
- * ports cost one timeout, not N. */
+ *  ports cost one timeout, not N.
+ *
+ * PLANNED (stage 2, after the slice B merge): xhci_cmd_abort(), the xHCI 4.6.1.2 recovery. Write CRCR.CA, wait for
+ * CRR=0 and the completion events with cc 24 (stopped) and 25 (aborted), re-write CRCR at the current enqueue pointer
+ * with the current cycle, clear the wedge and ring DB0; HCRST only if CRR does not clear in about 5 s. It needs a
+ * CRCR.CA/CRR/cc24/cc25 model in the shared fake. Until then a lost completion wedges the ring (fail-fast above). */
 int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *completion);
 
 struct xhci_cmd_result { u8 cc; u8 slot_id; u32 param_lo, param_hi; };
