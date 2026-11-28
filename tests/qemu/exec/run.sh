@@ -8,7 +8,7 @@
 #   HELLO.elf  optional prebuilt static MUSL hello. Without it tests/qemu/exec/build-hello.sh builds one from
 #              this checkout's userspace/tests/hello.c (pinned musl, nothing binary committed). An ELF with glibc
 #              strings is refused (exit 65).
-# Source of the kernel under test: `git archive HEAD kernel boot scripts` of THIS checkout (committed state only),
+# Source of the kernel under test: `git archive HEAD kernel boot scripts tests/boot/include` of THIS checkout (committed state only),
 # unpacked into the work dir; kernel/core/main.c is replaced there by tests/qemu/exec/main.c. No other branch is
 # used, no W12/W10/W01/L04 overlay: all of that is in main.
 # Env: AX_QEMU_BIOS=1            legacy BIOS boot (plain qemu, no OVMF) instead of UEFI
@@ -35,12 +35,20 @@ mkdir -p "$base"; work=$(mktemp -d "$base/run.XXXXXX")
 if [ "${AX_QEMU_KEEP:-0}" = 1 ]; then echo "run.sh: keeping work dir $work" >&2
 else trap 'rm -rf "${work:?}"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; fi
 if [ $# -eq 1 ]; then elf=$(readlink -f "$1"); [ -f "$elf" ] || { echo "run.sh: missing input" >&2; exit 66; }
-else elf=$work/hello.elf; "$root/tests/qemu/exec/build-hello.sh" "$elf" >&2; fi
+else elf=$work/hello.elf
+  if ! "$root/tests/qemu/exec/build-hello.sh" "$elf" >"$work/hello-build.log" 2>&1; then
+    cat "$work/hello-build.log" >&2
+    if rg -q '\.axv-owner' "$work/hello-build.log"; then
+      echo "run.sh: the musl cache dir holds a sysroot that userspace/musl/build.sh did not create (no .axv-owner marker): build.sh refuses to touch it, and so do I. Either set AX_MUSL_WORK to a fresh empty directory, or remove/move the old sysroot yourself. Nothing is deleted automatically." >&2
+    fi
+    exit 66
+  fi
+fi
 glibc_hits=$(strings -a "$elf" | rg -c 'GNU C Library|glibc' || true)   # not rg -q: SIGPIPE + pipefail would hide a hit
 if [ "${glibc_hits:-0}" -gt 0 ]; then
   echo "run.sh: $elf contains glibc strings: not a musl build, refusing" >&2; exit 65
 fi
-git -C "$root" archive HEAD kernel boot scripts | tar -x -C "$work"
+git -C "$root" archive HEAD kernel boot scripts tests/boot/include | tar -x -C "$work"
 for need in kernel/arch/x86_64/arch_init.c kernel/arch/x86_64/usermode.c kernel/mm/map.c kernel/exec/exec.c; do
   [ -f "$work/$need" ] || { echo "run.sh: $need missing from HEAD" >&2; exit 66; }
 done
