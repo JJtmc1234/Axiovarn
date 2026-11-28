@@ -1,12 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Build and run L04-W08's host tests (copy, kstack, mm_copy suite). Host only, not QEMU.
-# Scratch: $AX_TMP (run-all) else ~/.cache/axiovarn/L04-W08, removed afterwards. Every binary links tests/host/nocore.h (no core dumps).
+# Scratch: a mktemp dir under $AX_TMP (run-all) else ~/.cache/axiovarn, removed afterwards. Every binary links tests/host/nocore.h (no core dumps).
 # Exit 0 pass, 77 skip (no sanitizer-capable compiler), else fail.
 set -e
 cd "$(dirname "$0")/../../.."
-T=${AX_TMP:-${XDG_CACHE_HOME:-$HOME/.cache}/axiovarn/L04-W08/host}
-mkdir -p "$T"; [ -n "${AX_TMP:-}" ] || trap 'rm -rf "$T"' EXIT
+P=${AX_TMP:-$HOME/.cache/axiovarn}
+mkdir -p "$P"
+T=$(mktemp -d "$P/mm_w08.XXXXXX")
+trap 'rm -rf "$T"' EXIT
 command -v "${CC:-gcc}" >/dev/null 2>&1 || { echo "no C compiler"; exit 77; }
 CC=${CC:-gcc}; F="-Wall -Wextra -g -fsanitize=address,undefined -include tests/host/nocore.h -I kernel/include"
 MM="kernel/mm/map.c kernel/mm/walk.c kernel/mm/pte.c"
