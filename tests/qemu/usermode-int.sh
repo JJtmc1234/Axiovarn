@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# QEMU test: timer interrupts taken in ring 3 (T008, L05-W12). Builds under ~/.cache/axiovarn/L05-W12 (never /tmp).
+# Needs clang, ld.lld, xorriso, limine, qemu, OVMF, KVM (-cpu host for x2APIC, as W09's preempt test).
+#   tests/qemu/usermode-int.sh             pass = QEMU rc 33 and a PASS line
+#   tests/qemu/usermode-int.sh --negative  negative control: the tick hook corrupts the saved user r12; must report FAIL, rc 35
+#   tests/qemu/usermode-int.sh --negative-oldstar  negative control: the old STAR (0x10): SS=0x18 after SYSRET, #GP(0x18) at the
+#                                          iretq of the first interrupt after it (the bug W13 hit); must NOT pass (panic, rc 124)
+set -eu
+cd "$(dirname "$0")/../.."
+mode=run; DEFS=-DAX_USERMODE_INTTEST
+[ "${1:-}" = --negative ] && { mode=neg; DEFS="$DEFS -DAX_USERMODE_INT_NEG"; }
+[ "${1:-}" = --negative-oldstar ] && { mode=oldstar; DEFS="$DEFS -DAX_USERMODE_INT_OLDSTAR"; QEMU_TIMEOUT=${QEMU_TIMEOUT:-25}; }
+[ -n "${1:-}" ] && [ "$1" != --negative ] && [ "$1" != --negative-oldstar ] && { echo "usage: $0 [--negative|--negative-oldstar]" >&2; exit 64; }
+B=${BUILD_DIR:-$HOME/.cache/axiovarn/${AGENT_ID:-L05-W12}/int-$mode}
+rm -rf "$B"; mkdir -p "$B"
+make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf"
+KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" BUILD="$B" scripts/mkiso.sh >"$B/mkiso.log" 2>&1 || { cat "$B/mkiso.log"; exit 1; }
+rc=0
+TMPDIR="$B" ISO="$B/axiovarn.iso" BUILD="$B" timeout ${QEMU_TIMEOUT:-60} scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?
+sed 's/\x1b\[[0-9;?=]*[a-zA-Z]//g' "$B/serial.log" | grep -a -E 'AXV-TEST|EXCEPTION|PANIC|RIP=|booted' || true
+echo "qemu exit code: $rc (33 = pass, 35 = fail, 124 = timeout)"
+if [ "$mode" = oldstar ]; then
+  grep -aq "AXV-TEST gp: err=0x18" "$B/serial.log" && ! grep -aq "AXV-TEST PASS" "$B/serial.log" && [ "$rc" != 33 ] && echo "NEGATIVE CONTROL OK (old STAR reproduces #GP 0x18)"
+elif [ "$mode" = neg ]; then
+  [ "$rc" = 35 ] && grep -aq 'AXV-TEST FAIL usermode_int' "$B/serial.log" && echo "NEGATIVE CONTROL OK"
+else
+  [ "$rc" = 33 ] && ! grep -aq 'AXV-TEST FAIL' "$B/serial.log"
+fi
