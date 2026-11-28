@@ -45,6 +45,7 @@
 #include <ax/mm_cpu.h>       /* W05 T005: ax_mm_cpu_probe/init (PAT, EFER.NXE, CR0.WP) */
 #include <ax/paging.h>       /* W06/W02: ax_paging_init */
 #include <ax/hhdm_nx.h>      /* T034 F1: ax_hhdm_enforce_nx */
+#include <ax/hhdm_ro.h>      /* T034 F2: ax_hhdm_protect_image */
 #include <ax/mm_nx_test.h>   /* W14: ax_mm_nx_selftest */
 #include <ax/memmap.h>       /* W11: ax_memmap_boot, struct ax_region */
 #include <ax/mmio.h>         /* W06 T005 */
@@ -142,6 +143,18 @@ static int arch_mm_init(void)
 		else
 			ax_log(AX_LOG_INFO, "arch: HHDM made non-executable (%lld leaves changed, %llu already NX)",
 			       (long long)n, (unsigned long long)had_nx);
+	}
+	/* T034 F2: the HHDM alias of the kernel text/rodata frames must not be writable. Runs AFTER F1 (above):
+	 * splitting a 2 MiB / 1 GiB leaf copies its attributes, so the NX bit F1 set is carried over unchanged.
+	 * BSP only, before any AP starts (no TLB shootdown). UNTESTED: 1 GiB leaves, RAM above 256 MiB, real hardware. */
+	{
+		uint64_t splits = 0;
+		int64_t n = ax_hhdm_protect_image(hhdm, &splits);
+		if (n < 0)
+			ax_log(AX_LOG_WARN, "arch: HHDM alias of the kernel image left writable (rc=%lld)", (long long)n);
+		else
+			ax_log(AX_LOG_INFO, "arch: HHDM alias of kernel text/rodata made read-only (%lld pages, %llu table splits)",
+			       (long long)n, (unsigned long long)splits);
 	}
 #if AX_ARCH_MM_SELFTEST
 	ax_mm_nx_selftest();
