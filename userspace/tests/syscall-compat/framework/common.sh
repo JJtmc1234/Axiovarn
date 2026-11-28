@@ -4,7 +4,9 @@
 FW_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$FW_DIR/../../../.." && pwd)
 [ -f "$ROOT/kernel/include/ax/syscall.h" ] || { echo "common.sh: bad ROOT $ROOT (kernel/include/ax/syscall.h missing)" >&2; return 1 2>/dev/null || exit 1; }
-AXT_CACHE=${AXT_CACHE:-$HOME/.cache/axiovarn/L10-W10}
+# Default is a shared per-project dir, never a per-agent path and never /tmp. A caller-supplied AXT_CACHE is only
+# ever used as the parent of mktemp -d directories; scripts rm -rf only those private mktemp dirs.
+AXT_CACHE=${AXT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/axiovarn/syscall-compat}
 AXT_CC=${AXT_CC:-gcc}
 # -ffile-prefix-map keeps absolute local paths out of failure messages. Word-split this in bash
 # ($AXT_CFLAGS unquoted); zsh does not split.

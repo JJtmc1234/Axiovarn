@@ -3,7 +3,7 @@
 # Build each syscall-compat group (gcc -static -nostdlib -ffreestanding) and run it on the HOST
 # Linux. Evidence label: HOST-ORACLE (host Linux behaviour, NOT Axiovarn, NOT QEMU).
 # Usage: run-host.sh [group.c ...]   default: every <syscall-compat>/*/*.c except in framework/ (AXT_GROUPS_DIR overrides the parent)
-# Logs:  ~/.cache/axiovarn/L10-W10/logs/<timestamp>/<group>.log  (+ summary.txt)
+# Logs:  ~/.cache/axiovarn/syscall-compat/logs/<timestamp>/<group>.log  (+ summary.txt)
 # Every group run is bounded: AXT_TIMEOUT seconds (default 120). On expiry timeout(1) sends SIGKILL to the
 #        whole process group (timeout puts the group in its own pgrp), "TIMEOUT <group>" is printed and the
 #        run fails, so a hanging test (or a leaked forked child) can never block a run.
@@ -20,7 +20,7 @@ fi
 ts=$(date +%Y%m%d-%H%M%S)
 LOG="$AXT_CACHE/logs/$ts"; mkdir -p "$LOG" "$AXT_CACHE" || exit 70
 W=$(mktemp -d -p "$AXT_CACHE" run-host.XXXXXX) || exit 70
-trap 'rm -rf "$W"' EXIT
+case $W in "$AXT_CACHE"/*) trap 'rm -rf "$W"' EXIT ;; *) echo "refusing: $W is not a private mktemp dir under $AXT_CACHE" >&2; exit 70 ;; esac
 ulimit -c 0                       # never leave core dumps
 echo "HOST-ORACLE run (host Linux, not QEMU). logs: $LOG"
 rc=0; tp=0; tf=0; ts_=0

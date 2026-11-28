@@ -7,7 +7,7 @@
 set -u
 . "$(dirname "$0")/common.sh"
 W=$(mktemp -d -p "$AXT_CACHE" selftest.XXXXXX 2>/dev/null || { mkdir -p "$AXT_CACHE" && mktemp -d -p "$AXT_CACHE" selftest.XXXXXX; }) || exit 70
-trap 'rm -rf "$W"' EXIT
+case $W in "$AXT_CACHE"/*) trap 'rm -rf "$W"' EXIT ;; *) echo "refusing: $W is not a private mktemp dir under $AXT_CACHE" >&2; exit 70 ;; esac
 ulimit -c 0
 bad=0
 chk() { if eval "$2"; then echo "PASS selftest: $1"; else echo "FAIL selftest: $1"; bad=1; fi; }
