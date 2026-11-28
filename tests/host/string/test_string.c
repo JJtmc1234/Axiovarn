@@ -5,6 +5,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
+
+/* The sanitizer build uses -fno-sanitize-recover=all: a failure aborts the process. Make it non-dumpable
+ * before main so systemd-coredump never logs it or raises a desktop notification. */
+__attribute__((constructor)) static void no_dump(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
 
 void *ax_memcpy(void *, const void *, size_t);
 void *ax_memmove(void *, const void *, size_t);
