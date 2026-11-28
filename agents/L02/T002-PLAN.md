@@ -44,3 +44,9 @@ W15 standby: integration run when L06 and L08 land (make iso && make run && make
 - `make modules` is a STUB: prints that there are no loadable modules yet, exits 0. W06 implements, W08 must say "stub" plainly in docs/build.md.
 - Kconfig tool: small original Python tool (axconfig.py). Any imported tool needs a license check first.
 - Deliver to Archie: the branch plus real output of every target run.
+
+## Contract amendment (2026-11-28, from W06 findings)
+- make cannot return a delegate's exact exit code. Any delegate failure => make exits 2 + stderr "make <t>: <script> exited with status N". Never a pass on failure. Exact codes: run the script directly.
+- run/debug: run-qemu.sh exit 33 (isa-debug-exit pass) maps to success only if L06-W04 documents it as guest-pass. Never for test.
+- $(ISO) depends on $(KERNEL); iso is a phony alias; run/debug/test depend on iso.
+- CC/LD defaults need `ifeq ($(origin CC),default)` because make predefines CC=cc.
