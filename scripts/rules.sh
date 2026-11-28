@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Register runtime Hyprland rules, one per lead, so prom-* windows open silently on their own workspace.
 # Plain prefixes only, because bracket patterns did not match. Guarded per Hyprland instance.
 m=/tmp/prom-rules4-${HYPRLAND_INSTANCE_SIGNATURE:-x}

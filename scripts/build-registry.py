@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Write agents/SESSIONS.tsv: agent id, newest Claude session id, worktree, workspace.
 Scope is 16 leads plus workers W01 to W15 (256 sessions)."""
 import os, glob

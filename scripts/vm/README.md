@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # Axiovarn-DEV-001 dev VM (T003)
 
 x86-64, QEMU/KVM q35, 16 vCPUs, 64 GiB RAM, 2 TiB sparse qcow2, OVMF (Secure Boot off), per-VM OVMF_VARS.

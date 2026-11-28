@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # usage: launch-all.sh [foot|alacritty] [delay seconds]. Launches every registry agent not already running.
 cd "$(dirname "$0")/.."; scripts/rules.sh
 term=${1:-foot}; delay=${2:-3}; limit=${3:-999}

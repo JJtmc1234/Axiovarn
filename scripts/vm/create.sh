@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Create the sparse qcow2 and OVMF vars. Refuses to overwrite. Never touches block devices.
 set -euo pipefail
 . "$(dirname "$0")/common.sh"

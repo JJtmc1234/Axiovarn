@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Launch Axiovarn-DEV-001 under QEMU/KVM with OVMF (Secure Boot off).
 # Usage: launch.sh [--iso FILE] [--serial-log FILE] [--debug] [--dry-run] [-- extra qemu args]
 set -euo pipefail

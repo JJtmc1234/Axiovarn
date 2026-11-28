@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Build a hybrid BIOS+UEFI Axiovarn ISO with xorriso and Limine.
 # Writes only under the build directory. Never touches physical disks.
 #

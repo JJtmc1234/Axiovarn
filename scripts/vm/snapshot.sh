@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Offline qcow2 snapshots. Usage: snapshot.sh {save|list|restore|delete} [name]
 set -euo pipefail
 . "$(dirname "$0")/common.sh"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # usage: launch-agent.sh ID [foot|alacritty]
 # Reads agents/SESSIONS.tsv. Resumes the saved Claude session if there is one, else starts fresh.
 set -euo pipefail

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """axmenuconfig: curses menu UI for the Prometheus Kconfig subset.
 
 Usage: axmenuconfig.py [--config .config] [--kconfig Kconfig] [--list]
