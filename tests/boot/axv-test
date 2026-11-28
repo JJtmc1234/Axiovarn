@@ -202,6 +202,17 @@ def text_report(results):
     return "\n".join(lines)
 
 
+def point_latest(results):
+    """Relative `latest` symlink in the run base -> last case's run dir (atomic)."""
+    import axv_artifacts
+    dirs = [r["run_dir"] for r in results if r["run_dir"]]
+    if dirs:
+        try:
+            axv_artifacts.update_latest(dirs[-1])
+        except OSError as e:
+            print("axv-test: cannot update latest: %s" % e, file=sys.stderr)
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog="axv-test", description=__doc__.split("\n\n")[0])
     ap.add_argument("cases", nargs="*", help="case files (or directories)")
@@ -273,9 +284,11 @@ def main(argv=None):
         print("axv-test: harness error: %s" % e, file=sys.stderr)
         return EXIT_HARNESS
     results = run_all(cases, n_jobs, base, axv_parse.parse)
+    point_latest(results)
 
     rc = exit_code(results)
-    report = {"schema": SCHEMA, "ok": rc == EXIT_OK, "summary": summarize(results),
+    report = {"schema": SCHEMA, "ok": rc == EXIT_OK, "run_base": base,
+              "summary": summarize(results),
               "cases": results}
     if a.json:
         print(json.dumps(report, indent=2))

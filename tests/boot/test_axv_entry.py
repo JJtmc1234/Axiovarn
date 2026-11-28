@@ -59,6 +59,19 @@ class T(unittest.TestCase):
         self.assertEqual(E.exit_code([mk("timeout"), mk("harness_error")]), 3)
         self.assertEqual(E.exit_code([mk("pass")]), 0)
 
+    def test_latest_symlink_relative_and_replaced(self):
+        with tempfile.TemporaryDirectory() as b:
+            for n in ("one", "two"):
+                os.mkdir(os.path.join(b, n))
+            E.point_latest([{"run_dir": os.path.join(b, "one")}])
+            link = os.path.join(b, "latest")
+            self.assertEqual(os.readlink(link), "one")
+            E.point_latest([{"run_dir": os.path.join(b, "one")},
+                            {"run_dir": os.path.join(b, "two")}, {"run_dir": ""}])
+            self.assertEqual(os.readlink(link), "two")
+            E.point_latest([{"run_dir": ""}])  # nothing ran: leave it alone
+            self.assertEqual(os.readlink(link), "two")
+
 
 if __name__ == "__main__":
     unittest.main()
