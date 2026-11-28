@@ -7,6 +7,8 @@
 #include "test_mm.h"
 #include "../arch/x86_64/test_axv.h"
 #include <ax/mmio.h>
+#include <ax/mm_cpu.h>
+#include <ax/mmio_limit.h>
 
 #define LAPIC_PHYS  0xFEE00000ULL
 #define IOAPIC_PHYS 0xFEC00000ULL
@@ -73,6 +75,33 @@ unsigned axv_test_mmio(void)
 			axv_check(&s, "hpet_capability_sane", hi != 0 && hi <= 100000000u && (lo_ >> 16) != 0);
 	} else {
 		axv_skip(&s, "hpet_capability_sane");
+	}
+
+	/* Physical range limit is the CPU address width, not a fixed 512 GiB (L04-W06).
+	 * Nothing needs to exist at these addresses: mapping only writes PTEs. */
+	{
+		unsigned eb = ax_mmio_eff_bits(ax_mm_cpu_caps()->phys_bits);
+		uint64_t lim = 1ull << eb;
+		axv_check(&s, "phys_at_cpu_width_rejected", ax_mmio_map(lim, 16) == 0);
+		axv_check(&s, "phys_crossing_cpu_width_rejected", ax_mmio_map(lim - 8, 16) == 0);
+		axv_check(&s, "ro_above_cpu_width_rejected", ax_phys_map_ro(lim, 16) == 0);
+		axv_check(&s, "overflow_rejected", ax_mmio_map(~0ull - 8, 64) == 0);
+		void *top = ax_mmio_map(lim - 0x1000, 0x1000);
+		axv_check(&s, "last_page_below_width_maps", top != 0);
+		if (top)
+			ax_mmio_unmap(top, 0x1000);
+		if (eb >= 46) {
+			void *hi = ax_mmio_map(0x380000000000ull, 0x4000);   /* where OVMF put a virtio-net BAR4 */
+			axv_check(&s, "high_bar_0x380000000000_maps", hi != 0);
+			axv_check(&s, "high_bar_offset_idempotent",
+			          hi && ax_mmio_map(0x380000000000ull + 0x10, 4) == (void *)((char *)hi + 0x10));
+			if (hi) {
+				ax_mmio_unmap((char *)hi + 0x10, 4);
+				ax_mmio_unmap(hi, 0x4000);
+			}
+		} else {
+			axv_skip(&s, "high_bar_0x380000000000_maps");
+		}
 	}
 
 	axv_end(&s);

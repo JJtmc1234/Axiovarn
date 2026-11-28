@@ -30,7 +30,9 @@ void *ax_mmio_map(uint64_t phys, size_t len);
  *  - the page offset of `phys` is preserved in the returned pointer.
  *  - idempotent and refcounted: mapping a range already inside a live mapping
  *    returns the same VA and increments its count.
- *  - returns NULL (and logs) for len == 0, phys+len overflow or >= 512 GiB, an
+ *  - returns NULL (and logs) for len == 0, phys+len overflow or a range ending above the
+ *    CPU physical address width (1 << ax_mm_cpu_caps()->phys_bits, 36 if unreported,
+ *    capped at 52; see ax/mmio_limit.h), an
  *    exhausted early page pool, an exhausted MMIO region, or if ax_mmio_init has
  *    not run. A failed call leaves nothing mapped.
  * ax_mmio_unmap: `virt`/`len` must lie inside a live mapping; drops one
