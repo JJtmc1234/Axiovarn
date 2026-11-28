@@ -18,9 +18,9 @@ rm -rf "$B"; mkdir -p "$B"
 # The normal build objects are used as they are, including *.S (main's Makefile.inc builds isr.S).
 KSRC_EXCLUDE="${KSRC_EXCLUDE:-} ${PREEMPT_EXTRA_EXCLUDE:-}" \
 make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$FL" LDFLAGS=--wrap=kmain "$B/kernel.elf"
-KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >/dev/null 2>&1
+KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" BUILD="$B" scripts/mkiso.sh >"$B/mkiso.log" 2>&1 || { cat "$B/mkiso.log"; exit 1; }
 rc=0
-ISO="$B/axiovarn.iso" timeout 60 scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?
+ISO="$B/axiovarn.iso" BUILD="$B" timeout 60 scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?
 sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$B/serial.log" | grep -a -E 'AXV-TEST|preempt:|booted' || true
 echo "qemu exit code: $rc (33 = pass, 35 = test failed)"
 # A guest that faults or hangs before its END marker dies silently (triple fault = QEMU reset, or timeout).
