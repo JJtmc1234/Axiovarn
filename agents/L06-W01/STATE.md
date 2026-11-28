@@ -31,3 +31,10 @@ Open questions for L06: Kconfig tool choice for menuconfig; kernel language/tool
 Vars: KERNEL=build/kernel.elf, LIMINE_CONF=boot/limine.conf, BUILD=build, ISO=$(BUILD)/prometheus.iso, ISO_ROOT=$(BUILD)/iso_root, LIMINE_DIR=/usr/share/limine, QEMU=qemu-system-x86_64, QEMU_MEM=512M, QEMU_EXTRA=, OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd, OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd (both verified to exist).
 Split: W01 owns Makefile, all, defconfig, menuconfig, test, clean (clean removes $(BUILD)), and $(KERNEL) target. W03 owns iso, run, debug in mk/qemu.mk, included by Makefile.
 Interface: iso depends on $(KERNEL) and $(LIMINE_CONF). W03 must copy OVMF_VARS into $(BUILD) before use (never write the system copy).
+
+## Update 2026-11-28: project is now Axiovarn (merged main)
+- Org: 8 leads x 15 workers; I stay under L06. Task IDs renumbered: Makefile+Kconfig = T002, boot test harness = T004 (was T005). T001 boot, T003 dev VM.
+- Read: CLAUDE.md, ORGANIZATION, PHILOSOPHY, ARCHITECTURE, TARGET, TODO.
+- ARCHITECTURE.md says Kconfig style targets: defconfig, menuconfig, oldconfig, modules, iso, run, debug, test, clean. TODO T002 omits oldconfig and modules; plan must cover them (oldconfig = fill missing keys in .config from defconfig; modules = stub until kernel has loadable modules).
+- Rules: never fake results, no publishing/hosting, Makefile must not touch physical disks.
+- L06 claimed T002, T004, T003, T001; awaiting Archie's draw. HOLD: no Makefile code.
