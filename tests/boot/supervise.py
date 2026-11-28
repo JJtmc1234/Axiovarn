@@ -8,8 +8,9 @@ Exit codes:
   0    command exited with an accepted code (default: 0)
   124  timeout: the command was still running after --timeout seconds
   125  harness error: bad arguments, run dir unusable, command cannot start
-  126  guest crash: command exited with a non-accepted code or was killed by a
-       signal that we did not send
+  126  guest crash: command exited with a non-accepted code (other than 125) or
+       was killed by a signal that we did not send. A child exit of 125 is passed
+       through as 125 (the runner's own error, not a guest failure).
   128+N  supervisor itself received signal N (SIGINT/SIGTERM); teardown done
 
 The command runs in its own session/process group. On timeout, on a signal to
@@ -174,6 +175,8 @@ def main(argv=None):
         code = EXIT_TIMEOUT
     elif rc in a.ok:
         status, code = "ok", EXIT_OK
+    elif rc == EXIT_HARNESS:  # run.sh reports its own errors (bad image, guard) as 125
+        status, code = "harness-error", EXIT_HARNESS
     else:
         status, code = "crash", EXIT_CRASH
     if not clean:

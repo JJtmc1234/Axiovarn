@@ -51,6 +51,15 @@ class Supervise(unittest.TestCase):
         p, _, _ = run(5, ["sh", "-c", "exit 33"], ["--ok-codes", "0,33"])
         self.assertEqual(p.returncode, 0)
 
+    def test_child_125_passes_through(self):
+        p, s, _ = run(5, ["sh", "-c", "exit 125"])
+        self.assertEqual(p.returncode, 125)
+        self.assertEqual(s["result"], "harness-error")
+
+    def test_debug_exit_failure_35_is_126(self):
+        p, _, _ = run(5, ["sh", "-c", "exit 35"], ["--ok-codes", "0,33"])
+        self.assertEqual(p.returncode, 126)
+
     def test_signal_death_is_126(self):
         p, s, _ = run(5, ["sh", "-c", "kill -SEGV $$"])
         self.assertEqual(p.returncode, 126)
