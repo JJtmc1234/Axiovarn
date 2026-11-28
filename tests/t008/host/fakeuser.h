@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Fake user address space for host tests: one mapped window; everything else inside the user range is
  * "valid but unmapped" (the copy primitive returns -AX_EFAULT, like a fixup after a page fault).
  * Copies go byte by byte so a straddling copy writes up to the fault (as hardware would). */

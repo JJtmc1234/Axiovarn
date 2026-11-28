@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Independent test of the syscall dispatcher, writev, and native slot 4096, written from
  * docs/SYSCALL-KERNEL.md (sections 3-5, 10, 15) and W01's ABI before reading W10's tests.
  * Uses the REAL dispatch.c/usercopy.c/handlers.c with a fake user address space and a recording console.

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Independent test of ax_procinfo (native 4096) end to end: dispatcher -> W11 proc glue -> proc table.
  * Written from docs/SYSCALL-ABI.md (W01 DRAFT section) and ax/abi_types.h, before reading W11's tests.
  * REAL dispatch.c/usercopy.c/handlers.c + REAL proc.c/proc_syscall.c; fake user memory, fake mm/sched hooks.

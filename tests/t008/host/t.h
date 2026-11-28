@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Minimal host test helper for T008 (L05-W14). Prints the AXV-TEST marker format from
  * docs/DECISIONS.md. A case passes only if its condition held; there is no way to
  * force a pass. Exit status of the program is 1 if any case failed or the suite ended early. */

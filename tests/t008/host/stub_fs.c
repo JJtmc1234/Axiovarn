@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host stub for the L07 vfs calls kernel/proc makes (ax_fdtable_*, ax_fd_*, ax_dentry_*), written for T008 tests.
  * Shapes come from W11's stub header kernel/proc/tests/include/axfs/vfs.h. Simple, refcount-free dentries;
  * file objects are not used by the procinfo suite, so tables stay empty. Counts live tables for leak checks. */

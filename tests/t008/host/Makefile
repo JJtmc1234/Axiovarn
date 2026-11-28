@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Host tests for T008 (L05-W14). `make check` builds and runs them with the host gcc.
 # ROOT = tree holding kernel/ (default: this repo). Each component can come from a different tree
 # while the branches are not merged:  make check ROOT_SCHED=... ROOT_SYSCALL=... ROOT_PROC=... ROOT_EXEC=...

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test of the REAL scheduler core (kernel/sched/sched.c + switch.c, the real x86-64
  * context-switch asm) built as a normal Linux process with -DAX_HOST_TEST (irq ops are no-ops)
  * and a calloc-backed ax_alloc. HOST-TESTED only: no interrupts, no preemption, no kernel mode. */

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host stub of the allocator interface kernel/proc uses: both the current names (ax_alloc/ax_free, zeroed) and the
  * older ax_kzalloc/ax_kfree. Implemented by the tests. */
 #ifndef AX_ALLOC_H

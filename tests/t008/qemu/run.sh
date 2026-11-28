@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Build and boot the T008 in-kernel suites in QEMU/KVM (L05-W14). Usage:
 #   tests/t008/qemu/run.sh KROOT EXEC_ROOT [SYS_ROOT]
 # SYS_ROOT (optional) tree with kernel/syscall/{dispatch,usercopy,handlers}.c and its headers (W10): adds the dispatch_adv suite

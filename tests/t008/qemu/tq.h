@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* In-kernel (QEMU) variant of host/t.h: same T_CHECK/T_SKIP/t_begin/t_end API, same AXV-TEST marker format
  * (docs/DECISIONS.md), output through printk. A case passes only if its condition held. */
 #ifndef T008_TQ_H

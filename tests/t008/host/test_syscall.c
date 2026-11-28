@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host test of the syscall number table and dispatcher (kernel/syscall/dispatch.c, real code)
  * against <ax/syscall.h>. HOST-TESTED only. Number checks cross-reference the host's Linux
  * <asm/unistd_64.h>, so a wrong number fails the build or a case. */

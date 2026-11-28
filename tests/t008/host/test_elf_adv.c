@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Independent adversarial test of the ELF parser (ax_elf_parse). Written from docs/ELF-USERSPACE-CONTRACT.md
  * and the public header kernel/include/ax/elf.h only, without reading the author's tests.
  * Part 1: a corpus generated in memory (no files): each malformed image must be rejected with the
