@@ -1,0 +1,42 @@
+import json, os, tempfile, unittest
+import axv_artifacts as A
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.base = tempfile.mkdtemp()
+
+    def test_layout_and_latest(self):
+        d = A.new_run_dir(self.base)
+        A.update_latest(d)
+        img = os.path.join(self.base, "img"); with open(img, "wb") as f:
+            f.write(b"abc")
+        A.write_cmdline(d, ["qemu-system-x86_64", "-drive", "file=a b,readonly=on"])
+        m = A.write_meta(d, image=img, accel="tcg")
+        for f in A.FILES:
+            self.assertTrue(os.path.exists(os.path.join(d, f)), f)
+        self.assertEqual(m["image_sha256"],
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        with open(os.path.join(d, "meta.json")) as f:
+            self.assertEqual(json.load(f)["accel"], "tcg")
+        self.assertEqual(os.path.realpath(os.path.join(self.base, "latest")),
+                         os.path.realpath(d))
+        with open(os.path.join(d, "qemu.cmdline")) as f:
+            self.assertIn("'file=a b,readonly=on'", f.read())
+
+    def test_unique_dirs(self):
+        ds = {A.new_run_dir(self.base) for _ in range(20)}
+        self.assertEqual(len(ds), 20)
+
+    def test_latest_follows_newest(self):
+        a, b = A.new_run_dir(self.base), A.new_run_dir(self.base)
+        A.update_latest(a); A.update_latest(b)
+        self.assertEqual(os.path.realpath(os.path.join(self.base, "latest")), os.path.realpath(b))
+
+    def test_no_image(self):
+        d = A.new_run_dir(self.base)
+        self.assertIsNone(A.write_meta(d)["image_sha256"])
+
+
+if __name__ == "__main__":
+    unittest.main()
