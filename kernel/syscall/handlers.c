@@ -613,10 +613,15 @@ ax_sysret_t ax_do_uname(const ax_syscall_frame_t *f)
  * so musl and dash start, but a handler installed here will never run. */
 ax_sysret_t ax_do_rt_sigaction(const ax_syscall_frame_t *f)
 {
-    uint64_t sig = f->arg[0], act = f->arg[1], old = f->arg[2], ss = f->arg[3];
+    /* sig is a C int in Linux: the low 32 bits count (PROBED on Linux 7.2.15: 2^32|10 is SIGUSR1, 2^32|0 is EINVAL) */
+    int64_t sig = (int32_t)f->arg[0];
+    uint64_t act = f->arg[1], old = f->arg[2], ss = f->arg[3];
     if (ss != 8) return AX_ERR(AX_EINVAL);
     if (sig < 1 || sig > 64 || ((sig == 9 || sig == 19) && act)) return AX_ERR(AX_EINVAL);
-    if (act && !ax_user_range_ok(act, 32)) return AX_ERR(AX_EFAULT);
+    if (act) {   /* really read it: an unmapped pointer is EFAULT (PROBED), a range check alone would accept it */
+        char knew[32];
+        if (ax_copy_from_user(knew, act, sizeof knew) < 0) return AX_ERR(AX_EFAULT);
+    }
     if (old) {
         char z[32]; for (size_t i = 0; i < sizeof z; i++) z[i] = 0;
         if (ax_copy_to_user(old, z, sizeof z) < 0) return AX_ERR(AX_EFAULT);
@@ -626,10 +631,14 @@ ax_sysret_t ax_do_rt_sigaction(const ax_syscall_frame_t *f)
 
 ax_sysret_t ax_do_rt_sigprocmask(const ax_syscall_frame_t *f)
 {
-    uint64_t how = f->arg[0], set = f->arg[1], old = f->arg[2], ss = f->arg[3];
-    if (ss != 8) return AX_ERR(AX_EINVAL);
-    if (set && how > 2) return AX_ERR(AX_EINVAL);
-    if (set && !ax_user_range_ok(set, 8)) return AX_ERR(AX_EFAULT);
+    int32_t how = (int32_t)f->arg[0];   /* C int in Linux: low 32 bits (PROBED: 2^32|SIG_SETMASK is valid) */
+    uint64_t set = f->arg[1], old = f->arg[2], ss = f->arg[3];
+    if (ss != 8) return AX_ERR(AX_EINVAL);                       /* checked first, even with NULL pointers (PROBED) */
+    if (set && (how < 0 || how > 2)) return AX_ERR(AX_EINVAL);   /* how is only checked with a set (PROBED) */
+    if (set) {
+        uint64_t knew;
+        if (ax_copy_from_user(&knew, set, sizeof knew) < 0) return AX_ERR(AX_EFAULT);
+    }
     if (old) {
         uint64_t z = 0;
         if (ax_copy_to_user(old, &z, sizeof z) < 0) return AX_ERR(AX_EFAULT);

@@ -646,6 +646,33 @@ int main(void)
       g_ret = 7; check("guard_success_value_unchanged", call(AX_SYS_wait4, (uint64_t)-1, UBASE + 3000, 0) == 7);
       ax_syscall_init(&ops);
     }
+    /* ---- c2: internal rt_sigaction/rt_sigprocmask diffed against the host Linux 7.2.15 probe table ---- */
+    {
+      #define SA(sig, act, old) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigaction; g_.arg[0] = (sig); g_.arg[1] = (act); g_.arg[2] = (old); g_.arg[3] = 8; ax_syscall_dispatch(&g_); })
+      memset(um + 3000, 0xFF, 64);
+      check("sigaction_sig_is_int32_high_bits_ignored", SA((1ULL << 32) | 10, 0, UBASE + 3000) == 0 && um[3000] == 0);
+      check("sigaction_sig_2p32_or_0_einval", SA(1ULL << 32, 0, 0) == -AX_EINVAL);
+      { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_rt_sigaction; g.arg[0] = 0xFFFFFFFFULL; g.arg[3] = 8;
+        check("sigaction_sig_minus1_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[0] = 64; check("sigaction_sig_64_ok", ax_syscall_dispatch(&g) == 0);
+        g.arg[0] = 65; check("sigaction_sig_65_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[0] = 10; g.arg[3] = 16; check("sigaction_sigsetsize_16_einval", ax_syscall_dispatch(&g) == -AX_EINVAL); }
+      memset(um + 3000, 0xFF, 64); check("sigaction_sigkill_query_only_ok", SA(9, 0, UBASE + 3000) == 0 && um[3000] == 0);
+      #undef SA
+      { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_rt_sigaction; g.arg[0] = 10; g.arg[1] = 8; g.arg[3] = 8;
+        check("sigaction_unmapped_new_action_efault", ax_syscall_dispatch(&g) == -AX_EFAULT);
+        g.arg[1] = UBASE + 3100; check("sigaction_mapped_new_action_ok", ax_syscall_dispatch(&g) == 0); }
+      { ax_syscall_frame_t g; memset(&g, 0, sizeof g); g.nr = AX_SYS_rt_sigprocmask; g.arg[3] = 8;
+        g.arg[0] = (1ULL << 32) | 2; g.arg[1] = UBASE + 3100; g.arg[2] = UBASE + 3000;
+        check("sigprocmask_how_is_int32_high_bits_ignored", ax_syscall_dispatch(&g) == 0);
+        g.arg[0] = (1ULL << 32) | 3; check("sigprocmask_how_3_with_high_bits_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[0] = 0xFFFFFFFFULL; check("sigprocmask_how_minus1_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[0] = 9; g.arg[1] = 0; g.arg[2] = 0; check("sigprocmask_bad_how_without_set_ok", ax_syscall_dispatch(&g) == 0);
+        g.arg[0] = 0; g.arg[3] = 4; check("sigprocmask_size_4_null_pointers_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[3] = 16; check("sigprocmask_size_16_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
+        g.arg[3] = 8; g.arg[1] = 8; g.arg[2] = UBASE + 3000; check("sigprocmask_unmapped_set_efault", ax_syscall_dispatch(&g) == -AX_EFAULT);
+        g.arg[1] = 0; g.arg[2] = 8; check("sigprocmask_unmapped_oldset_efault", ax_syscall_dispatch(&g) == -AX_EFAULT); }
+    }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);
     return fail != 0;
