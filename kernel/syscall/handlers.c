@@ -646,6 +646,43 @@ ax_sysret_t ax_do_rt_sigprocmask(const ax_syscall_frame_t *f)
     return 0;
 }
 
+/* ---- process groups and sessions (c3) ---- */
+static int64_t id_arg(uint64_t a) { return (int64_t)(int32_t)a; }   /* pid_t is a C int: the low 32 bits count (PROBED) */
+static ax_sysret_t ret_id(int64_t r) { return r < -(int64_t)AX_MAX_ERRNO ? AX_ERR(AX_EINVAL) : r; }     /* id >= 0 or -errno */
+static ax_sysret_t ret_zero(int64_t r) { return (r > 0 || r < -(int64_t)AX_MAX_ERRNO) ? AX_ERR(AX_EINVAL) : r; }   /* 0 or -errno */
+
+ax_sysret_t ax_do_setpgid(const ax_syscall_frame_t *f)
+{
+    int64_t pid = id_arg(f->arg[0]), pgid = id_arg(f->arg[1]);
+    if (!OPS || !OPS->setpgid) return ENOSYS_R;
+    if (pid < 0 || pgid < 0) return AX_ERR(AX_EINVAL);
+    return ret_zero(OPS->setpgid(pid, pgid));
+}
+ax_sysret_t ax_do_getpgid(const ax_syscall_frame_t *f)
+{
+    int64_t pid = id_arg(f->arg[0]);
+    if (!OPS || !OPS->getpgid) return ENOSYS_R;
+    if (pid < 0) return AX_ERR(AX_ESRCH);
+    return ret_id(OPS->getpgid(pid));
+}
+ax_sysret_t ax_do_getpgrp(const ax_syscall_frame_t *f)
+{
+    (void)f;
+    return (OPS && OPS->getpgrp) ? ret_id(OPS->getpgrp()) : ENOSYS_R;
+}
+ax_sysret_t ax_do_setsid(const ax_syscall_frame_t *f)
+{
+    (void)f;
+    return (OPS && OPS->setsid) ? ret_id(OPS->setsid()) : ENOSYS_R;
+}
+ax_sysret_t ax_do_getsid(const ax_syscall_frame_t *f)
+{
+    int64_t pid = id_arg(f->arg[0]);
+    if (!OPS || !OPS->getsid) return ENOSYS_R;
+    if (pid < 0) return AX_ERR(AX_ESRCH);
+    return ret_id(OPS->getsid(pid));
+}
+
 #define REG(nr, fn, nm, na, fl) do { \
     ax_syscall_entry_t e_ = { fn, nm, na, fl }; (void)ax_syscall_register(nr, &e_); } while (0)
 
@@ -694,6 +731,11 @@ void ax_syscall_init(const ax_syscall_ops_t *ops)
     REG(AX_SYS_writev, ax_do_writev, "writev", 3, 0);
     REG(AX_SYS_unlink, ax_do_unlink, "unlink", 1, 0);
     REG(AX_SYS_getppid, ax_do_getppid, "getppid", 0, 0);
+    REG(AX_SYS_setpgid, ax_do_setpgid, "setpgid", 2, 0);
+    REG(AX_SYS_getpgid, ax_do_getpgid, "getpgid", 1, 0);
+    REG(AX_SYS_getpgrp, ax_do_getpgrp, "getpgrp", 0, 0);
+    REG(AX_SYS_setsid, ax_do_setsid, "setsid", 0, 0);
+    REG(AX_SYS_getsid, ax_do_getsid, "getsid", 1, 0);
     REG(AX_SYS_dup, ax_do_dup, "dup", 1, 0);
     REG(AX_SYS_dup2, ax_do_dup2, "dup2", 2, 0);
     REG(AX_SYS_openat, ax_do_openat, "openat", 4, 0);

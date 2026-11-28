@@ -128,6 +128,13 @@ static int64_t w11_final_guard(int64_t r)
     if (r >= -4095 && r <= -512) return -AX_EINVAL;
     return r;
 }
+/* ---- c3: process group / session fakes (record the exact ids the backend sees) ---- */
+static int pg_calls; static int64_t pg_a, pg_b, pg_ret;
+static int64_t f_setpgid(int64_t pid, int64_t pgid) { pg_calls++; pg_a = pid; pg_b = pgid; return pg_ret; }
+static int64_t f_getpgid(int64_t pid) { pg_calls++; pg_a = pid; return pg_ret; }
+static int64_t f_getpgrp(void) { pg_calls++; return pg_ret; }
+static int64_t f_setsid(void) { pg_calls++; return pg_ret; }
+static int64_t f_getsid(int64_t pid) { pg_calls++; pg_a = pid; return pg_ret; }
 
 static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
 {
@@ -672,6 +679,38 @@ int main(void)
         g.arg[3] = 16; check("sigprocmask_size_16_einval", ax_syscall_dispatch(&g) == -AX_EINVAL);
         g.arg[3] = 8; g.arg[1] = 8; g.arg[2] = UBASE + 3000; check("sigprocmask_unmapped_set_efault", ax_syscall_dispatch(&g) == -AX_EFAULT);
         g.arg[1] = 0; g.arg[2] = 8; check("sigprocmask_unmapped_oldset_efault", ax_syscall_dispatch(&g) == -AX_EFAULT); }
+    }
+    /* ---- c3: setpgid / getpgid / getpgrp / setsid / getsid ---- */
+    {
+      check("pgid_ops_null_slots_enosys", call(AX_SYS_setpgid, 0, 0, 0) == -AX_ENOSYS && call(AX_SYS_getpgid, 0, 0, 0) == -AX_ENOSYS && call(AX_SYS_getpgrp, 0, 0, 0) == -AX_ENOSYS
+            && call(AX_SYS_setsid, 0, 0, 0) == -AX_ENOSYS && call(AX_SYS_getsid, 0, 0, 0) == -AX_ENOSYS);
+      ax_syscall_ops_t op = ops; op.setpgid = f_setpgid; op.getpgid = f_getpgid; op.getpgrp = f_getpgrp; op.setsid = f_setsid; op.getsid = f_getsid; ax_syscall_init(&op);
+      pg_calls = 0; pg_ret = 0;
+      check("setpgid_ids_reach_backend_exactly", call(AX_SYS_setpgid, 12, 34, 0) == 0 && pg_a == 12 && pg_b == 34 && pg_calls == 1);
+      check("setpgid_zero_zero_means_self_passed_through", call(AX_SYS_setpgid, 0, 0, 0) == 0 && pg_a == 0 && pg_b == 0);
+      check("setpgid_high_bits_ignored_sign_extended", call(AX_SYS_setpgid, (1ULL << 32) | 7, (5ULL << 32) | 9, 0) == 0 && pg_a == 7 && pg_b == 9);
+      pg_calls = 0;
+      check("setpgid_negative_pid_einval_backend_not_called", call(AX_SYS_setpgid, (uint64_t)-1, 0, 0) == -AX_EINVAL && call(AX_SYS_setpgid, 0xFFFFFFFFULL, 0, 0) == -AX_EINVAL && pg_calls == 0);
+      check("setpgid_negative_pgid_einval_backend_not_called", call(AX_SYS_setpgid, 0, (uint64_t)-1, 0) == -AX_EINVAL && call(AX_SYS_setpgid, 0, 0x80000000ULL, 0) == -AX_EINVAL && pg_calls == 0);
+      pg_ret = -AX_ESRCH; check("setpgid_backend_esrch_passthrough", call(AX_SYS_setpgid, 99, 0, 0) == -AX_ESRCH);
+      pg_ret = -AX_EPERM; check("setpgid_backend_eperm_passthrough", call(AX_SYS_setpgid, 99, 0, 0) == -AX_EPERM);
+      pg_ret = 5; check("setpgid_positive_result_is_backend_bug_einval", call(AX_SYS_setpgid, 1, 1, 0) == -AX_EINVAL);
+      pg_ret = -4096; check("setpgid_below_minus_4095_einval", call(AX_SYS_setpgid, 1, 1, 0) == -AX_EINVAL);
+      pg_ret = 3141; pg_calls = 0;
+      check("getpgid_returns_the_id", call(AX_SYS_getpgid, 0, 0, 0) == 3141 && pg_a == 0 && pg_calls == 1);
+      check("getpgid_pid_sign_extended_from_32_bits", call(AX_SYS_getpgid, (1ULL << 32) | 42, 0, 0) == 3141 && pg_a == 42);
+      pg_calls = 0;
+      check("getpgid_negative_pid_esrch_backend_not_called", call(AX_SYS_getpgid, (uint64_t)-1, 0, 0) == -AX_ESRCH && call(AX_SYS_getpgid, 0x80000000ULL, 0, 0) == -AX_ESRCH && pg_calls == 0);
+      pg_ret = -AX_ESRCH; check("getpgid_unknown_pid_backend_esrch", call(AX_SYS_getpgid, 999999999, 0, 0) == -AX_ESRCH);
+      pg_ret = -4096; check("getpgid_result_below_4095_einval", call(AX_SYS_getpgid, 1, 0, 0) == -AX_EINVAL);
+      pg_ret = 2718; check("getpgrp_returns_the_id", call(AX_SYS_getpgrp, 0, 0, 0) == 2718);
+      check("setsid_returns_the_new_sid", call(AX_SYS_setsid, 0, 0, 0) == 2718);
+      pg_ret = -AX_EPERM; check("setsid_backend_eperm_passthrough", call(AX_SYS_setsid, 0, 0, 0) == -AX_EPERM);
+      pg_ret = 77; pg_calls = 0;
+      check("getsid_returns_the_id_pid_decoded", call(AX_SYS_getsid, (3ULL << 32) | 8, 0, 0) == 77 && pg_a == 8);
+      check("getsid_negative_pid_esrch_backend_not_called", call(AX_SYS_getsid, (uint64_t)-1, 0, 0) == -AX_ESRCH && pg_calls == 1);
+      pg_ret = -514; check("getsid_restart_code_reaches_guard_eintr", call(AX_SYS_getsid, 1, 0, 0) == -AX_EINTR);
+      ax_syscall_init(&ops);
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);

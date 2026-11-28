@@ -228,6 +228,16 @@ typedef struct ax_syscall_ops {
      * commands, so a test build may use it as the test verdict (see kernel/syscall/ops_test_shutdown.c);
      * a normal build must ignore it. Should not return on success. NO permission model exists yet: the
      * backend must refuse unprivileged callers once uids exist (-EPERM). NULL op -> -ENOSYS. */
+    /* Process groups and sessions (T014, W11 adapters ax_proc_sys_*; NULL = -ENOSYS). The dispatcher passes ids SIGN-EXTENDED FROM
+     * 32 BITS (C int) and has already rejected what Linux rejects before the lookup (PROBED, docs/SYSCALL-KERNEL.md section 28):
+     * setpgid pid < 0 or pgid < 0 -> EINVAL; getpgid/getsid pid < 0 -> ESRCH. pid 0 means the caller. The backend owns existence and
+     * permission (ESRCH, EPERM, EACCES). getpgid/getpgrp/getsid/setsid return the id (>= 0) or -errno; setpgid returns 0 or -errno;
+     * any other result (positive from setpgid, < -4095) is a backend bug -> -EINVAL. */
+    int64_t (*setpgid)(int64_t pid, int64_t pgid);
+    int64_t (*getpgid)(int64_t pid);
+    int64_t (*getpgrp)(void);
+    int64_t (*setsid)(void);
+    int64_t (*getsid)(int64_t pid);
     int64_t (*shutdown)(int how, int status);
     /* pipe/pipe2: backend (L07 VFS/pipe) creates the pipe in the calling process and writes the two fds
      * to kfds[0] (read end) and kfds[1] (write end); returns 0 or -errno (EMFILE, ENFILE, ENOMEM).
@@ -386,6 +396,11 @@ ax_sysret_t ax_do_getcwd(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_chdir(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_vfork(const ax_syscall_frame_t *f);   /* == fork today, see docs/SYSCALL-KERNEL.md */
 ax_sysret_t ax_do_getppid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_setpgid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getpgid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getpgrp(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_setsid(const ax_syscall_frame_t *f);
+ax_sysret_t ax_do_getsid(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_dup2(const ax_syscall_frame_t *f);
 ax_sysret_t ax_do_openat(const ax_syscall_frame_t *f);
