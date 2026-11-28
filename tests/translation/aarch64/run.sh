@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Build the AArch64 tests with host clang + ld.lld (no cross gcc needed) and run them headless.
 #   int01: self-checking, prints "TR int01 PASS"   (bare metal on qemu-system-aarch64 -M virt)
+#   sys01: Linux syscall ABI errno oracle, user mode only ("TR sys01 USER PASS|FAIL"), vs sys01.expect
 #   int02, fp01: print "V <case> <value>" lines; compared against <name>.expect
 #     "TR <name> PASS|FAIL"       bare metal, qemu-system-aarch64
 #     "TR <name> USER PASS|FAIL"  same source as a static Linux binary, qemu-aarch64 user mode
@@ -27,7 +28,7 @@ common="-ffreestanding -fno-builtin -nostdlib -O2 -fno-stack-protector"
 sysf="--target=aarch64-none-elf $common"
 usrf="--target=aarch64-linux-gnu $common -DTR_USER"
 fail() { echo "TR $1 FAIL${2:+ ($2)}"; rc=1; }
-strip_log() { tr -d '\r' < "$1" | grep -E '^(V |END )' || true; }
+strip_log() { tr -d '\r' < "$1" | grep -E '^(V |S |END )' || true; }
 compare() {   # compare <label> <log> <name>
   local want="$out/$3.want" got="$out/$3.got.$$"
   grep -v '^#' "$here/$3.expect" > "$want"
@@ -67,4 +68,17 @@ for t in int02 fp01; do
     echo "TR $t USER SKIP ($qemu_user not found)"
   fi
 done
+# --- sys01 (user mode only: raw Linux syscalls, no bare-metal flavour)
+if command -v "$qemu_user" >/dev/null 2>&1; then
+  clang $usrf -c "$here/sys01.c" -o "$out/sys01.o"
+  ld.lld -static -e _start "$out/start-user.o" "$out/sys01.o" -o "$out/sys01-user.elf"
+  timeout ${AX_TEST_TIMEOUT:-20} "$qemu_user" "$out/sys01-user.elf" > "$out/sys01-user.log" 2>&1
+  ust=$?                                  # recorded, never retried
+  if   [ "$ust" -eq 124 ]; then fail "sys01 USER" "timeout"
+  elif [ "$ust" -ge 128 ]; then fail "sys01 USER" "guest signal $((ust - 128))"
+  elif [ "$ust" -ne 0 ];   then fail "sys01 USER" "exit status $ust"
+  else compare "sys01 USER" "$out/sys01-user.log" "sys01"; fi
+else
+  echo "TR sys01 USER SKIP ($qemu_user not found)"
+fi
 exit $rc
