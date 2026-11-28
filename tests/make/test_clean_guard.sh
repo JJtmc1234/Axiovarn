@@ -4,7 +4,7 @@
 . "$(dirname "$0")/lib.sh"; new_sandbox || { finish; exit 1; }
 cd "$SB" && git init -q . && git add Makefile scripts keep_source.c 2>/dev/null; cd - >/dev/null
 mkdir -p "$SB/.worktrees" "$SB/sub" "$SB/adir" "$SB/out"; ln -s /usr "$SB/lnk_usr"
-OUTSIDE=$(mktemp -d "${TMPDIR:-/tmp}/axbuildout.XXXXXX"); trap 'rm -rf "$SB" "$OUTSIDE"' EXIT
+OUTSIDE=$(mktemp -d "$TMPDIR/axbuildout.XXXXXX"); AX_EXTRA_CLEAN=$OUTSIDE
 
 refuse_build() { mk -n clean BUILD="$1"
   assert_eq "clean BUILD='$1' -n: rc 2" 2 "$RC"

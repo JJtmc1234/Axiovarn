@@ -6,6 +6,11 @@ AX_ROOT=${AX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
 # into our environment. Those would override the sandbox Makefile's ?= defaults, so drop them.
 unset ARCH BUILD KERNEL ISO CONFIG CC LD CFLAGS J V AXV_ISO AXV_BUILD AXV_CONFIG \
       MAKEFLAGS MAKELEVEL MFLAGS MAKEOVERRIDES MAKE_TERMOUT MAKE_TERMERR GNUMAKEFLAGS
+# Scratch space: never /tmp (RAM-backed). Honour TMPDIR, else ~/.cache/axiovarn/L02-W07 (project rule, 5 GB cap per agent).
+: "${TMPDIR:=$HOME/.cache/axiovarn/L02-W07}"; export TMPDIR; mkdir -p "$TMPDIR"
+AX_EXTRA_CLEAN=""
+ax_cleanup() { [ -n "${SB_BASE:-}" ] && rm -rf "$SB_BASE"; [ -n "$AX_EXTRA_CLEAN" ] && rm -rf $AX_EXTRA_CLEAN; return 0; }
+trap ax_cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 T_PASS=0; T_FAIL=0
 
 pass() { T_PASS=$((T_PASS+1)); echo "  ok   - $1"; }
@@ -26,7 +31,8 @@ $2";; *) pass "$1";; esac; }
 # new_sandbox: creates $SB with the real Makefile + make/, stubs for the delegates, empty $LOG.
 # new_sandbox [SUBPATH]: SUBPATH (e.g. .worktrees/.git-like/sb) puts the sandbox in a nested path.
 new_sandbox() {
-  SB_BASE=$(mktemp -d "${TMPDIR:-/tmp}/axmaketest.XXXXXX")
+  [ -n "${SB_BASE:-}" ] && AX_EXTRA_CLEAN="$AX_EXTRA_CLEAN $SB_BASE"   # test_guards makes a 2nd sandbox: do not leak the 1st
+  SB_BASE=$(mktemp -d "$TMPDIR/axmaketest.XXXXXX")
   SB=$SB_BASE${1:+/$1}; mkdir -p "$SB"
   LOG=$SB/stub.log; : > "$LOG"
   if [ ! -f "$AX_ROOT/Makefile" ]; then
@@ -60,7 +66,6 @@ for p, t in ((mk, 'CONFIG_STUB=y\n'), (hdr, '#define CONFIG_STUB 1\n')):
 GEN
   echo 'CONFIG_STUB=y' > "$SB/.config"
   echo 'int main(void){return 0;}' > "$SB/keep_source.c"
-  trap 'rm -rf "$SB_BASE"' EXIT
 }
 # make_stub PATH NAME VARNAME: exit code from STUB_RC_<VARNAME> if set, else STUB_RC.
 # (old doc:) logs "NAME args | env" (one atomic line), sleeps $STUB_SLEEP, exits $STUB_RC (default 0).
