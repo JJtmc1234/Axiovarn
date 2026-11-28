@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Host test for entropy_hw.c (mocked CPUID/RDRAND/RDSEED/TSC).
 # Contract: exit 0 pass, 77 skip, anything else fail. Scratch only under $AX_TMP (fallback: a
-# mktemp dir under ~/.cache/axiovarn/L16-W01), never /tmp. Finishes in a few seconds.
+# mktemp dir under ~/.cache/axiovarn/entropy-hw-tests), never /tmp. Finishes in a few seconds.
 ulimit -c 0   # never leave core files
 cd "$(dirname "$0")/../../.." || exit 1
 CC=${CC:-clang}
@@ -11,8 +11,8 @@ if [ -n "${AX_TMP:-}" ]; then
   mkdir -p "$AX_TMP" || exit 1
   T=$(mktemp -d "$AX_TMP/enthw.XXXXXX") || exit 1
 else
-  mkdir -p "$HOME/.cache/axiovarn/L16-W01" || exit 1
-  T=$(mktemp -d "$HOME/.cache/axiovarn/L16-W01/enthw.XXXXXX") || exit 1
+  mkdir -p "$HOME/.cache/axiovarn/entropy-hw-tests" || exit 1
+  T=$(mktemp -d "$HOME/.cache/axiovarn/entropy-hw-tests/enthw.XXXXXX") || exit 1
 fi
 trap 'rm -rf "$T"' EXIT
 # Sanitizers need runtime libs; skip (not fail) if the toolchain lacks them.

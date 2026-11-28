@@ -3,8 +3,8 @@
 # Host test of the log judge in tests/boot/random.sh. No QEMU. Evidence label: host-tested.
 set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-mkdir -p "$HOME/.cache/axiovarn/L16-W05"
-T=$(mktemp -d -p "$HOME/.cache/axiovarn/L16-W05")
+mkdir -p "$HOME/.cache/axiovarn/rng-tests"
+T=$(mktemp -d -p "$HOME/.cache/axiovarn/rng-tests")
 trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 case_() { # name expected_rc log-content

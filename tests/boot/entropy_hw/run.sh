@@ -1,12 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
 # QEMU evidence run for entropy_hw.c. Usage: run.sh tcg|kvm
-# Copies the tree to ~/.cache/axiovarn/L16-W01/, hooks entropy_hw_probe() after arch_init(),
+# Copies the tree to ~/.cache/axiovarn/entropy-hw-tests/, hooks entropy_hw_probe() after arch_init(),
 # builds an ISO with -DAX_ENTHW_PROBE=1 -DAX_BOOT_TEST=1, boots it headless with a serial log
-# (kept under ~/.cache/axiovarn/L16-W01/logs/). Never touches a disk. Exit 0 if the probe lines
+# (kept under $ENTHW_TEST_OUT/boot.*/logs/). Never touches a disk. Exit 0 if the probe lines
 # were printed and the guest exited 33 (pass).
 # Contract: exit 0 pass, 77 skip (no qemu/xorriso/limine, or no /dev/kvm in kvm mode), else fail.
-# Scratch under ~/.cache/axiovarn/L16-W01 only (never /tmp); scratch tree is removed on exit,
+# Scratch under ~/.cache/axiovarn/entropy-hw-tests only (never /tmp); scratch tree is removed on exit,
 # serial logs are kept in logs/. Each QEMU run has a 90 s timeout.
 set -u
 MODE=${1:-tcg}
@@ -18,9 +18,11 @@ for t in qemu-system-x86_64 xorriso limine clang; do
 done
 [ "$MODE" = kvm ] && ! [ -w /dev/kvm ] && { echo "SKIP: /dev/kvm not usable"; exit 77; }
 R=$PWD
-C=$HOME/.cache/axiovarn/L16-W01
+B=${ENTHW_TEST_OUT:-$HOME/.cache/axiovarn/entropy-hw-tests}
+mkdir -p "$B" || exit 2
+C=$(mktemp -d -p "$B" boot.XXXXXX) || exit 2
 S=$C/scratch-$MODE
-rm -rf "$S"; mkdir -p "$S" "$C/logs"; trap 'rm -rf "$S"' EXIT
+mkdir -p "$S" "$C/logs"; trap 'rm -rf "$S"' EXIT
 git ls-files -z | xargs -0 cp --parents -t "$S"
 cp kernel/arch/x86_64/entropy_hw.c "$S/kernel/arch/x86_64/entropy_hw.c"
 cp kernel/include/ax/entropy_hw.h "$S/kernel/include/ax/"
