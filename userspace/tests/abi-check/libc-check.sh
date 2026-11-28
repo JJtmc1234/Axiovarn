@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MIT
 # Builds and runs libc-check.c, then the negative control (-DAX_NEG must FAIL). Scratch under ~/.cache.
 cd "$(dirname "$0")/../../.." || exit 2
-D=${AXV_TMPDIR:-$HOME/.cache/axiovarn/abi-check}; mkdir -p "$D"
+B=${AXV_TMPDIR:-$HOME/.cache/axiovarn/abi-check}; mkdir -p "$B"
+D=$(mktemp -d "$B/libc-check.XXXXXX") || exit 2   # private; the only dir this script removes
+trap 'rm -rf "$D"' EXIT
 CC=${CC:-gcc}; S=userspace/tests/abi-check/libc-check.c
 $CC -std=gnu11 -Wall -Wextra -Werror -Ikernel/include -o "$D/libc-check" $S || exit 2
 "$D/libc-check"; rc=$?
@@ -17,7 +19,6 @@ else neg2=0
     if grep -qF "static assertion failed: \"$want\"" "$D/neg.out"; then echo "AXV-TEST PASS abi_libc_negative.caught_$(echo "$want" | tr -c 'A-Za-z0-9\n' '_')"
     else echo "AXV-TEST FAIL abi_libc_negative.caught_$(echo "$want" | tr -c 'A-Za-z0-9\n' '_')"; neg2=$((neg2+1)); fi
   done; fi
-rm -rf "$D/neg"
 # runtime negative: a wrong WTERMSIG mask passes every compile-time assert, so the glibc run must catch it
 mkdir -p "$D/neg3/ax"; cp kernel/include/ax/*.h "$D/neg3/ax/"
 sed -i 's/#define AX_WTERMSIG(s)    ((s) \& 0x7f)/#define AX_WTERMSIG(s)    ((s) \& 0x3f)/' "$D/neg3/ax/abi_types.h"
@@ -28,5 +29,4 @@ rm -rf "$D/neg3" "$D/libc-check-neg3"
 if "$D/libc-check-neg" >"$D/neg.out" 2>&1; then echo "AXV-TEST FAIL abi_libc_negative.detects_wrong_minor"; neg=1
 else echo "AXV-TEST PASS abi_libc_negative.detects_wrong_minor"; grep FAIL "$D/neg.out" | sed 's/^/  seen: /'; neg=0; fi
 echo "AXV-TEST END abi_libc_negative pass=$((27-neg-neg2-neg3)) fail=$((neg+neg2+neg3)) skip=0"
-rm -f "$D/libc-check" "$D/libc-check-neg" "$D/neg.out"
 [ $rc -eq 0 ] && [ $neg -eq 0 ] && [ $neg2 -eq 0 ] && [ $neg3 -eq 0 ]

@@ -18,5 +18,5 @@ $(OUT)/%: %.c axv_test.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 clean:
-	rm -rf $(OUT)
+	rm -f $(addprefix $(OUT)/,$(TESTS))
 .PHONY: all clean
