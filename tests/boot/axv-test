@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""axv-test: run Axiovarn boot test cases under QEMU and report.
+
+Usage: axv-test [--json] [-j N] [--run-dir D] [--list] <case.case>...
+       axv-test --image IMG [--name N] [--timeout S] [--expect-suite S]...
+                [--expect-banner TEXT] [--accel A] [--memory M] [--smp N]
+
+Exit codes: 0 all pass, 1 any fail (incl. guest crash), 2 any timeout,
+3 harness error (or bad usage). Precedence 3 > 2 > 1.
+
+Per case: creates <base>/<timestamp>-<case>/, runs
+  supervise.py --timeout T --run-dir D -- run.sh
+with the case passed through AXV_* environment variables, then judges the
+serial log (the source of truth). Never touches physical disks itself; the
+runner/guard own the QEMU command line.
+"""
+import argparse
+import concurrent.futures
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+# Appended (not prepended) so tests can shadow siblings via PYTHONPATH.
+sys.path.append(HERE)
+
+OUTCOMES = ("pass", "fail", "timeout", "crash", "harness_error")
+EXIT_OK, EXIT_FAIL, EXIT_TIMEOUT, EXIT_HARNESS = 0, 1, 2, 3
+SCHEMA = 1
+
+
+class HarnessError(Exception):
+    pass
+
+
+def _safe(name):
+    return re.sub(r"[^A-Za-z0-9._-]", "_", name) or "case"
+
+
+def _import_siblings():
+    try:
+        import axv_case
+        import axv_parse
+    except ImportError as e:
+        raise HarnessError("missing sibling module: %s" % e)
+    return axv_case, axv_parse
+
+
+def _supervise_cmd():
+    return [sys.executable, os.environ.get("AXV_SUPERVISE",
+                                           os.path.join(HERE, "supervise.py"))]
+
+
+_WATCH = {}
+
+
+def _supports_watch(sup):
+    key = tuple(sup)
+    if key not in _WATCH:
+        try:
+            out = subprocess.run(sup + ["--help"], capture_output=True,
+                                 text=True, timeout=20).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        _WATCH[key] = "--until-count" in out
+    return _WATCH[key]
+
+
+def _run_sh():
+    return os.environ.get("AXV_RUN_SH", os.path.join(HERE, "run.sh"))
+
+
+def _result(case, outcome, reason, exit_code=None, dur=0.0, run_dir="",
+            suites=None, problems=None):
+    assert outcome in OUTCOMES
+    return {"name": case.name, "outcome": outcome, "reason": reason,
+            "exit_code": exit_code, "duration_s": round(dur, 3),
+            "run_dir": run_dir, "suites": suites or {},
+            "problems": problems or []}
+
+
+def judge_log(case, text, parse):
+    """Return (ok, reason, suites, problems) from serial text + expectations."""
+    res = parse(text)
+    suites = {}
+    for name, s in res.suites.items():
+        suites[name] = {"ok": bool(s.ok), "complete": bool(s.complete),
+                        "pass": s.pass_n, "fail": s.fail_n, "skip": s.skip_n}
+    problems = list(res.all_problems() if hasattr(res, "all_problems") else res.problems)
+    reasons = []
+    if not res.suites:
+        reasons.append("no AXV-TEST output on serial")
+    for name, s in res.suites.items():
+        if not s.ok:
+            reasons.append("suite %s not ok" % name)
+    for want in (getattr(case, "expect_suites", None) or []):
+        if want not in res.suites:
+            reasons.append("expected suite %s missing" % want)
+    banner = getattr(case, "expect_banner", None)
+    if banner and banner not in text:
+        reasons.append("expected banner %r not found" % banner)
+    if not res.ok and not reasons:
+        reasons.append("parser reports failure")
+    return (not reasons), "; ".join(reasons) or "ok", suites, problems
+
+
+def run_case(case, base, stamp, parse):
+    t0 = time.monotonic()
+    unresolved = getattr(case, "unresolved", None)
+    if unresolved:
+        return _result(case, "harness_error",
+                       "unresolved variable(s) in case: %s" % ", ".join(unresolved))
+    run_dir = None
+    for n in range(1000):  # unique even for repeated case names
+        cand = os.path.join(base, "%s-%s%s" % (stamp, _safe(case.name),
+                                               "" if n == 0 else "-%d" % n))
+        try:
+            os.makedirs(cand)
+            run_dir = cand
+            break
+        except FileExistsError:
+            continue
+        except OSError as e:
+            return _result(case, "harness_error", "cannot create run dir: %s" % e)
+    if run_dir is None:
+        return _result(case, "harness_error", "cannot find a free run dir")
+    serial = os.path.join(run_dir, "serial.log")
+    env = dict(os.environ)
+    env.update({
+        "AXV_RUN_DIR": run_dir, "AXV_SERIAL_LOG": serial,
+        "AXV_IMAGE": str(case.image),
+        "AXV_ACCEL": str(getattr(case, "accel", "auto")),
+        "AXV_MEMORY": str(getattr(case, "memory", "256M")),
+        "AXV_SMP": str(getattr(case, "smp", 1)),
+    })
+    fw = getattr(case, "firmware", None) or os.environ.get("AXV_FIRMWARE")
+    if fw:
+        env["AXV_FIRMWARE"] = str(fw)
+    sup = _supervise_cmd()
+    cmd = sup + ["--timeout", str(case.timeout), "--run-dir", run_dir]
+    if _supports_watch(sup):
+        # Guests idle in hlt after END: stop once every expected suite ended.
+        n = len(getattr(case, "expect_suites", None) or []) or 1
+        cmd += ["--watch", serial, "--until-count", str(n)]
+    cmd += ["--", _run_sh()]
+    try:
+        with open(os.path.join(run_dir, "supervise.out"), "wb") as out:
+            p = subprocess.run(cmd, env=env, stdout=out,
+                               stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        rc = p.returncode
+    except OSError as e:
+        return _result(case, "harness_error", "cannot start supervisor: %s" % e,
+                       run_dir=run_dir, dur=time.monotonic() - t0)
+    dur = time.monotonic() - t0
+    try:
+        with open(serial, "rb") as f:
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        text = ""
+    ok, reason, suites, problems = judge_log(case, text, parse)
+    kw = dict(exit_code=rc, dur=dur, run_dir=run_dir, suites=suites,
+              problems=problems)
+    if rc not in (0, 124, 126):
+        return _result(case, "harness_error",
+                       "supervisor/runner harness error (exit %s)" % rc, **kw)
+    if rc == 124:
+        return _result(case, "timeout", "timed out after %ss" % case.timeout, **kw)
+    if rc == 126:
+        return _result(case, "crash", "guest crashed or reset-looped (126)", **kw)
+    if not ok:
+        return _result(case, "fail", reason, **kw)
+    return _result(case, "pass", "ok", **kw)
+
+
+def summarize(results):
+    s = {"total": len(results)}
+    for o in OUTCOMES:
+        s[o] = sum(1 for r in results if r["outcome"] == o)
+    return s
+
+
+def exit_code(results):
+    s = summarize(results)
+    if s["harness_error"]:
+        return EXIT_HARNESS
+    if s["timeout"]:
+        return EXIT_TIMEOUT
+    if s["fail"] or s["crash"]:
+        return EXIT_FAIL
+    return EXIT_OK
+
+
+def text_report(results):
+    lines = []
+    for r in results:
+        lines.append("%-14s %s  (%s)" % (r["outcome"].upper(), r["name"], r["reason"]))
+        if r["outcome"] != "pass" and r["run_dir"]:
+            lines.append("               run dir: %s" % r["run_dir"])
+    s = summarize(results)
+    lines.append("")
+    lines.append("axv-test: %d case(s): %s" % (s["total"], ", ".join(
+        "%d %s" % (s[o], o) for o in OUTCOMES if s[o])) if s["total"] else
+        "axv-test: no cases")
+    return "\n".join(lines)
+
+
+def update_latest(base, results):
+    dirs = [r["run_dir"] for r in results if r["run_dir"]]
+    if not dirs:
+        return
+    link = os.path.join(base, "latest")
+    tmp = link + ".tmp%d" % os.getpid()
+    try:
+        os.symlink(os.path.basename(dirs[-1]), tmp)
+        os.replace(tmp, link)
+    except OSError:
+        pass
+
+
+def build_parser():
+    ap = argparse.ArgumentParser(prog="axv-test", description=__doc__.split("\n\n")[0])
+    ap.add_argument("cases", nargs="*", help="case files (or directories)")
+    ap.add_argument("--json", action="store_true", help="JSON report on stdout")
+    ap.add_argument("-j", type=int, default=1, metavar="N", help="parallel cases")
+    ap.add_argument("--run-dir", default=None, metavar="D",
+                    help="base dir for run dirs (default ${AXV_BUILD:-build}/test-run)")
+    ap.add_argument("--list", action="store_true", help="list cases and exit")
+    ap.add_argument("--image")
+    ap.add_argument("--name", default=None)
+    ap.add_argument("--timeout", type=float, default=60.0)
+    ap.add_argument("--expect-suite", action="append", default=[])
+    ap.add_argument("--expect-banner", default=None)
+    ap.add_argument("--accel", default="auto", choices=("kvm", "tcg", "auto"))
+    ap.add_argument("--memory", default="256M")
+    ap.add_argument("--smp", type=int, default=1)
+    ap.add_argument("--firmware", default=None, help="passed to runner as AXV_FIRMWARE (e.g. bios)")
+    return ap
+
+
+class AdHoc:
+    def __init__(self, a):
+        self.name = a.name or _safe(os.path.basename(a.image))
+        self.image = a.image
+        self.timeout = a.timeout
+        self.expect_suites = a.expect_suite
+        self.expect_banner = a.expect_banner
+        self.accel, self.memory, self.smp = a.accel, a.memory, a.smp
+        self.firmware = a.firmware
+
+
+def main(argv=None):
+    ap = build_parser()
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit as e:
+        return 0 if e.code == 0 else EXIT_HARNESS  # argparse's 2 clashes with timeout
+    try:
+        axv_case, axv_parse = _import_siblings()
+        cases = []
+        if a.image:
+            if a.cases:
+                raise HarnessError("--image cannot be combined with case files")
+            cases.append(AdHoc(a))
+        else:
+            paths = a.cases or [os.path.join(HERE, "cases")]
+            try:
+                cases = axv_case.load_cases(paths)
+            except (axv_case.CaseError, OSError) as e:
+                raise HarnessError("bad case: %s" % e)
+        if not cases:
+            raise HarnessError("no cases found")
+        if a.j < 1:
+            raise HarnessError("-j must be >= 1")
+    except HarnessError as e:
+        print("axv-test: harness error: %s" % e, file=sys.stderr)
+        return EXIT_HARNESS
+
+    if a.list:
+        for c in cases:
+            print(c.name)
+        return EXIT_OK
+
+    base = a.run_dir or os.path.join(os.getcwd(), os.environ.get("AXV_BUILD", "build"), "test-run")
+    stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+    try:
+        os.makedirs(base, exist_ok=True)
+    except OSError as e:
+        print("axv-test: cannot create %s: %s" % (base, e), file=sys.stderr)
+        return EXIT_HARNESS
+
+    def one(c):
+        try:
+            return run_case(c, base, stamp, axv_parse.parse)
+        except Exception as e:  # a bug here must not look like a pass
+            return _result(c, "harness_error", "internal error: %r" % e)
+
+    if a.j == 1:
+        results = [one(c) for c in cases]
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=a.j) as ex:
+            results = list(ex.map(one, cases))
+    update_latest(base, results)
+
+    rc = exit_code(results)
+    report = {"schema": SCHEMA, "ok": rc == EXIT_OK, "summary": summarize(results),
+              "cases": results}
+    if a.json:
+        print(json.dumps(report, indent=2))
+        print(text_report(results), file=sys.stderr)
+    else:
+        print(text_report(results))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())
