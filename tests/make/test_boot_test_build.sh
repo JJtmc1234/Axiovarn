@@ -76,10 +76,12 @@ assert_rc_nonzero "make test fails when axv-test exits 1" $RC
 assert_contains "reports axv-test status" "$OUT" "tests/boot/axv-test exited with status 1"
 reset; mk_env STUB_RC_axv_test=33 -- test
 assert_rc_nonzero "make test does not map 33 to success" $RC
-reset; rm -f "$SB/tests/boot/axv-test"; mk test
-assert_rc_nonzero "missing axv-test fails" $RC
-assert_contains "missing axv-test says not yet available (owner L08)" "$OUT" "not yet available"
-assert_eq "missing axv-test: no test ISO built first" 0 "$(calls mkiso)"
+chmod -x "$SB/tests/boot/axv-test"; reset; mk test
+assert_rc_nonzero "non-executable axv-test fails" $RC
+assert_contains "non-executable axv-test says not yet available (owner L08)" "$OUT" "not yet available: tests/boot/axv-test is not executable (owner L08)"
+assert_eq "non-executable axv-test: no test ISO built first" 0 "$(calls mkiso)"
+chmod +x "$SB/tests/boot/axv-test"
+# (A MISSING axv-test falls back to smoke.sh: see test_smoke_fallback.sh.)
 reset; rm -f "$SB/kernel/Makefile.inc"; mk test
 assert_rc_nonzero "no kernel rule: make test fails" $RC
 assert_contains "no kernel rule: clear 'not yet available'" "$OUT" "not yet available"
