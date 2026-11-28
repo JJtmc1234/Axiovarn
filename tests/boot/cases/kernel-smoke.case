@@ -1,0 +1,8 @@
+# Axiovarn kernel boots from the ISO and its basic suite passes.
+name=kernel-smoke
+image=${AXV_ISO:-../../../build/axiovarn.iso}
+timeout=60
+expect_suites=boot
+accel=auto
+memory=256M
+smp=1

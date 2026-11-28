@@ -1,0 +1,66 @@
+import os, unittest
+import axv_case as A
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+class T(unittest.TestCase):
+    def bad(self, text, frag):
+        with self.assertRaises(A.CaseError) as cm:
+            A.parse_case(text)
+        self.assertIn(frag, str(cm.exception))
+
+    def test_defaults(self):
+        c = A.parse_case("name=x\nimage=a.iso\n")
+        self.assertEqual((c.timeout, c.accel, c.memory_mib, c.smp, c.expect_suites), (60, "auto", 256, 1, []))
+        self.assertTrue(os.path.isabs(c.image))
+
+    def test_full(self):
+        c = A.parse_case("# c\n\nname=x\nimage=/tmp/a\ntimeout=5\nexpect_suites=a, b\naccel=tcg\nmemory=2G\nsmp=2\n")
+        self.assertEqual((c.timeout, c.memory_mib, c.smp, c.expect_suites), (5, 2048, 2, ["a", "b"]))
+
+    def test_errors(self):
+        self.bad("image=a\n", "missing")
+        self.bad("name=x\nimage=a\nfoo=1\n", "unknown key")
+        self.bad("name=x\nname=y\nimage=a\n", "duplicate")
+        self.bad("name=x\nimage=a\ntimeout=0\n", "out of range")
+        self.bad("name=x\nimage=a\ntimeout=abc\n", "not an integer")
+        self.bad("name=x\nimage=a\naccel=hvf\n", "accel")
+        self.bad("name=x\nimage=a\nmemory=1T\n", "memory")
+        self.bad("name=x\nimage=a\nsmp=99\n", "smp")
+        self.bad("name=a b\nimage=a\n", "name")
+        self.bad("garbage\n", "key=value")
+
+    def test_device_forbidden(self):
+        self.bad("name=x\nimage=/dev/nvme0n1\n", "forbidden")
+        self.bad("name=x\nimage=/tmp/../dev/sda\n", "forbidden")
+
+    def test_banner_and_env(self):
+        os.environ["AXV_T"] = "/x/y.iso"
+        c = A.parse_case("name=x\nimage=${AXV_T}\nexpect_banner=Hello  World = 1\n")
+        self.assertEqual((c.image, c.expect_banner, c.memory, c.timeout), ("/x/y.iso", "Hello  World = 1", "256M", 60.0))
+        c = A.parse_case("name=x\nimage=${AXV_NOPE_Q:-/d/a.iso}\n")
+        self.assertEqual(c.image, "/d/a.iso")
+        c = A.parse_case("name=x\nimage=${AXV_NOPE_Q}\n")
+        self.assertEqual(c.unresolved, ["AXV_NOPE_Q"])
+        self.assertIsNone(c.expect_banner)
+
+    def test_load_cases_sorted(self):
+        os.environ["AXV_ISO"] = "/x/a.iso"
+        cs = A.load_cases(os.path.join(HERE, "cases"))
+        self.assertEqual([c.name for c in cs], sorted(c.name for c in cs))
+
+    def test_name_must_match_stem(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "other.case")
+            with open(p, "w") as f: f.write("name=x\nimage=a\n")
+            with self.assertRaises(A.CaseError):
+                A.load_case(p)
+
+    def test_shipped_cases(self):
+        os.environ["AXV_ISO"] = "/x/a.iso"
+        cs = A.load_dir(os.path.join(HERE, "cases"))
+        self.assertEqual(len(cs), 4)
+
+if __name__ == "__main__":
+    unittest.main()
