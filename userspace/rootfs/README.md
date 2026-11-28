@@ -39,5 +39,11 @@ fails if the marker appears in a normal image.
 (see `notices/NOTICES` for review status; there has been no legal review).
 
 ## Status
+**verify results so far used a STUB /bin/sh** (a copy of /usr/bin/true) because W05's dash was
+not built when they were run. They prove the packing, layout, notices and content copy, not
+that a shell works. The manifest already takes /bin/sh from build/userspace/shell/sh, so when
+W05 delivers dash there, build.sh needs no change: rerun it in both AXV_TEST_MODE values and
+update this paragraph with the result.
+
 HOST-TESTED (build, listing, extraction, content cmp, negative tests, runner extracted from
 the image runs on the host). NOT QEMU-TESTED: no kernel loads an initramfs yet.
