@@ -114,10 +114,88 @@ static void t_unmount(ax_super *sb)
 
 static int t_sync(ax_super *sb) { (void)sb; return 0; }
 
+
+/* ---- NOCASE superblocks (mount option "nocase"): ASCII folding, stored spelling kept ----
+ * The VFS caches by folded name but calls these ops with whatever spelling the caller typed, so the
+ * ops resolve it themselves: an exact match wins, otherwise exactly one folded match is used (with
+ * its stored spelling); two entries that differ only by case make the typed name ambiguous. */
+static int nocase(const ax_inode *dir) { return (dir->sb->flags & AX_SB_NOCASE) != 0; }
+
+static char fold(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
+
+static int fold_eq(const char *a, const char *b)
+{
+    while (*a && fold(*a) == fold(*b)) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+/* Number of entries of dir that match name (exact match: 1). *stored gets the stored spelling of
+ * the first match. */
+static int nc_match(ax_inode *dir, const char *name, char *stored)
+{
+    tmpfs_node *x;
+    size_t len = 0;
+    while (name[len]) len++;
+    if (len > TMPFS_NAME_MAX) {
+        stored[0] = 0;
+        return 0;
+    }
+    for (size_t i = 0; i <= len; i++) stored[i] = name[i];
+    if (tmpfs_lookup(NODE(dir), name, &x) == 0) {
+        tmpfs_release(x);
+        return 1;
+    }
+    int n = 0;
+    uint64_t cookie = 0;
+    tmpfs_dirent d;
+    while (tmpfs_readdir(NODE(dir), &cookie, &d) == 1) {
+        if ((d.name[0] == '.' && (d.name[1] == 0 || (d.name[1] == '.' && d.name[2] == 0))) ||
+            !fold_eq(name, d.name))
+            continue;
+        if (n++ == 0)
+            for (size_t i = 0;; i++) {
+                stored[i] = d.name[i];
+                if (!d.name[i]) break;
+            }
+    }
+    return n;
+}
+
+/* Resolve an existing name of dir to the name tmpfs should be given: *use is name itself on a
+ * case-sensitive superblock, an exact match, or an over-long name (tmpfs reports that error), and
+ * the stored spelling (in buf) for a single folded match. -ENOENT if missing or ambiguous. */
+static int nc_resolve(ax_inode *dir, const char *name, char *buf, const char **use)
+{
+    *use = name;
+    if (!nocase(dir)) return 0;
+    int n = nc_match(dir, name, buf);
+    if (n == 1) {
+        *use = buf;
+        return 0;
+    }
+    if (n == 0 && buf[0] == 0) return 0; /* over-long name: tmpfs rejects it */
+    return -TMPFS_ENOENT;
+}
+
+/* New name: -EEXIST when any entry (exact or folded) already carries it. */
+static int nc_free(ax_inode *dir, const char *name)
+{
+    char tmp[TMPFS_NAME_MAX + 1];
+    if (!nocase(dir)) return 0;
+    return nc_match(dir, name, tmp) > 0 ? -TMPFS_EEXIST : 0;
+}
+
 static int t_lookup(ax_inode *dir, const char *name, ax_inode **out)
 {
     tmpfs_node *n;
-    int r = tmpfs_lookup(NODE(dir), name, &n);
+    char buf[TMPFS_NAME_MAX + 1];
+    const char *nm;
+    int r = nc_resolve(dir, name, buf, &nm);
+    if (r) return r;
+    r = tmpfs_lookup(NODE(dir), nm, &n);
     if (r) return r;
     return wrap(dir->sb, n, out);
 }
@@ -147,15 +225,30 @@ static int t_readdir(ax_inode *dir, uint64_t *cookie, ax_dirent *out)
     return 1;
 }
 
+/* Wraps a node that was just created under name in dir. If the wrapper cannot be allocated the
+ * creation is undone, so a failed call leaves no entry behind (a retry must not see EEXIST). */
+static int wrap_new(ax_inode *dir, const char *name, tmpfs_node *n, int is_dir, ax_inode **out)
+{
+    refresh(dir);
+    int r = wrap(dir->sb, n, out);
+    if (r) {
+        if (is_dir) tmpfs_rmdir(NODE(dir), name);
+        else tmpfs_unlink(NODE(dir), name);
+        refresh(dir);
+    }
+    return r;
+}
+
 typedef int (*mk_fn)(tmpfs_node *, const char *, uint32_t, tmpfs_node **);
 
 static int t_make(ax_inode *dir, const char *name, uint32_t mode, mk_fn fn, ax_inode **out)
 {
     tmpfs_node *n;
-    int r = fn(NODE(dir), name, mode & 07777u, &n);
+    int r = nc_free(dir, name);
     if (r) return r;
-    refresh(dir);
-    return wrap(dir->sb, n, out);
+    r = fn(NODE(dir), name, mode & 07777u, &n);
+    if (r) return r;
+    return wrap_new(dir, name, n, fn == tmpfs_mkdir, out);
 }
 
 static int t_create(ax_inode *dir, const char *name, uint32_t mode, ax_inode **out)
@@ -171,18 +264,23 @@ static int t_mkdir(ax_inode *dir, const char *name, uint32_t mode, ax_inode **ou
 static int t_mknod(ax_inode *dir, const char *name, uint32_t mode, uint64_t rdev, ax_inode **out)
 {
     tmpfs_node *n;
-    int r = tmpfs_mknod(NODE(dir), name, mode, rdev, &n);
+    int r = nc_free(dir, name);
     if (r) return r;
-    refresh(dir);
-    return wrap(dir->sb, n, out);
+    r = tmpfs_mknod(NODE(dir), name, mode, rdev, &n);
+    if (r) return r;
+    return wrap_new(dir, name, n, 0, out);
 }
 
 static int t_unlink(ax_inode *dir, const char *name)
 {
     tmpfs_node *victim = NULL;
-    int r = tmpfs_lookup(NODE(dir), name, &victim); /* hold it so nlink can be refreshed */
+    char buf[TMPFS_NAME_MAX + 1];
+    const char *nm;
+    int r = nc_resolve(dir, name, buf, &nm);
     if (r) return r;
-    r = tmpfs_unlink(NODE(dir), name);
+    r = tmpfs_lookup(NODE(dir), nm, &victim); /* hold it so nlink can be refreshed */
+    if (r) return r;
+    r = tmpfs_unlink(NODE(dir), nm);
     if (!r) refresh_node(victim);
     tmpfs_release(victim);
     return r;
@@ -191,9 +289,13 @@ static int t_unlink(ax_inode *dir, const char *name)
 static int t_rmdir(ax_inode *dir, const char *name)
 {
     tmpfs_node *victim = NULL;
-    int r = tmpfs_lookup(NODE(dir), name, &victim);
+    char buf[TMPFS_NAME_MAX + 1];
+    const char *nm;
+    int r = nc_resolve(dir, name, buf, &nm);
     if (r) return r;
-    r = tmpfs_rmdir(NODE(dir), name);
+    r = tmpfs_lookup(NODE(dir), nm, &victim);
+    if (r) return r;
+    r = tmpfs_rmdir(NODE(dir), nm);
     if (!r) {
         refresh_node(victim);
         refresh(dir);
@@ -204,9 +306,25 @@ static int t_rmdir(ax_inode *dir, const char *name)
 
 static int t_rename(ax_inode *od, const char *on, ax_inode *nd, const char *nn)
 {
-    tmpfs_node *victim = NULL;
-    if (tmpfs_lookup(NODE(nd), nn, &victim) != 0) victim = NULL;
-    int r = tmpfs_rename(NODE(od), on, NODE(nd), nn);
+    tmpfs_node *victim = NULL, *src = NULL;
+    char sbuf[TMPFS_NAME_MAX + 1], dbuf[TMPFS_NAME_MAX + 1];
+    const char *sn, *dn = nn;
+    int r = nc_resolve(od, on, sbuf, &sn);
+    if (r) return r;
+    if (nocase(nd) && nc_match(nd, nn, dbuf) == 1 && dbuf[0]) {
+        /* The destination spelling matches an existing entry: replace that entry under its stored
+         * name, unless it is the source itself (a case-only rename stores the new spelling). */
+        if (tmpfs_lookup(NODE(od), sn, &src) == 0) {
+            tmpfs_node *dst;
+            if (tmpfs_lookup(NODE(nd), dbuf, &dst) == 0) {
+                if (dst != src) dn = dbuf;
+                tmpfs_release(dst);
+            }
+            tmpfs_release(src);
+        }
+    }
+    if (tmpfs_lookup(NODE(nd), dn, &victim) != 0) victim = NULL;
+    r = tmpfs_rename(NODE(od), sn, NODE(nd), dn);
     if (!r) {
         refresh(od);
         refresh(nd);
@@ -219,15 +337,18 @@ static int t_rename(ax_inode *od, const char *on, ax_inode *nd, const char *nn)
 static int t_symlink(ax_inode *dir, const char *name, const char *target, ax_inode **out)
 {
     tmpfs_node *n;
-    int r = tmpfs_symlink(NODE(dir), name, target, &n);
+    int r = nc_free(dir, name);
     if (r) return r;
-    refresh(dir);
-    return wrap(dir->sb, n, out);
+    r = tmpfs_symlink(NODE(dir), name, target, &n);
+    if (r) return r;
+    return wrap_new(dir, name, n, 0, out);
 }
 
 static int t_link(ax_inode *dir, const char *name, ax_inode *target)
 {
-    int r = tmpfs_link(NODE(dir), name, NODE(target));
+    int r = nc_free(dir, name);
+    if (r) return r;
+    r = tmpfs_link(NODE(dir), name, NODE(target));
     if (!r) {
         refresh(dir);
         refresh(target);

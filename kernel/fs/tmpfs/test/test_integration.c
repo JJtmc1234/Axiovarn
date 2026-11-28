@@ -20,6 +20,136 @@ void ax_panic(const char *f, ...)
 #define EQ(a, b) do { long long _a = (long long)(a), _b = (long long)(b); checks++; \
     if (_a != _b) { failures++; printf("  FAIL line %d: %s == %lld, want %lld\n", __LINE__, #a, _a, _b); } } while (0)
 
+/* directory entry names, in listing order, joined with ',' */
+static const char *names_of(ax_dentry *dir)
+{
+    static char out[512];
+    ax_dirent e;
+    uint64_t c = 0;
+    out[0] = 0;
+    while (ax_vfs_readdir(dir->inode, &c, &e) == 1) {
+        if (!strcmp(e.name, ".") || !strcmp(e.name, "..")) continue;
+        if (out[0]) strcat(out, ",");
+        strcat(out, e.name);
+    }
+    return out;
+}
+
+static void put_text(ax_dentry *dir, const char *name, const char *text)
+{
+    ax_dentry *f;
+    EQ(ax_vfs_create(dir, name, 0644, &f), 0);
+    EQ(ax_vfs_write(f->inode, 0, text, strlen(text)), (int64_t)strlen(text));
+    ax_dentry_put(f);
+}
+
+static const char *text_of(ax_dentry *dir, const char *name)
+{
+    static char buf[64];
+    ax_dentry *f;
+    buf[0] = 0;
+    if (ax_dentry_lookup(dir, name, &f) != 0) return "<missing>";
+    int64_t n = ax_vfs_read(f->inode, 0, buf, sizeof buf - 1);
+    ax_dentry_put(f);
+    buf[n < 0 ? 0 : n] = 0;
+    return buf;
+}
+
+/* NOCASE tmpfs: the ops resolve a differently spelled name to the stored one (exact wins, then one
+ * folded match) and keep the stored spelling. */
+static void nocase_tests(void)
+{
+    ax_mount *m;
+    ax_dentry *root = ax_vfs_root(), *mp, *cr, *x;
+    EQ(ax_vfs_mkdir(root, "ci", 0755, &mp), 0);
+    EQ(ax_vfs_mount("tmpfs", NULL, "nocase", mp, &m), 0);
+    cr = ax_vfs_mounted_root(mp);
+
+    put_text(cr, "ReadMe.txt", "r");
+    EQ(ax_vfs_unlink(cr, "readme.TXT"), 0);
+    EQ(strcmp(names_of(cr), ""), 0);
+    EQ(ax_vfs_unlink(cr, "readme.TXT"), -AX_ENOENT);
+
+    EQ(ax_vfs_mkdir(cr, "Sub", 0755, &x), 0);
+    ax_dentry_put(x);
+    EQ(ax_vfs_rmdir(cr, "sUB"), 0);
+    EQ(strcmp(names_of(cr), ""), 0);
+    EQ(ax_vfs_rmdir(cr, "sub"), -AX_ENOENT);
+
+    /* rename through another source spelling */
+    put_text(cr, "Alpha", "data");
+    EQ(ax_vfs_rename(cr, "aLPHA", cr, "Beta"), 0);
+    EQ(strcmp(names_of(cr), "Beta"), 0);
+    EQ(strcmp(text_of(cr, "beta"), "data"), 0);
+
+    /* rename onto a differently spelled existing entry replaces it and keeps its stored spelling */
+    put_text(cr, "Delta", "old");
+    EQ(ax_vfs_rename(cr, "BETA", cr, "dELTA"), 0);
+    EQ(strcmp(names_of(cr), "Delta"), 0);
+    EQ(strcmp(text_of(cr, "DELTA"), "data"), 0);
+
+    /* case-only rename stores the new spelling (pinned behaviour) */
+    EQ(ax_vfs_rename(cr, "delta", cr, "DELTA"), 0);
+    EQ(strcmp(names_of(cr), "DELTA"), 0);
+
+    /* with the dentry cache empty the filesystem itself must fold: lookup, create guard */
+    put_text(cr, "MiXed", "m");
+    ax_dentry_invalidate(cr, "MiXed");
+    ax_dentry_invalidate(cr, "mixed");
+    EQ(strcmp(text_of(cr, "mIXED"), "m"), 0);
+    ax_dentry_invalidate(cr, "MiXed");
+    ax_dentry_invalidate(cr, "MIXED");
+    EQ(ax_vfs_create(cr, "MIXED", 0644, &x), -AX_EEXIST);
+    EQ(ax_vfs_mkdir(cr, "mixed", 0755, &x), -AX_EEXIST);
+    EQ(ax_vfs_symlink(cr, "MiXeD", "t", &x), -AX_EEXIST);
+    EQ(strcmp(names_of(cr), "DELTA,MiXed"), 0);
+    ax_dentry_invalidate(cr, "MiXed");
+    EQ(ax_vfs_unlink(cr, "MIXED"), 0);                      /* unlink with a cold cache */
+    EQ(ax_vfs_unlink(cr, "DELTA"), 0);
+    EQ(strcmp(names_of(cr), ""), 0);
+
+    ax_dentry_put(cr);
+    EQ(ax_vfs_umount(m), 0);
+    ax_dentry_put(mp);
+    EQ(ax_vfs_rmdir(root, "ci"), 0);
+    ax_dentry_put(root);
+}
+
+/* A failed create must leave nothing behind when the inode wrapper cannot be allocated. This calls
+ * the filesystem ops directly: the VFS's own dentry allocation after the op is W01's layer. */
+static void create_rollback_tests(void)
+{
+    ax_dentry *root = ax_vfs_root(), *d;
+    EQ(ax_vfs_mkdir(root, "rb", 0755, &d), 0);
+    const ax_fs_ops *o = d->inode->sb->ops;
+    for (int op = 0; op < 4; op++) {
+        int failed_once = 0;
+        for (long k = 0; k < 8; k++) {
+            ax_inode *ni = NULL;
+            host_fail_after = k;
+            int r;
+            if (op == 0) r = o->create(d->inode, "f", 0644, &ni);
+            else if (op == 1) r = o->mkdir(d->inode, "f", 0755, &ni);
+            else if (op == 2) r = o->symlink(d->inode, "f", "t", &ni);
+            else r = o->mknod(d->inode, "f", AX_S_IFCHR | 0600, AX_MKDEV(1, 3), &ni);
+            host_fail_after = -1;
+            if (r == 0) {
+                ax_inode_put(ni);
+                EQ(op == 1 ? o->rmdir(d->inode, "f") : o->unlink(d->inode, "f"), 0);
+                continue;
+            }
+            failed_once = 1;
+            EQ(r, -AX_ENOMEM);
+            EQ(strcmp(names_of(d), ""), 0);           /* nothing left behind */
+            EQ(d->inode->nlink, 2);                    /* mkdir rollback restores the link count */
+        }
+        EQ(failed_once, 1);
+    }
+    ax_dentry_put(d);
+    EQ(ax_vfs_rmdir(root, "rb"), 0);
+    ax_dentry_put(root);
+}
+
 int main(void)
 {
     EQ(tmpfs_register(), 0);
@@ -147,6 +277,8 @@ int main(void)
     EQ(ax_vfs_unlink(root, "big"), 0);
 
     ax_fdtable_free(t);
+    nocase_tests();
+    create_rollback_tests();
     ax_dentry_put(root);
     log_warns = 0;
     EQ(ax_vfs_umount(m), 0);
