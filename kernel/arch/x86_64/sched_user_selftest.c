@@ -17,6 +17,9 @@
 #include <ax/printk.h>
 #include <ax/serial.h>
 #include <ax/limine.h>
+#ifdef AX_SCHED_BOOT
+#include <ax/sched_boot.h>
+#endif
 
 extern volatile struct limine_hhdm_request limine_hhdm_request;
 
@@ -192,11 +195,30 @@ void __wrap_kmain(void)
 	pt[2]   = v2p((uint64_t)(uintptr_t)ustack_pages[1]) | PG_P | PG_W | PG_U | nx;
 	__asm__ volatile("movq %0, %%cr3" : : "r"(v2p((uint64_t)(uintptr_t)pml4)) : "memory");
 
-	static uint8_t boot_kstack[16384] __attribute__((aligned(16)));
 	ax_usermode_set_dispatch_hook(dispatch);
+#ifdef AX_SCHED_BOOT
+	/* real-boot bring-up path under test: ax_sched_boot_init() does sched init + arch bind + usermode init */
+	ax_sched_boot_init();
+	{
+		uint64_t efer_a, efer_d, lstar_a, lstar_d;
+		__asm__ volatile("rdmsr" : "=a"(efer_a), "=d"(efer_d) : "c"(0xC0000080u));
+		__asm__ volatile("rdmsr" : "=a"(lstar_a), "=d"(lstar_d) : "c"(0xC0000082u));
+		uint64_t top = ax_sched_boot_kstack_top();
+		uint64_t lv = (uint64_t)(uintptr_t)&lv;
+		result("boot-init-syscall-enabled", (efer_a & 1) && (lstar_a | (lstar_d << 32)) != 0);
+		result("boot-init-kstack-dedicated", top && (top & 15) == 0 && !(lv >= top - AX_BOOT_USER_KSTACK_SIZE && lv < top));
+		if (fail) {   /* do not enter ring 3 without SYSCALL set up */
+			printk("AXV-TEST END sched_user pass=%d fail=%d skip=0\n", pass, fail);
+			outb_(0xf4, 0x11);
+			for (;;) __asm__ volatile("cli; hlt");
+		}
+	}
+#else
+	static uint8_t boot_kstack[16384] __attribute__((aligned(16)));
 	ax_usermode_init((uint64_t)(uintptr_t)(boot_kstack + sizeof boot_kstack));
 	ax_sched_init();
 	ax_sched_arch_bind();
+#endif
 	tp[0] = ax_thread_create_static(&uthr[0], ukstack[0], sizeof ukstack[0], "u0", user_entry, (void *)USTACK0_TOP);
 	tp[1] = ax_thread_create_static(&uthr[1], ukstack[1], sizeof ukstack[1], "u1", user_entry, (void *)USTACK1_TOP);
 	ax_thread_set_user(tp[0], 0); ax_thread_set_user(tp[1], 0);
