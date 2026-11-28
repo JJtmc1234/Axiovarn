@@ -16,6 +16,9 @@
 #   --smp N           default 1
 #   --debug-exit      add isa-debug-exit at port 0xf4 (guest exit code = (v<<1)|1)
 #                     convention: guest writes 0x10 -> qemu exit 33 = success; 0x11 -> 35 = failure
+#   --device NAME     attach a device preset (repeatable). Closed list: virtio-blk = private 8M zeroed raw image in
+#                     $AXV_RUN_DIR, -drive ...,snapshot=on + virtio-blk-pci (host image is never modified).
+#                     Unknown NAME -> exit 125 listing the allowed names.
 #   --dry-run         print the command line, do not start QEMU
 # env (all optional if flags given; flags override env):
 #   AXV_IMAGE         image path; *.iso cdrom, *.img --disk, otherwise -kernel
@@ -36,7 +39,8 @@ set -euo pipefail
 
 die() { echo "run.sh: $*" >&2; exit 125; }
 
-iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} cpu=${AXV_CPU:-} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} irqchip=${AXV_IRQCHIP:-split} dry=0
+iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} cpu=${AXV_CPU:-} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} irqchip=${AXV_IRQCHIP:-split} dry=0 devices=()
+ALLOWED_DEVICES='virtio-blk'
 # AXV_IMAGE (env-only mode, used by axv-test): *.iso -> cdrom, anything else -> -kernel
 if [ -n "${AXV_IMAGE:-}" ]; then
   case $AXV_IMAGE in *.iso) iso=$AXV_IMAGE ;; *.img) disk=$AXV_IMAGE ;; *) kernel=$AXV_IMAGE ;; esac
@@ -52,14 +56,18 @@ while [ $# -gt 0 ]; do
     --irqchip) irqchip=${2:?}; shift 2 ;;
     --memory) mem=${2:?}; shift 2 ;;
     --smp) smp=${2:?}; shift 2 ;;
+    --device) devices+=("${2:?}"); shift 2 ;;
     --debug-exit) dbgexit=1; shift ;;
     --dry-run) dry=1; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '3,37p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,40p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
 extra=("$@")
+for d in ${devices[@]+"${devices[@]}"}; do
+  case " $ALLOWED_DEVICES " in *" $d "*) ;; *) die "unknown --device '$d'; allowed: $ALLOWED_DEVICES" ;; esac
+done
 
 [ -n "$iso$kernel$disk" ] || die "need --iso, --kernel or --disk (or AXV_IMAGE)"
 img=${iso:-${kernel:-$disk}}
@@ -144,6 +152,17 @@ elif [ -n "$disk" ]; then
 else
   cmd+=(-kernel "$img")
 fi
+vdn=0
+for d in ${devices[@]+"${devices[@]}"}; do
+  case $d in
+    virtio-blk)
+      # private zero image inside the run dir (never /tmp, never a host path); snapshot=on keeps even that unmodified
+      vdimg=$AXV_RUN_DIR/vd$vdn.img
+      rm -f -- "$vdimg"; truncate -s 8M "$vdimg" || die "cannot create $vdimg"
+      cmd+=(-drive "if=none,id=vd$vdn,file=$vdimg,format=raw,snapshot=on" -device "virtio-blk-pci,drive=vd$vdn") ;;
+  esac
+  vdn=$((vdn+1))
+done
 [ "$dbgexit" = 1 ] && cmd+=(-device "isa-debug-exit,iobase=0xf4,iosize=0x04")
 cmd+=("${extra[@]}")
 

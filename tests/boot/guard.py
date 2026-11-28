@@ -20,6 +20,8 @@ Policy (deny by default, conservative on anything it cannot prove safe):
   2. Every drive (-drive, -blockdev, -hdX, -fdX, -pflash, -mtdblock, -sd) must
      be read-only, or snapshotted (-snapshot / snapshot=on). CD-ROMs are
      read-only by nature. -blockdev must always be read-only=on.
+     A snapshotted drive additionally needs its file= to resolve to a regular
+     file (not a device, directory, fifo, missing path or protocol string).
      Exception: a writable pflash (OVMF VARS copy) is allowed only if the file
      lives inside one of rw_dirs (the per-run directory, $AXV_RUN_DIR).
   3. Host passthrough and escape hatches are rejected: host_device,
@@ -227,6 +229,19 @@ def _check_drive(name, value, snap_global, rw, cwd, out):
     if ro is True:
         return
     if sn is True or (sn is None and snap_global):
+        # Snapshot rule: a writable-flagged drive is only tolerated while its backing
+        # file is provably a regular file (after resolving symlinks). /dev nodes are
+        # already rejected by the path scan; this also refuses missing paths,
+        # directories, fifos, sockets and protocol strings (nbd:, fat:, ...).
+        f = d.get('file') or d.get('file.filename') or d.get('filename')
+        if f:
+            try:
+                r = _resolve(f, cwd)
+                reg = stat.S_ISREG(_stat(r).st_mode)
+            except (OSError, ValueError):
+                reg = False
+            if not reg:
+                out.append('snapshot drive file is not a regular file: -%s %s' % (name, value))
         return
     # writable and not snapshotted
     if is_pflash and rw:

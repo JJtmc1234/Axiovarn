@@ -200,6 +200,27 @@ class Writable(Base):
         self.ok('-drive', 'file=%s,snapshot=yes' % self.img)
         self.ok('-hda', self.img, '-snapshot')
 
+    def test_snapshot_needs_regular_file(self):
+        # the run.sh --device virtio-blk shape
+        self.ok('-drive', 'if=none,id=vd0,file=%s,format=raw,snapshot=on' % self.img)
+        link = os.path.join(self.d, 'link.img')
+        os.symlink(self.img, link)
+        self.ok('-drive', 'if=none,id=vd0,file=%s,format=raw,snapshot=on' % link)  # symlink to a regular file
+        self.bad('-drive', 'if=none,file=%s,snapshot=on' % self.d)  # directory
+        self.bad('-drive', 'if=none,file=%s,snapshot=on' % os.path.join(self.d, 'missing.img'))
+        self.bad('-drive', 'if=none,file=nbd:localhost:10809,snapshot=on')
+        fifo = os.path.join(self.d, 'fifo')
+        os.mkfifo(fifo)
+        self.bad('-drive', 'if=none,file=%s,snapshot=on' % fifo)
+        self.bad('-snapshot', '-hda', self.d)
+
+    def test_snapshot_never_rescues_a_device(self):
+        dl = os.path.join(self.d, 'to-dev')
+        os.symlink(FAKE_NVME, dl)
+        for f in (FAKE_NVME, '/dev/null', dl):
+            self.bad('-drive', 'if=none,file=%s,format=raw,snapshot=on' % f)
+            self.bad('-snapshot', '-hda', f)
+
     def test_explicit_snapshot_off_overrides_global(self):
         self.bad('-snapshot', '-drive', 'file=%s,snapshot=off' % self.img)
 
