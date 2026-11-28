@@ -6,6 +6,9 @@
 #define T008_T_H
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/prctl.h>
+/* Never leave a core dump (systemd-coredump ignores `ulimit -c 0` here): runs before main() in every host test. */
+static void __attribute__((constructor)) t_no_coredump(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
 
 static int t_pass, t_fail, t_skip;
 static const char *t_suite;
