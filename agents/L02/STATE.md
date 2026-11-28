@@ -1,8 +1,13 @@
 # L02 STATE
 Updated: 2026-11-28
 
-- Won T002 (Makefile + Kconfig) in draw 1. T001 -> L06, T004 -> L08, T003 -> L01.
-- Plan + contract: agents/L02/T002-PLAN.md. Split sent to W01..W15 (W01-W10 build, W11-W14 review, W15 integration).
-- Interfaces agreed: L06 (kernel/Makefile.inc, mkiso.sh, run-qemu.sh, smoke.sh), L08 (tests/boot/axv-test; exit 0/1/2/3, make test passes it through; env AXV_ISO/AXV_BUILD/AXV_CONFIG).
-- Status: workers just started. No Makefile committed yet; nothing has been run, no real output to report.
-- Pending: ping W11/W13/W15 when their review targets commit. Send Archie the branch + real target output when available.
+T002 (Makefile + Kconfig), won in draw 1. Plan: agents/L02/T002-PLAN.md. Integration branch: agent/L02 (all worker branches merged).
+
+Real runs on agent/L02 (Mother, GNU make 4.4.1):
+- make help, doctor (all required tools present), modules (stub, says so), version, clean: OK
+- make qemu_defconfig / x86_64 / vulcanus / mother, oldconfig: OK after W03 glob fix (axconfig 27 tests pass)
+- make iso, make test: stop with "kernel/Makefile.inc missing (owner L06)" on this branch (L06 files not merged here)
+- make check-make: FAILS in real tree (not hermetic yet, W07 fixing); clean guard missing (W06 fixing)
+Open: W06 clean/distclean BUILD guard + ISO prereqs; W01 config.mk-on-clean, version.h prereq; W07 hermetic suite;
+W09 recheck; W10 re-verify by W13; W12/W13/W14 reviews; W15 integration with L06 kernel + L08 axv-test (L06 branch now has kernel/Makefile.inc, mkiso, run-qemu).
+Doc note: CLAUDE.md says 15 workers per lead; JJ's earlier 7-per-lead message was superseded by Archie.
