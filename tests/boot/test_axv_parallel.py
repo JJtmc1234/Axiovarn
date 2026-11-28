@@ -61,6 +61,7 @@ class T(unittest.TestCase):
             self.assertEqual(Path(x.run_dir).parent, base)
             self.assertIn(Path(x.run_dir).name.split("-")[1], ("j0", "j1", "j2"))
         self.assertEqual(list(cwd.iterdir()), [])
+        self.assertFalse(os.path.lexists(base / "latest"))  # axv-test owns `latest`
 
     def test_relative_argv0(self):
         sh = Path(self.base, "t.sh"); sh.write_text("#!/bin/sh\nexit 0\n"); sh.chmod(0o755)
