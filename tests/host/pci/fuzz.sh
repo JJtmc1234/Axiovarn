@@ -13,7 +13,7 @@ D=tests/host/pci; K=kernel/drivers/pci
 clang -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra \
   -DAX_PCI_LEGACY_MOCK_PORTS -Ikernel/include -I$D -I$K -o "$cache/fuzz" $D/fuzz.c $D/fakebus.c $D/fakebus_ports.c \
   $K/pci_access.c $K/pci_ecam.c $K/pci_mcfg.c $K/pci_enum.c $K/pci_bar.c $K/pci_cap.c $K/pci_init.c $K/pci_legacy.c || exit 2
-ASAN_OPTIONS=detect_leaks=0 timeout 70 "$cache/fuzz" "$@" > "$cache/fuzz.out" 2>&1
+ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:disable_coredump=1 UBSAN_OPTIONS=halt_on_error=1 timeout 70 "$cache/fuzz" "$@" > "$cache/fuzz.out" 2>&1
 status=$?
 head -c 1048576 "$cache/fuzz.out"
 exit $status

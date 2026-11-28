@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/prctl.h>
 #include <unistd.h>
 
 #if defined(__has_include)
@@ -36,6 +37,10 @@
 #  define HAVE_SAN 1
 # endif
 #endif
+
+/* Core-dump safety (Archie, 2026-11-28): execve resets dumpable to 1, so the binary itself clears it as its very first
+ * action, before main and before any sanitizer report. Failures are reported by exit code, never by a crash. */
+__attribute__((constructor(101))) static void axfz_no_coredump(void) { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0); }
 
 #define OUT_CAP     (1u << 20)
 #define MAX_FUNCS   512
@@ -751,6 +756,7 @@ int main(int argc, char **argv)
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed0 = strtoull(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--iters") && i + 1 < argc) iters = (unsigned)strtoul(argv[++i], NULL, 0);
+		else if (!strcmp(argv[i], "--check-dumpable")) { printf("MOCK dumpable=%d\n", prctl(PR_GET_DUMPABLE)); return prctl(PR_GET_DUMPABLE) == 0 ? 0 : 1; }
 		else if (!strcmp(argv[i], "-v")) verbose = 1;
 		else if (!strcmp(argv[i], "--maxfail") && i + 1 < argc) maxfail = (unsigned)strtoul(argv[++i], NULL, 0);
 		else if (!strcmp(argv[i], "--waive") && i + 1 < argc) { const char *w = argv[++i]; waive_f1 = strstr(w, "f1") != NULL; waive_f3 = strstr(w, "f3") != NULL; }
