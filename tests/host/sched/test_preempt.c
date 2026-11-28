@@ -279,9 +279,9 @@ static void t_cond(void)
 	CHECK("cond_true_wins_over_timeout", ax_waitq_wait_cond(&q, cond_fn, &cond_val, 5) == 1);
 	/* ms API: FOREVER does not overflow and is not turned into a short timeout */
 	cond_val = 1;
-	CHECK("until_ms_forever_no_overflow", ax_wait_until_ms(&q, cond_fn, &cond_val, AX_WAIT_FOREVER) == 1);
+	CHECK("until_ms_forever_no_overflow", ax_waitq_wait_cond_ms(&q, cond_fn, &cond_val, AX_WAIT_FOREVER) == 1);
 	cond_val = 0; ticks_now = 700; on_block = blk_tick_timeout; hz = 100;
-	CHECK("until_ms_timeout_rc_0", ax_wait_until_ms(&q, cond_fn, &cond_val, 55) == 0);   /* 55 ms -> 6 ticks, ticked 7 */
+	CHECK("until_ms_timeout_rc_0", ax_waitq_wait_cond_ms(&q, cond_fn, &cond_val, 55) == 0);   /* 55 ms -> 6 ticks, ticked 7 */
 	{ uint64_t t0 = ticks_now; CHECK("until_ms_lower_bound", t0 - 700 >= 6); }
 	ticks_now = 12345; CHECK("now_ms", ax_now_ms() == 123450);
 	hz = 1000; CHECK("now_ms_hz1000", ax_now_ms() == 12345); hz = 100;

@@ -162,7 +162,7 @@ static uint64_t ms_to_ticks(uint64_t ms)
 	return (ms * hz + 999) / 1000;                                       /* round up */
 }
 
-int ax_wait_until_ms(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t ms)
+int ax_waitq_wait_cond_ms(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t ms)
 {
 	return ax_waitq_wait_cond(q, cond, arg, ms_to_ticks(ms));
 }

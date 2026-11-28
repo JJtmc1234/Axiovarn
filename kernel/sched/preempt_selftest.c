@@ -248,7 +248,7 @@ static void ms_thread(void *arg)
 {
 	(void)arg;
 	ms_t0 = ax_now_ms();
-	ms_rc = ax_wait_until_ms(&wq2, cond_never, 0, 55);
+	ms_rc = ax_waitq_wait_cond_ms(&wq2, cond_never, 0, 55);
 	ms_t1 = ax_now_ms();
 	ms_done = 1;
 }

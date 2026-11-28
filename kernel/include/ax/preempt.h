@@ -55,7 +55,9 @@
  *   - Wake on an empty queue returns 0 and does nothing.
  *
  * ax_waitq_wait_cond(q, cond, arg, timeout_ticks)  -> 1 cond true, 0 timeout (cond false), -AX_ERESTARTSYS
- * ax_wait_until_ms(q, cond, arg, ms)                (ms rounded up to ticks, AX_WAIT_FOREVER = none)
+ * ax_waitq_wait_cond_ms(q, cond, arg, ms)           (ms rounded up to ticks, AX_WAIT_FOREVER = none)
+ *   NOT called ax_wait_until_ms: that name belongs to axfs/wait.h (L07, takes a void *chan), which
+ *   kernel/sched/wait_bind.c implements on top of this function.
  *   - THE way to wait for a condition. IRQs are off for the whole call, so check + enqueue + block cannot
  *     be split by an IRQ or a tick: a producer that changes the state and then calls wake_one/wake_all
  *     always finds the waiter. (Closure ARGUED from the single-CPU IRQ-off rule; not covered by a test of
@@ -179,7 +181,7 @@ int ax_waitq_wait_ex(struct ax_waitq *q, uint64_t timeout_ticks, unsigned flags,
 int ax_waitq_wait_cond(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t timeout_ticks);
 int ax_waitq_wait_cond_ex(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t timeout_ticks,
                           unsigned flags, uint64_t *remaining);
-int ax_wait_until_ms(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t ms);
+int ax_waitq_wait_cond_ms(struct ax_waitq *q, int (*cond)(void *arg), void *arg, uint64_t ms);
 uint64_t ax_now_ms(void);
 
 /* End t's interruptible wait with -AX_ERESTARTSYS (IRQ-safe). fatal=1 also ends AX_WAITF_FATAL waits.

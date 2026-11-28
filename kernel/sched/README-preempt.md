@@ -32,7 +32,7 @@ block). Syscall-exit delivery is separate and not affected.
 | List/timeout/interrupt/cond logic, 95 checks, scheduler stubbed (`tests/host/sched/test_preempt.c`) | HOST-TESTED |
 | Same code on W08's real scheduler with real context switches, 28 checks (`test_waitq_real.c`) | HOST-TESTED |
 | Tick preemption, sleep, timeouts, slice rates, preempt disable/enable (`tests/qemu/preempt.sh`) | QEMU-TESTED (KVM, x2APIC) |
-| Wake and interrupt from a NON-timer IRQ (self-IPI), `ax_wait_until_ms` bounds | QEMU-TESTED, negative control `preempt.sh noproducer` (rc 35) |
+| Wake and interrupt from a NON-timer IRQ (self-IPI), `ax_waitq_wait_cond_ms` bounds | QEMU-TESTED, negative control `preempt.sh noproducer` (rc 35) |
 | Ring-0 tick with a pending signal does not call the user-return hook | QEMU-TESTED |
 | User-return hook called for a ring-3 frame, after the yield | HOST-TESTED (synthetic frame) only; **NOT QEMU-TESTED** |
 | xAPIC mode, TCG, SMP | NOT TESTED (the IRQ cases print SKIP in xAPIC mode) |
