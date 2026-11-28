@@ -66,6 +66,21 @@ is the unpredictable part of the delay between an external event and the CPU not
 - Honest limit: a reseed from RDSEED under KVM is only as good as the host CPU. It recovers from a *guest-state*
   compromise. It does not help against an attacker who controls the host or the instruction.
 
+**What periodic RDSEED/RDRAND re-collection buys, so you can judge whether it is worth the API (PROPOSED feature).**
+Two different properties are easy to mix up:
+- *Forward secrecy* (past output stays safe after the state leaks) is **already provided** by fast key erasure: every
+  request replaces the key with keystream that is never output. Re-collection adds nothing here.
+- *Recovery from a compromise* (future output becomes unpredictable again; also called backward secrecy or
+  post-compromise security) is what re-collection buys. Without it, an attacker who once reads the key and pool (a
+  kernel memory disclosure, a snapshot, a VM clone, a core file) can compute **all future output forever**, because
+  the key evolves deterministically and no new input ever arrives. With a reseed of 256 fresh credited bits, the
+  attacker must guess those bits to keep tracking the generator.
+Cost: one RDSEED call of 32 bytes plus one pool absorb and one reseed (about 5 BLAKE2s/ChaCha20 block operations, not
+measured), once per interval (3.2 proposes 60 s). Limits: it only works if the hardware source is trusted (TRUST_HV),
+it is nothing against an attacker who also controls the host or RDSEED, and it does nothing where no hardware source
+exists. Whether a kernel-memory-disclosure threat is in scope for this milestone is a question for L16; if it is not,
+the feature can wait and nothing else in this document depends on it.
+
 ### 2.4 Other sources (listed, not decided)
 Device interrupt timing, virtio-rng, a seed passed from the previous boot, the hypervisor's VM generation id. Each
 would go through 2.1: mixed always, credited only with a recorded justification. All OPEN.
@@ -109,16 +124,23 @@ Rate limits protect CPU time and keep reseeds batched. They are not the security
 
 ## 4. IRQ and SMP safety
 
-### 4.1 The hook today
-`RNG_LOCK(flags)` / `RNG_UNLOCK(flags)` is a macro pair that must be defined **before random.h is included, in the
-translation unit that compiles random.c**. Only random.c uses them. The default is a no-op that is valid only for
-single-threaded early boot. Everything below is about replacing it.
+### 4.1 The hook today, and W02's header
+`RNG_LOCK(flags)` / `RNG_UNLOCK(flags)` is a macro pair used only by random.c. On main the default is a no-op, valid
+only for single-threaded early boot.
+
+L16-W02 is adding the kernel-build default in `kernel/include/ax/random_lock.h` (branch `agent/L16-W02-rnglock`,
+b987a48f, read by me, not merged and not run by me). Per its comments: `random.h` includes it only for freestanding
+builds without `AX_HOST_TEST` when the includer has not defined `RNG_LOCK`; it is
+`RNG_LOCK(flags) = ax_sched_irq_save()` and `RNG_UNLOCK(flags) = ax_sched_irq_restore(flags)`. It **disables interrupts on
+this CPU only and does not exclude other CPUs**; an SMP spinlock is explicitly still needed. W02 also notes the
+syscall path runs with IF=0 today. **This document does not propose a second header.** It relies on W02's.
 
 ### 4.2 What must change before interrupts or SMP feed the RNG (PROPOSED)
-1. **Define the hook for random.c.** Today nothing does, so enabling `AX_ARCH_ENABLE_INTERRUPTS` with any IRQ-side
-   caller is already unsafe. Add a header `ax/rng_lock.h` that random.c includes first. Single CPU: save flags,
-   `cli`, restore flags (same pattern as sched.h and heap.h). SMP: the same plus a spinlock. The core stays free of
-   scheduler and printk dependencies.
+1. **Define the hook for random.c.** Until W02's `random_lock.h` is merged, nothing does, so enabling
+   `AX_ARCH_ENABLE_INTERRUPTS` with any IRQ-side caller is unsafe. Once merged, the single-CPU case is covered. What
+   remains for this policy: (a) add a spinlock inside that header's macros before more than one CPU runs kernel code
+   (OPEN: owner and timing, tied to SMP bring-up); (b) the core then depends on `ax/sched.h` through that header in
+   kernel builds only, while host builds stay no-op, which W02's include rule already keeps.
 2. **Interrupts off on the holder.** The lock must be irqsave. If a handler on the same CPU can call `rng_*` and the
    holder had interrupts enabled, that CPU deadlocks on itself.
 3. **Never from NMI or machine-check.** An NMI can arrive inside an irqsave critical section, so no `rng_*` call is
@@ -165,7 +187,6 @@ All additive. No frozen call changes. Names are proposals for L16 to rename.
 | `uint64_t rng_pending_bits(void)` | any | read `pending`, for tests. Separate from RANDOM-DEV.md N1 `rng_credited_bits()` (cumulative `credited`, used for RNDGETENTCNT); the two must not be conflated |
 | `int rng_take_seeded_event(void)` | after `RNG_UNLOCK`, any | test-and-clear "state just became seeded", set inside `rng_add_entropy` whichever caller crossed 256. Lets RANDOM-DEV.md N3 wake sleepers outside the lock. `rng_tick` alone is not enough: a credited device write can cross the threshold too |
 | `RNG_RESEED_MIN_INTERVAL_MS` | constant | rate limit (3.2) |
-| `ax/rng_lock.h` | header | the RNG_LOCK/RNG_UNLOCK definitions for random.c (4.2.1) |
 
 The core stays clockless: time arrives as an argument to `rng_tick`, so it remains host-testable.
 
@@ -184,7 +205,7 @@ The core stays clockless: time arrives as an argument to `rng_tick`, so it remai
 - Periodic hardware re-collection from `rng_tick` so reseeds happen at all (2.3, 3.1).
 - The fast-pool pattern, and no hashing, no lock and no BLAKE2s in a handler (4.3).
 - The rate limits and the API in sections 3.2 and 5, with their numbers.
-- A lock header for random.c, irqsave on one CPU plus a spinlock on SMP, and no `rng_*` call from NMI (4.2).
+- Use W02's `random_lock.h` (irqsave, one CPU) as the lock; add a spinlock on SMP; no `rng_*` call from NMI (4.2).
 
 ### Open
 - Who supplies the clock for `rng_tick`, and where the bottom half runs, given the scheduler is not final.
