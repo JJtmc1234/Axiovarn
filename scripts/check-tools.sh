@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # check-tools.sh: read-only check of the Axiovarn build and test toolchain.
 # Owner: L02-W09. Used by `make doctor`.
 #

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Shared settings for Axiovarn-DEV-001. Sourced, not executed.
 VM_NAME=Axiovarn-DEV-001
 VM_DIR=${AXV_VM_DIR:-$HOME/vms/$VM_NAME}

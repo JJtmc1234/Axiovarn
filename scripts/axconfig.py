@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """axconfig - Prometheus/Axiovarn Kconfig-subset parser and evaluator.
 
 Original, stdlib-only. Supported Kconfig subset:

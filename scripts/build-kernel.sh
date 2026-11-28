@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Build build/kernel.elf from kernel/**/*.c (clang + ld.lld, freestanding).
 # Usage: scripts/build-kernel.sh [make VAR=value ...]
 # Overridable: CC LD CFLAGS LDFLAGS BUILD KERNEL_DIR. Writes only under $BUILD.

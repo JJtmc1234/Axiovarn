@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # Move COMPLETED rows from TODO.md to docs/DONE.md. Archie runs this after every update of TODO.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."

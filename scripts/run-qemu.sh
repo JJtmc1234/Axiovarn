@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
 # scripts/run-qemu.sh: boot build/axiovarn.iso in QEMU with OVMF (UEFI). Owner: L06-W04.
 # Never touches a physical disk. The only drives are OVMF_CODE (readonly pflash), a temp
 # copy of OVMF_VARS and the ISO (readonly cdrom). Extra QEMU args are default-deny.

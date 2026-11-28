@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """genconfig.py - turn .config into build/config.mk and build/generated/ax/autoconf.h.
 
 Usage: genconfig.py [--config .config] [--mk build/config.mk]
