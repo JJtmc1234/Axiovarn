@@ -53,11 +53,19 @@ static void s_fatal(void *a)
 
 /* 4. interrupt T1 then wake_one: the wake goes to T2, it is not lost on T1 */
 static void w_second(void *a) { (void)a; r2 = ax_waitq_wait_ex(&q, AX_WAIT_FOREVER, AX_WAITF_INTR, 0); done2 = 1; }
+static volatile int lw_q_only_second, lw_t2_blocked_after_interrupt, lw_t2_ready_after_wake, lw_empty_after_wake;
 static void s_lost(void *a)
 {
 	(void)a;
+	/* Checked HERE, while T1 has not run yet and its (possibly stale) node would still be live: a wait queue that
+	 * still holds the interrupted waiter must fail as a clean CHECK, not as a use-after-return abort later. */
 	flag = ax_waitq_interrupt(T1, 0);
+	lw_q_only_second = 0;
+	{ struct ax_waitq probe = q; lw_q_only_second = (probe.head != NULL && probe.head->thread == T2 && probe.head == probe.tail); }
+	lw_t2_blocked_after_interrupt = (T2->state == AX_THREAD_BLOCKED);
 	flag += 10 * ax_waitq_wake_one(&q);
+	lw_t2_ready_after_wake = (T2->state != AX_THREAD_BLOCKED);   /* the wake reached the SECOND waiter */
+	lw_empty_after_wake = ax_waitq_empty(&q);
 }
 
 /* 5. cond */
@@ -77,6 +85,7 @@ static void reset(void) { r1 = r2 = done1 = done2 = flag = cflag = 0; rem1 = 99;
 
 int main(void)
 {
+	setvbuf(stdout, NULL, _IOLBF, 0);   /* an abort must not swallow the lines printed so far */
 	prctl(PR_SET_DUMPABLE, 0);   /* ax_panic aborts: never leave a core for systemd-coredump */
 	if (prctl(PR_GET_DUMPABLE) != 0) { printf("AXV-TEST FAIL waitq_real.dumpable-not-cleared\n"); return 1; }
 	printf("AXV-TEST BEGIN waitq_real\n");
@@ -91,6 +100,7 @@ int main(void)
 	CHECK("intr_interrupt_returned_1", r2 == 1);
 	CHECK("intr_waiter_rc", done1 && r1 == -AX_ERESTARTSYS);
 	CHECK("intr_queue_empty", ax_waitq_empty(&q));
+	if (fail) { printf("AXV-TEST END waitq_real pass=%d fail=%d skip=0\n", pass, fail); return 1; }   /* stale node? do not run on */
 	CHECK("intr_forever_remaining_0", rem1 == 0);
 	CHECK("intr_thread_exited_cleanly", stub_live_allocs() == 0);
 
@@ -114,10 +124,18 @@ int main(void)
 	T1 = ax_thread_create("a", w_intr, 0); T2 = ax_thread_create("b", w_second, 0); settle();
 	CHECK("lw_two_blocked", T1->state == AX_THREAD_BLOCKED && T2->state == AX_THREAD_BLOCKED);
 	ax_thread_create("s", s_lost, 0); drain(); settle();
+	CHECK("lw_queue_holds_only_second_after_interrupt", lw_q_only_second);
+	CHECK("lw_second_still_blocked_after_interrupt", lw_t2_blocked_after_interrupt);
+	CHECK("lw_wake_one_made_second_ready", lw_t2_ready_after_wake);
+	CHECK("lw_queue_empty_after_wake_one", lw_empty_after_wake);
 	CHECK("lw_interrupt_and_wake_one_ok", flag == 11);
 	CHECK("lw_first_interrupted", done1 && r1 == -AX_ERESTARTSYS);
 	CHECK("lw_second_woken_not_lost", done2 && r2 == 0);
 	CHECK("lw_queue_empty", ax_waitq_empty(&q));
+	if (fail) {   /* the queue may hold a stale node: do not run on, end cleanly (rc 1) instead of crashing */
+		printf("AXV-TEST END waitq_real pass=%d fail=%d skip=0\n", pass, fail);
+		return 1;
+	}
 
 	/* 5 */
 	reset();

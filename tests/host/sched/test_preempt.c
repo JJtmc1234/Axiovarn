@@ -7,6 +7,7 @@
  * NOT prove context switching or interrupt behaviour: that needs QEMU. */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <sys/prctl.h>
 #include <ax/preempt.h>
 #include <ax/cpu.h>
@@ -173,14 +174,26 @@ static int cond_val, cond_calls;
 static int cond_fn(void *a) { cond_calls++; return *(int *)a; }
 static void blk_noop(void) { }
 
+/* After a failure that can leave a stale node on a dead stack, running on would crash (ASan abort = core dump
+ * popup risk, and it looks like a harness bug). End cleanly with rc 1 instead. */
+static void bail_if_failed(void)
+{
+	if (!fail) return;
+	printf("AXV-TEST END preempt pass=%d fail=%d skip=0\n", pass, fail);
+	exit(1);
+}
+
 static void blk_intr_it(void) { CHECK("intr_waiter_visible", current->waiter != NULL && !ax_waitq_empty(&q));
-	CHECK("intr_returns_1", ax_waitq_interrupt(current, 0) == 1); }
+	CHECK("intr_returns_1", ax_waitq_interrupt(current, 0) == 1);
+	/* immediately: a waiter that stays linked after the interrupt must fail HERE as a CHECK, not as a later crash */
+	CHECK("intr_queue_empty_right_after_interrupt", ax_waitq_empty(&q) && current->waiter == NULL); }
 static void t_interrupt(void)
 {
 	uint64_t w0 = wakes; int iw0 = intr_wakes;
 	on_block = blk_intr_it; uint64_t rem = 99;
 	CHECK("intr_wait_rc", ax_waitq_wait_ex(&q, AX_WAIT_FOREVER, AX_WAITF_INTR, &rem) == -AX_ERESTARTSYS);
 	CHECK("intr_unlinked_queue_empty", ax_waitq_empty(&q));
+	bail_if_failed();                    /* a stale node on a dead stack: stop before anything walks it */
 	CHECK("intr_waiter_cleared", current->waiter == NULL);
 	CHECK("intr_used_wake_intr_only", intr_wakes == iw0 + 1 && wakes == w0);
 	CHECK("intr_forever_remaining_zero", rem == 0);
@@ -313,7 +326,9 @@ static void blk_first_intr_then_second_wake(void)
 	/* first waiter (t_first_obj) is on the queue; interrupt it, then wake_one must hand the wakeup to the next */
 	CHECK("lw_interrupt_first", ax_waitq_interrupt(&t_first_obj, 0) == 1);
 	CHECK("lw_first_unlinked", t_first_obj.waiter == NULL);
+	CHECK("lw_queue_holds_only_second", q.head != NULL && q.head == q.tail && q.head->thread != &t_first_obj);
 	CHECK("lw_wake_one_reaches_second", ax_waitq_wake_one(&q) == 1);
+	CHECK("lw_queue_empty_after_wake_one", ax_waitq_empty(&q));
 }
 static void blk_first_body(void)
 {
@@ -367,11 +382,13 @@ static void t_user_return_hook(void)
 
 int main(void)
 {
+	setvbuf(stdout, NULL, _IOLBF, 0);   /* an abort must not swallow the lines printed so far */
 	prctl(PR_SET_DUMPABLE, 0);   /* if this ever aborts, do not hand a core to systemd-coredump */
+	if (prctl(PR_GET_DUMPABLE) != 0) { printf("AXV-TEST FAIL preempt.dumpable-not-cleared\n"); return 1; }
 	printf("AXV-TEST BEGIN preempt\n");
 	t_wake_one(); t_timeout(); t_no_stale_timer(); t_wake_all(); t_sleep_order(); t_sleep_ms(); t_slice();
-	t_interrupt(); t_plain_not_interruptible(); t_sig_pending_at_entry(); t_fatal(); t_cond(); t_cond_intr();
-	t_remaining_and_sleep_intr(); t_no_lost_wakeup_after_interrupt(); t_user_return_hook();
+	t_interrupt(); bail_if_failed(); t_plain_not_interruptible(); t_sig_pending_at_entry(); t_fatal(); t_cond(); t_cond_intr();
+	t_remaining_and_sleep_intr(); t_no_lost_wakeup_after_interrupt(); bail_if_failed(); t_user_return_hook();
 	printf("AXV-TEST END preempt pass=%d fail=%d skip=0\n", pass, fail);
 	return fail ? 1 : 0;
 }
