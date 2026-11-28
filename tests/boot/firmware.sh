@@ -65,9 +65,13 @@ make_vars() {  # copies VARS template into the run dir if not already there
   RUN_VARS=$AXV_RUN_DIR/OVMF_VARS.fd
   if [[ ! -e $RUN_VARS ]]; then
     # pristine template every run; --reflink where the filesystem supports it
-    cp --reflink=auto -- "$VARS" "$RUN_VARS.tmp.$$" &&
-      chmod u+rw -- "$RUN_VARS.tmp.$$" &&
-      mv -- "$RUN_VARS.tmp.$$" "$RUN_VARS" || die "cannot create $RUN_VARS"
+    tmp=$RUN_VARS.tmp.$$
+    if ! cp --reflink=auto -- "$VARS" "$tmp" ||
+       ! chmod u+rw -- "$tmp" ||
+       ! mv -- "$tmp" "$RUN_VARS"; then
+      rm -f -- "$tmp"
+      die "cannot create $RUN_VARS"
+    fi
   fi
 }
 
