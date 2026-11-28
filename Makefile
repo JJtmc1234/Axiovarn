@@ -227,8 +227,10 @@ help:
 	@echo 'Build and run (QEMU only):'
 	@echo '  all          build $(KERNEL)'
 	@echo '  iso          build $(ISO)'
-	@echo '  run          boot the ISO in QEMU'
-	@echo '  debug        boot the ISO in QEMU waiting for a debugger'
+	@echo '  run          boot the ISO in QEMU (always headless, no window)'
+	@echo '  debug        like run, waiting for a debugger (always headless)'
+	@echo '               Without a guest debug-exit, run/debug end with the timeout (status 124 = failure).'
+	@echo '               A guest writing 0x10 to port 0xf4 gives status 33 = pass.'
 	@echo '  test         run the boot tests; any delegate failure makes make exit 2'
 	@echo '  modules      (stub: no modules yet, builds nothing)'
 ifneq ($(wildcard userspace/Makefile.inc),)
