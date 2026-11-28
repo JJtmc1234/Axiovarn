@@ -42,3 +42,25 @@ Plan:
 - Wrote kernel/include/ax/bootcheck.h and kernel/core/bootcheck.c (uses printk, non-allocating; prints "Axiovarn fb: none" if no fb).
 - Compile-checked only (clang freestanding, with W02's limine.h and W06's printk.h/types.h copied to scratchpad). NOT yet booted in QEMU: needs the call in kmain (W06) and the base to build/boot.
 - Open: does kernel/core need its own Makefile.inc / does W01's makefile glob kernel/**/*.c? ax_log in log.h is a declaration-only stub, so I used printk.
+
+## Integration status
+- L06 OK'd; W06 added the call in kmain (63aa42f on agent/L06-W06). W06 compile-checked my 8984b6f with -Werror: clean. Not booted.
+- No kernel/core/Makefile.inc needed (W01's kernel/Makefile.inc uses find kernel -name '*.c').
+- ax_log is now implemented (panic.c, f90d294); printk still fine.
+- My files are not on W06's branch, so a build needs both branches merged. Remaining: boot test in QEMU once Archie/L06 integrates; I have not run it.
+
+## Boot-info evidence (merged agent/L06, built with scripts/build-kernel.sh + BOOT_TIMEOUT=0 scripts/mkiso.sh, real QEMU runs)
+UEFI (scripts/run-qemu.sh --headless, OVMF; KVM/TCG per script):
+  limine: acpi: Found RSDP at 0xfe6b000 / Found XSDP at 0xfe6b014
+  Axiovarn firmware: UEFI64
+  Axiovarn boot: hhdm=0xffff800000000000 rsdp=0xfe6b014
+  Axiovarn memmap: 35 entries, usable=209 MiB
+  Axiovarn fb: 1280x800 bpp=32
+BIOS (qemu-system-x86_64 -cdrom build/axiovarn.iso -boot d, no pflash):
+  acpi: Found RSDP at 0xf64f0
+  Axiovarn firmware: BIOS
+  Axiovarn boot: hhdm=0xffff800000000000 rsdp=0xf64f0
+  Axiovarn memmap: 18 entries, usable=254 MiB
+  Axiovarn fb: 1280x800 bpp=32
+RSDP: BIOS matches Limine exactly. UEFI: ours equals Limine's XSDP line (0xfe6b014), not the RSDP line (0xfe6b000); Limine reports the XSDP when present.
+Caveat: usable MiB is unrounded sum of USABLE entries; one run each, not repeated. run-qemu.sh is UEFI-only, BIOS run used qemu directly.
