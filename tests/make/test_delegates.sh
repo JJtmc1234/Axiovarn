@@ -21,19 +21,22 @@ assert_contains "debug always passes --headless" "$l" "--headless"
 : > "$LOG"; mk test; assert_rc_zero "make test exits 0" $RC
 assert_eq "test called mkiso once" 1 "$(calls mkiso)"; assert_eq "axv-test called once" 1 "$(calls axv-test)"
 line=$(grep '^axv-test ' "$LOG")
-assert_contains "axv-test got AXV_ISO"    "$line" "AXV_ISO=$SBR/build/axiovarn.iso "
+# `make test` boots a SEPARATE test ISO built in $(TEST_BUILD)=$(BUILD)/test; AXV_BUILD stays the normal build dir
+assert_contains "axv-test got AXV_ISO (test ISO under build/test)"    "$line" "AXV_ISO=$SBR/build/test/axiovarn.iso "
 assert_contains "axv-test got AXV_BUILD"  "$line" "AXV_BUILD=$SBR/build "
 assert_contains "axv-test got AXV_CONFIG" "$line" "AXV_CONFIG=$SBR/.config "
-assert_contains "axv-test got ISO/KERNEL/BUILD" "$line" "KERNEL=$SBR/build/kernel.elf BUILD=$SBR/build "
+assert_contains "axv-test got ISO/KERNEL/BUILD" "$line" "KERNEL=$SBR/build/test/kernel.elf BUILD=$SBR/build "
 # overrides on the command line reach the delegate (BUILD=<other dir>)
 cp "$SB/.config" "$SB/my.config"; : > "$LOG"; mk test BUILD=out CONFIG=my.config
 assert_rc_zero "make test BUILD=out exits 0" $RC
 line=$(grep '^axv-test ' "$LOG")
 assert_contains "BUILD override reaches AXV_BUILD" "$line" "AXV_BUILD=$SBR/out "
 assert_contains "CONFIG override reaches AXV_CONFIG" "$line" "AXV_CONFIG=$SBR/my.config "
-assert_contains "ISO default follows BUILD override" "$line" "AXV_ISO=$SBR/out/axiovarn.iso "
-[ -f "$SB/out/kernel.elf" ] && pass "kernel built under BUILD=out" || fail "BUILD=out: out/kernel.elf missing"
-: > "$LOG"; mk iso ISO=custom.iso; assert_contains "ISO override reaches mkiso env" "$(cat "$LOG")" "ISO=$SBR/custom.iso "
+assert_contains "test ISO follows BUILD override (out/test)" "$line" "AXV_ISO=$SBR/out/test/axiovarn.iso "
+[ -f "$SB/out/test/kernel.elf" ] && pass "test kernel built under BUILD=out (out/test)" || fail "BUILD=out: out/test/kernel.elf missing"
+rm -rf "$SB/build"; : > "$LOG"; mk test
+[ ! -e "$SB/build/kernel.elf" ] && [ -f "$SB/build/test/kernel.elf" ] && pass "make test builds only the test kernel, not the normal one" || fail "make test mixed test and normal kernels in build/"
+: > "$LOG"; mk iso ISO=custom.iso; assert_contains "ISO override reaches mkiso env" "$(cat "$LOG")" " ISO=$SBR/custom.iso "
 # --headless cannot be switched off from the command line or the environment
 for opt in HEADLESS=0 HEADLESS= GUI=1 DISPLAY=:0; do
   : > "$LOG"; mk run $opt; l=$(grep '^run-qemu ' "$LOG")

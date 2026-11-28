@@ -38,3 +38,23 @@ File: make/targets.mk (include from top Makefile; all vars use ?=). Tested only 
 - build/test lives under build/, so `make clean` removes it. The .axiovarn-build marker is written by the config rule for each BUILD that has a .config; not separately verified for build/test (inside the tree it is not needed by the guard).
 - NOT yet run against the real kernel/AX_BOOT_TEST (not landed); stubs only. Until the kernel supports it, expect a clear failure.
 - Test: tests/make/test_boot_test_build.sh (37 checks). W07 tests that need updating for the new design: test_delegates.sh (axv-test env now the test ISO, build/test paths), test_parallel.sh (mkiso runs twice with `run test`).
+
+## Update (smoke.sh fallback for make test)
+- If tests/boot/axv-test does NOT exist (parse time `$(wildcard)`): `make test` = normal `iso` + tests/boot/smoke.sh (owner L06) with
+  `-i <abs ISO> -t $(SMOKE_TIMEOUT, default 60) -l <abs BUILD>/test-run/smoke.log` (dir created), prints
+  "make test: axv-test not available, using smoke.sh (banner check only)". Normal delegate env (abs paths), same exit handling
+  (non-zero => make exit 2 + "tests/boot/smoke.sh exited with status N"; smoke 0 pass, 1 fail, 2 timeout; 33/124 not success).
+  smoke.sh missing too => "not yet available: tests/boot/smoke.sh does not exist (owner L06)" (after the ISO build).
+- If axv-test exists, even non-executable: full test-ISO flow; a non-executable one is an ERROR (no silent fallback).
+- Test: tests/make/test_smoke_fallback.sh (33 checks, stubs only). Real run against real smoke.sh by me: NOT done.
+- `make help` text for test (W01): "test: boot tests; uses tests/boot/axv-test on a boot-test ISO in build/test when present, else normal ISO + smoke.sh (banner only); SMOKE_TIMEOUT (60), BOOT_TIMEOUT pass through".
+
+## Update (test-iso split)
+- New target `make test-iso`: sub-make BUILD=$(TEST_BUILD) (build/test), CFLAGS = user + TEST_CFLAGS (-DAX_BOOT_TEST=1), KERNEL/ISO overridden to
+  $(TEST_BUILD)/..., output build/test/axiovarn.iso. Runs nothing; works even with no axv-test. Failure: "make test-iso: building the boot-test ISO in <dir> failed
+  (sub-make exited with status N)", make exits 2.
+- BOOT_TIMEOUT defaults to 0 for the test-iso build only (`BOOT_TIMEOUT="${BOOT_TIMEOUT-0}"`); env or command line wins. axv-test does NOT get that default.
+- `make test` (axv-test exists) = ax-axv-test-ready (fail-fast check, "not yet available/not executable (owner L08)") -> test-iso -> axv-test with
+  AXV_ISO = abs build/test/axiovarn.iso, AXV_BUILD = abs BUILD, AXV_CONFIG abs. Fallback (axv-test absent) unchanged: normal iso + smoke.sh.
+- Tests: tests/make/test_boot_test_build.sh now 51 checks (incl. test-iso alone, BOOT_TIMEOUT default/override, normal iso untouched by AX_BOOT_TEST).
+- `make help` line for test-iso: W01.

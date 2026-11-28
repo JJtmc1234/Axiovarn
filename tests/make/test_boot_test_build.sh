@@ -16,6 +16,7 @@ echo "mkiso ISO=\$ISO KERNEL=\$KERNEL BUILD=\$BUILD BOOT_TIMEOUT=\${BOOT_TIMEOUT
 [ -n "\$STUB_RC_mkiso" ] && exit \$STUB_RC_mkiso
 mkdir -p "\$(dirname "\$ISO")" && echo iso > "\$ISO"
 EOF
+write_axv() {
 cat > "$SB/tests/boot/axv-test" <<EOF
 #!/bin/sh
 cd / || exit 90
@@ -23,7 +24,10 @@ echo "axv-test AXV_ISO=\$AXV_ISO AXV_BUILD=\$AXV_BUILD AXV_CONFIG=\$AXV_CONFIG B
 [ -f "\$AXV_ISO" ] || exit 92
 exit \${STUB_RC_axv_test:-0}
 EOF
-chmod +x "$SB/scripts/mkiso.sh" "$SB/tests/boot/axv-test"
+chmod +x "$SB/tests/boot/axv-test"
+}
+write_axv
+chmod +x "$SB/scripts/mkiso.sh"
 
 reset() { rm -rf "$SB/build" "$SB/out"; : > "$LOG"; : > "$KLOG"; }
 
@@ -40,8 +44,8 @@ assert_contains "kernel sub-make ISO override is the test ISO" "$(cat "$KLOG")" 
 assert_contains "axv-test gets AXV_ISO = abs build/test ISO" "$(grep '^axv-test ' "$LOG")" "AXV_ISO=$SB/build/test/axiovarn.iso"
 assert_contains "axv-test gets AXV_BUILD = abs normal build" "$(grep '^axv-test ' "$LOG")" "AXV_BUILD=$SB/build "
 assert_contains "axv-test gets AXV_CONFIG abs" "$(grep '^axv-test ' "$LOG")" "AXV_CONFIG=$SB/.config"
-assert_eq "no BOOT_TIMEOUT invented for mkiso" "BOOT_TIMEOUT=unset" "$(grep '^mkiso ' "$LOG" | grep -o 'BOOT_TIMEOUT=.*')"
-assert_eq "no BOOT_TIMEOUT invented for axv-test" "BOOT_TIMEOUT=unset" "$(grep '^axv-test ' "$LOG" | grep -o 'BOOT_TIMEOUT=.*')"
+assert_eq "test-iso build defaults BOOT_TIMEOUT to 0 for mkiso" "BOOT_TIMEOUT=0" "$(grep '^mkiso ' "$LOG" | grep -o 'BOOT_TIMEOUT=.*')"
+assert_eq "axv-test does NOT get the build-only BOOT_TIMEOUT default" "BOOT_TIMEOUT=unset" "$(grep '^axv-test ' "$LOG" | grep -o 'BOOT_TIMEOUT=.*')"
 
 # ---- user CFLAGS kept, TEST_CFLAGS appended; TEST_CFLAGS overridable
 reset; mk test CFLAGS=-DFOO=1
@@ -57,6 +61,32 @@ assert_contains "BOOT_TIMEOUT=7 reaches mkiso" "$(grep '^mkiso ' "$LOG")" "BOOT_
 assert_contains "BOOT_TIMEOUT=7 reaches axv-test" "$(grep '^axv-test ' "$LOG")" "BOOT_TIMEOUT=7"
 reset; mk test BOOT_TIMEOUT=0
 assert_contains "BOOT_TIMEOUT=0 (command line) reaches mkiso" "$(grep '^mkiso ' "$LOG")" "BOOT_TIMEOUT=0"
+
+# ---- make test-iso alone: builds the test ISO, runs nothing, needs no axv-test
+reset; mk test-iso
+assert_rc_zero "make test-iso succeeds" $RC
+assert_eq "test-iso built build/test/axiovarn.iso" "yes" "$([ -f "$SB/build/test/axiovarn.iso" ] && echo yes || echo no)"
+assert_eq "test-iso ran no axv-test" 0 "$(calls axv-test)"
+assert_contains "test-iso kernel has TEST_CFLAGS" "$(cat "$KLOG")" "-DAX_BOOT_TEST=1"
+assert_eq "test-iso did not build the normal kernel" "no" "$([ -e "$SB/build/kernel.elf" ] && echo yes || echo no)"
+assert_eq "test-iso BOOT_TIMEOUT defaults to 0" "BOOT_TIMEOUT=0" "$(grep '^mkiso ' "$LOG" | grep -o 'BOOT_TIMEOUT=.*')"
+reset; mk_env BOOT_TIMEOUT=5 -- test-iso
+assert_eq "test-iso BOOT_TIMEOUT from env wins" "BOOT_TIMEOUT=5" "$(grep '^mkiso ' "$LOG" | grep -o 'BOOT_TIMEOUT=.*')"
+reset; mk test-iso BOOT_TIMEOUT=9
+assert_eq "test-iso BOOT_TIMEOUT from command line wins" "BOOT_TIMEOUT=9" "$(grep '^mkiso ' "$LOG" | grep -o 'BOOT_TIMEOUT=.*')"
+reset; mk_env STUB_RC_mkiso=3 -- test-iso
+assert_rc_nonzero "make test-iso fails when the sub-make fails" $RC
+assert_contains "test-iso failure names the step" "$OUT" "building the boot-test ISO"
+reset; chmod -x "$SB/tests/boot/axv-test"; mk test-iso
+assert_rc_zero "test-iso does not need an executable axv-test" $RC
+chmod +x "$SB/tests/boot/axv-test"
+reset; rm -f "$SB/tests/boot/axv-test"; mk test-iso
+assert_rc_zero "test-iso works even when axv-test is missing" $RC
+write_axv
+# normal `iso` is untouched by boot-test flags
+reset; mk iso
+assert_not_contains "normal iso kernel has no AX_BOOT_TEST" "$(cat "$KLOG")" "AX_BOOT_TEST"
+assert_contains "normal iso builds in build/" "$(cat "$KLOG")" "BUILD=build "
 
 # ---- BUILD / TEST_BUILD overrides
 reset; mk test BUILD=out
@@ -76,10 +106,12 @@ assert_rc_nonzero "make test fails when axv-test exits 1" $RC
 assert_contains "reports axv-test status" "$OUT" "tests/boot/axv-test exited with status 1"
 reset; mk_env STUB_RC_axv_test=33 -- test
 assert_rc_nonzero "make test does not map 33 to success" $RC
-reset; rm -f "$SB/tests/boot/axv-test"; mk test
-assert_rc_nonzero "missing axv-test fails" $RC
-assert_contains "missing axv-test says not yet available (owner L08)" "$OUT" "not yet available"
-assert_eq "missing axv-test: no test ISO built first" 0 "$(calls mkiso)"
+chmod -x "$SB/tests/boot/axv-test"; reset; mk test
+assert_rc_nonzero "non-executable axv-test fails" $RC
+assert_contains "non-executable axv-test says not yet available (owner L08)" "$OUT" "not yet available: tests/boot/axv-test is not executable (owner L08)"
+assert_eq "non-executable axv-test: no test ISO built first" 0 "$(calls mkiso)"
+chmod +x "$SB/tests/boot/axv-test"
+# (A MISSING axv-test falls back to smoke.sh: see test_smoke_fallback.sh.)
 reset; rm -f "$SB/kernel/Makefile.inc"; mk test
 assert_rc_nonzero "no kernel rule: make test fails" $RC
 assert_contains "no kernel rule: clear 'not yet available'" "$OUT" "not yet available"

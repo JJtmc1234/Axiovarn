@@ -1,0 +1,4 @@
+# L05-W01 STATE
+- T010 W01 ABI owner. Merge-ready branch agent/L05-W01-merge (on main 60231c9): syscall.h, abi_types.h, docs/SYSCALL-ABI.md, userspace/tests/abi-check/. HOST-TESTED only; NOT QEMU-TESTED (headers only, no kernel code).
+- Draft/unconfirmed: native ax_procinfo (4096).
+- Scratch: ~/.cache/axiovarn/ only.
