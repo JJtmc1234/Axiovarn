@@ -8,6 +8,10 @@
  * pointer cannot be at gs:8. Offsets 16..37 follow L05-W08's field list (relayed by L04). The sched
  * fields (current .. need_resched, line 1, RQ line) are PLACEHOLDERS until L05 sends its final list;
  * what is stable is offsets 0 and 8, the struct size and the alignment. */
+/* The scheduler side checks these offsets independently: tests/host/percpu-layout (L05-W08, agent/L05-W08-percpu-asserts edeacff3)
+ * has its own literal offsets and compiles against this header; it must keep passing when this file changes.
+ * Merge order: spinlock (ax/spinlock.h, percpu.h includes it), then the assert branch, then this one. Nothing in the default
+ * boot calls ax_percpu_claim/install, so the default kernel writes no GS MSR (it only grows by the 16 KiB static array). */
 #ifndef AX_PERCPU_LAYOUT_H
 #define AX_PERCPU_LAYOUT_H
 
