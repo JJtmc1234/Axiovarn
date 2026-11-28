@@ -11,11 +11,14 @@ Every cell is derived by reading files; nothing is typed by hand:
   numbered  = X(name, nr) in AX_LINUX_SYSCALLS (kernel/include/ax/syscall.h; --abi-ref adds entries from that ref)
   handler   = REG(AX_SYS_<name>, ax_do_<x>, ...) in kernel/syscall/handlers.c (with its line)
   ops used  = OPS->field uses reachable from that handler through static helpers in handlers.c
-  backend   = per op: 'in main' only if a kernel file assigns it unconditionally, else 'not in main'
+  backend   = per op: 'in main' only if a kernel file assigns it unconditionally AND that file is not left out of the default image by a
+              kernel/*/Makefile.inc KSRC_EXCLUDE gate (then 'gated (VAR=1), not in the default image'), else 'not in main'
   host      = check("...") names on lines of tests/host/syscall/syscall_test.c that mention AX_SYS_<name>
   QEMU      = syscall numbers loaded into eax in tests/qemu/syscall-ring3/selftest.c
 """
 import re, subprocess, sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gate_scan import exclusion_gate
 R = lambda p: open(p).read()
 def table(txt):
     m = re.search(r'#define AX_LINUX_SYSCALLS\(X\)(.*?)\n\n', txt, re.S)
@@ -63,6 +66,10 @@ for i, l in enumerate(lines, 1):
 # which ops are assigned in kernel (outside handlers/tests)
 wire = R('kernel/syscall/ops_wire.c') if os.path.exists('kernel/syscall/ops_wire.c') else ''
 wired = set(re.findall(r'\.(\w+)\s*=\s*ax_proc_sys', wire)) if os.path.exists('kernel/include/ax/proc.h') else set()
+# is the wiring file part of the default image? read every kernel/**/Makefile.inc for KSRC_EXCLUDE (nothing hard-coded to proc)
+WIRE = 'kernel/syscall/ops_wire.c'
+mk = [R(os.path.join(d, f)) for d, _, fs in os.walk('kernel') for f in fs if f == 'Makefile.inc']
+wire_gate = exclusion_gate(WIRE, mk) if wired else None
 owner = {}
 for o in 'getpid getppid exit fork clone execve wait4 fd_close dup dup2 set_tid_address procinfo dup3 fcntl getid umask setuid setgid setpgid getpgid getpgrp setsid getsid kill tkill tgkill rt_sigaction rt_sigprocmask rt_sigsuspend'.split(): owner[o] = 'W11 adapter ax_proc_sys_*'
 for o in 'open openat fstat fstatat lseek getdents64 mkdir unlink readlinkat fd_read fd_write chdir getcwd pipe2'.split(): owner[o] = 'L07 vfs'
@@ -75,7 +82,11 @@ owner['random_fill'] = 'L16 T020 ax_rng_getrandom in kernel/core/random.c; assig
 owner['shutdown'] = 'test only (ops_test_shutdown.c, -DAX_TEST_BUILD)'
 def backend(o):
     w = owner.get(o, 'unknown owner')
-    if o in wired: return f'{o}: in main ({w})'
+    if o in wired:
+        if wire_gate:
+            g = ', '.join(wire_gate)
+            return f'{o}: ' + ('excluded from the default image (KSRC_EXCLUDE)' if g == 'unconditional' else f'gated ({g}), not in the default image') + f' ({w})'
+        return f'{o}: in main ({w})'
     if o == 'shutdown' and os.path.exists('kernel/syscall/ops_test_shutdown.c'): return f'{o}: test build only ({w})'
     if o == 'random_fill' and os.path.exists('kernel/core/random.c') and os.path.exists('kernel/include/ax/random.h'):
         return f'{o}: implemented in main, not installed ({w})'
@@ -118,13 +129,15 @@ cell = lambda l, i: l.split('|')[i].strip()
 registered = [l for l in rows if 'no -> -ENOSYS' not in l and 'only (not in main)' not in l]
 noh = [cell(l, 2) for l in lin if 'no -> -ENOSYS' in l]
 nobackend = [l for l in registered if 'not in main' in cell(l, 5) or 'test build only' in cell(l, 5)]
+gated = [l for l in registered if 'not in the default image' in cell(l, 5) or 'excluded from the default image' in cell(l, 5)]
 notinst = [l for l in registered if 'implemented in main, not installed' in cell(l, 5)]
-nobackend = [l for l in nobackend if l not in notinst]
+nobackend = [l for l in nobackend if l not in notinst and l not in gated]
 internal = [l for l in registered if cell(l, 5).startswith('none needed')]
+gatedtxt = (f" {len(gated)} registered rows name a backend op that `{WIRE}` assigns but only behind a build gate (`{', '.join(wire_gate)}`, read from kernel/*/Makefile.inc KSRC_EXCLUDE): it is NOT in the default image, counted in none of the groups above." if gated else '')
 commit = subprocess.run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
 section = f"""{HEAD}
 Generated from tree state `{commit}` by `tests/host/syscall/status_table.py{' --abi-ref ' + sys.argv[sys.argv.index('--abi-ref') + 1] if '--abi-ref' in sys.argv else ''}`; `status_table.py --check` fails if this section differs from a fresh generation (that line is ignored), `--write` regenerates it. Every cell is read from files, so each is checkable by grep.
-**The subset:** `AX_LINUX_SYSCALLS` in `kernel/include/ax/syscall.h` has {len(lin)} entries{' (' + str(len(extra)) + ' of them only from --abi-ref, marked "only (not in main)")' if extra else ''}, plus the native `ax_procinfo` (4096) as the last row. **Counts:** {len(registered)} rows have a handler ({len(lin) - len(noh)} Linux entries + the native one); {len(noh)} Linux entries have none and return -ENOSYS; of the {len(registered)} registered handlers {len(internal)} need no backend op (answered inside the dispatcher), {len(nobackend)} depend on a backend op that is **not in main**, {len(notinst)} depend on an op whose implementation IS in main but that no boot code installs (`getrandom` -> `ax_rng_getrandom`, L16 T020; its only assignment is the QEMU ring-3 test kmain), and **0 have an installed backend**: no code in main calls `ax_syscall_init` (`kernel/core/main.c` does not) and `kernel/syscall/ops_wire.c` compiles to nothing because `kernel/include/ax/proc.h` is not in main; the only other op wiring is the test-only `shutdown`.
+**The subset:** `AX_LINUX_SYSCALLS` in `kernel/include/ax/syscall.h` has {len(lin)} entries{' (' + str(len(extra)) + ' of them only from --abi-ref, marked "only (not in main)")' if extra else ''}, plus the native `ax_procinfo` (4096) as the last row. **Counts:** {len(registered)} rows have a handler ({len(lin) - len(noh)} Linux entries + the native one); {len(noh)} Linux entries have none and return -ENOSYS; of the {len(registered)} registered handlers {len(internal)} need no backend op (answered inside the dispatcher), {len(nobackend)} depend on a backend op that is **not in main**, {len(notinst)} depend on an op whose implementation IS in main but that no boot code installs (`getrandom` -> `ax_rng_getrandom`, L16 T020; its only assignment is the QEMU ring-3 test kmain), and **0 have an installed backend**: no code in main calls `ax_syscall_init` (`kernel/core/main.c` does not) and `kernel/syscall/ops_wire.c` compiles to nothing because `kernel/include/ax/proc.h` is not in main; the only other op wiring is the test-only `shutdown`.{gatedtxt}
 Columns: **handler** = `REG(AX_SYS_<name>, ax_do_...)` in `kernel/syscall/handlers.c` with its line (`rg 'REG\\(AX_SYS_<name>,' kernel/syscall/handlers.c`). **ops used and backend status** = every `OPS->field` reachable from the handler through helpers in handlers.c, each with its owner; `random_fill` is the L16 (T020) `ax_rng_getrandom` contract, an op that is NULL in main because the header is not in main. **host test** = number of `check("...")` cases in `tests/host/syscall/syscall_test.c` whose statement or setup lines mention `AX_SYS_<name>` (a lower bound), one example name; all use stub backends. **QEMU** = the number is loaded into eax in `tests/qemu/syscall-ring3/selftest.c` (test `syscall.ring3_dispatch`, stub backends, `tests/qemu/syscall-ring3/run.sh`): proves the entry/dispatch path for that number, not a real backend.
 
 """ + '\n'.join(out) + """
@@ -160,6 +173,12 @@ if '--check' in sys.argv or '--write' in sys.argv:
         return rs
     if cur is None:
         print('status table section is missing; run: tests/host/syscall/status_table.py --write')
+        sys.exit(1)
+    bad = [l for l in cur.split('\n') if re.match(r'\| \d+ ', l) and ': in main (' in l and wire_gate and os.path.exists(WIRE)
+           and any(f'.{m} ' in R(WIRE) or f'.{m}=' in R(WIRE) for m in re.findall(r'(\w+): in main \(', l))]
+    if bad:
+        print('status table says "in main" for a backend whose wiring file is excluded from the default image (' + ', '.join(wire_gate) + '):')
+        for x in bad[:4]: print('  ', x[:150])
         sys.exit(1)
     sc, sf = structure(cur), structure(section)
     if sc != sf:
