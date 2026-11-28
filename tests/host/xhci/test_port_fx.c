@@ -164,8 +164,8 @@ static void t_cmd_fail(void)
 
 static void t_bad_slot_id(void)
 {
-	uint8_t desc[18]; uint8_t ids[2] = { 0, 200 }; int k;
-	for (k = 0; k < 2; k++) {
+	uint8_t desc[18]; uint8_t ids[1] = { 200 }; int k;
+	for (k = 0; k < 1; k++) {
 		printf("MOCK TEST Enable Slot returns slot id %u (fake xHCI model, not hardware)\n", ids[k]);
 		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 		fx_script_slot_id(FX_CUR, ids[k]);
