@@ -34,6 +34,23 @@ class T(unittest.TestCase):
         A.update_latest(a); A.update_latest(b)
         self.assertEqual(os.path.realpath(os.path.join(self.base, "latest")), os.path.realpath(b))
 
+    def test_init_existing_dir_leaves_latest_alone(self):
+        d = os.path.join(self.base, "case1")
+        os.mkdir(d)
+        A.init_run_dir(d)
+        self.assertTrue(os.path.exists(os.path.join(d, "serial.log")))
+        self.assertFalse(os.path.lexists(os.path.join(self.base, "latest")))
+
+    def test_cli_uses_env_run_dir(self):
+        d = os.path.join(self.base, "case2")
+        os.environ["AXV_RUN_DIR"] = d
+        try:
+            A.main(["init"])
+            A.main(["meta"])
+        finally:
+            del os.environ["AXV_RUN_DIR"]
+        self.assertTrue(os.path.exists(os.path.join(d, "meta.json")))
+
     def test_no_image(self):
         d = A.new_run_dir(self.base)
         self.assertIsNone(A.write_meta(d)["image_sha256"])

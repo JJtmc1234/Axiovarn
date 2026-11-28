@@ -10,6 +10,7 @@ Layout of one run dir ($AXV_RUN_DIR):
 
 CLI:
   axv_artifacts.py new  [--base DIR] [--name N]      print a fresh run dir
+  axv_artifacts.py init [--run-dir D]                prepare an existing dir (no `latest`)
   axv_artifacts.py meta --run-dir D [--image F] [--accel A] [--cmdline-file F]
   axv_artifacts.py link --run-dir D                  point `latest` at D
 """
@@ -43,6 +44,15 @@ def new_run_dir(base=None, name=None):
             open(os.path.join(d, f), "a").close()
         return d
     raise RuntimeError("cannot allocate run dir")
+
+
+def init_run_dir(run_dir):
+    """Prepare an existing run dir (e.g. one made by axv-test): placeholders only.
+    Never touches `latest`; the creator of the dir owns that."""
+    os.makedirs(run_dir, exist_ok=True)
+    for f in ("serial.log", "stderr"):
+        open(os.path.join(run_dir, f), "a").close()
+    return run_dir
 
 
 def sha256_file(path):
@@ -129,12 +139,18 @@ def main(argv=None):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     n = sub.add_parser("new"); n.add_argument("--base"); n.add_argument("--name")
-    m = sub.add_parser("meta"); m.add_argument("--run-dir", required=True)
+    rd = dict(default=os.environ.get("AXV_RUN_DIR"))  # axv-test exports AXV_RUN_DIR
+    i = sub.add_parser("init"); i.add_argument("--run-dir", **rd)
+    m = sub.add_parser("meta"); m.add_argument("--run-dir", **rd)
     m.add_argument("--image"); m.add_argument("--accel"); m.add_argument("--cmdline-file")
-    l = sub.add_parser("link"); l.add_argument("--run-dir", required=True)
+    l = sub.add_parser("link"); l.add_argument("--run-dir", **rd)
     a = p.parse_args(argv)
+    if a.cmd != "new" and not a.run_dir:
+        p.error("--run-dir or $AXV_RUN_DIR required")
     if a.cmd == "new":
         d = new_run_dir(a.base, a.name); update_latest(d); print(d)
+    elif a.cmd == "init":
+        print(init_run_dir(a.run_dir))
     elif a.cmd == "meta":
         if a.cmdline_file:
             shutil.copyfile(a.cmdline_file, os.path.join(a.run_dir, "qemu.cmdline"))
