@@ -44,7 +44,7 @@ class Base(unittest.TestCase):
 class DevicePaths(Base):
     def test_dev_nvme_and_sd(self):
         for p in (FAKE_NVME, FAKE_SD, '/dev/nvme0n1', '/dev/nvme1n1p2',
-                  '/dev/sda', '/dev/disk/by-id/nvme-Samsung_SSD_9100_PRO_FAKE0000SERIAL',
+                  '/dev/sda', '/dev/disk/by-id/nvme-FAKE_DISK_FAKE0000SERIAL',
                   '/dev/mapper/x', '/dev/loop0', '/dev/null', '/dev/kvm', '/dev'):
             with self.subTest(p=p):
                 self.bad('-drive', 'file=%s,format=raw,readonly=on' % p)
