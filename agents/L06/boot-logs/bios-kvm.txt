@@ -1,0 +1,56 @@
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+Limine 12.9.4 (x86-64, BIOS)
+ Axiovarn 
+ARROWS
+ Select    
+ENTER
+ Boot    
+E
+ Edit
+B
+ Blank Entry
+Booting automatically in 
+3
+...
+Booting automatically in 
+2
+...
+Booting automatically in 
+1
+...
+limine: Loading executable `boot():/boot/kernel.elf`...
+limine: Physical base:   0xff2b000
+limine: Virtual base:    0xffffffff80000000
+limine: Slide:           0x0
+limine: ELF entry point: 0xffffffff80001030
+limine: Base revision:   3
+limine: Requests count:  3
+limine: Top of HHDM:     0x40000000
+vbe: Initialising...
+vbe: Version: 3.0
+vbe: OEM: SeaBIOS VBE(C) 2011
+vbe: Graphics vendor: SeaBIOS Developers
+vbe: Product name: SeaBIOS VBE Adapter
+vbe: Product revision: Rev. 1
+edid: Success.
+vbe: EDID detected screen resolution of 1280x800
+vbe: Found matching mode 0x17a, attempting to set...
+vbe: Mode was already set, perfect!
+vbe: Framebuffer address: 0xfd000000
+edid: Success.
+paging: 1GiB pages are not supported!
+acpi: Found RSDP at 0xf6500
+acpi: "DMAR" not found
+acpi: Found RSDP at 0xf6500
+acpi: "IVRS" not found
+Axiovarn kernel booted

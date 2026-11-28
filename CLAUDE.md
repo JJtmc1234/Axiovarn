@@ -11,7 +11,7 @@ The project folder on Mother is still `~/Projects/Prometheus` so that git worktr
 - Atlas and Archie are parallel and neither outranks the other. Atlas proposes, JJ approves, Archie coordinates implementation. Disagreements go to QUESTIONS.md with evidence.
 
 ## Workforce
-Archie plus 8 leads (L01 to L08) plus 120 workers (L01-W01 to L08-W15), 15 per lead. 129 Claude sessions. Sonnet with the built-in Opus advisor.
+Archie plus 16 leads (L01 to L16) plus 240 workers (L01-W01 to L16-W15), 15 per lead. 257 Claude sessions. Sonnet with the built-in Opus advisor.
 
 ## Rules for every agent
 - Read this file, docs/ORGANIZATION.md, docs/PHILOSOPHY.md and TODO.md before you start.
@@ -23,6 +23,8 @@ Archie plus 8 leads (L01 to L08) plus 120 workers (L01-W01 to L08-W15), 15 per l
 - Report errors and risks honestly to whoever ranks above you, with evidence.
 - Work in your own git worktree and branch. Archie alone merges into main.
 - No secrets, tokens, credentials or private logs in the repo. Session IDs stay local.
+- Never commit real disk serial numbers, device names, hostnames, home paths or personal data. Tests use fake values. Audit a branch before it goes to Archie.
+- /tmp is a RAM-backed tmpfs on Mother. Never write generated images, ISOs, fuzz corpora, QEMU logs or scratch worktrees there. Use ~/.cache/axiovarn/<your id>/ instead, keep it under 5 GB per agent, and delete it after each run. Fuzzers and test generators must take an output size cap.
 - Do not publish, change DNS or touch hosting without JJ's authorization.
 
 ## Chain of command
