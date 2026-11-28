@@ -22,12 +22,10 @@ tests/boot/selftest.sh:C:6456bcce96:KNOWN:unassigned:2026-12-31:fix pending; own
 tests/boot/test_axv_case_qemu.py:B:55c0ea61d4:KNOWN:L08:2026-12-31:per-agent path (class B, python) ~36
 tests/boot/test_axv_case_qemu.py:B:75b4a3e884:KNOWN:L08:2026-12-31:per-agent path (class B, python) ~7
 tests/fs/perm/Makefile:A:25f9804ffe:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~33
-tests/host/acpi/run.sh:B:4dc8db7594:KNOWN:L01:2026-12-31:fix pending ~6
 tests/host/hygiene/run.sh:A:5a562bc3cf:SAFE:L05-W08:-:NEG control removes only caller-$s, a directory this script mkdir -p created itself ~15
 tests/host/qemu_runners/mutate.sh:C:080c087731:SAFE:L05-W08:-:removes only its own mktemp dir and the stale-mode dirs it created itself (refuses to run if they pre-exist) ~31
 tests/host/qemu_runners/run.sh:A:b51665cc37:SAFE:L05-W08:-:removes only axv-relbuild.<pid>, checked absent before every runner and created only by a mutated runner ~39
 tests/host/run-all.sh:A:5dd0c4310a:KNOWN:Archie/L02:2026-12-31:clean removes overridable BUILD / run-all removes AX_TMP it created itself; review and guard or fix ~80
-tests/host/string/run.sh:B:bdac5bdcce:KNOWN:L06:2026-12-31:fix pending ~9
 tests/installer/adversarial/test_adversarial.py:B:6191ca518b:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~27
 tests/installer/adversarial/test_driver.py:B:66e05649a6:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~23
 tests/installer/adversarial/test_integration_fakedisk.py:B:b252b1c817:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~27
@@ -83,7 +81,6 @@ tests/make/test_rm_safety.sh:A:486705c774:SAFE:L02:-:the test builds FAKE Makefi
 tests/make/test_rm_safety.sh:A:e96b2981f0:SAFE:L02:-:the test builds FAKE Makefiles inside its own mktemp sandbox to prove rm safety ~24
 tests/make/test_robustness.sh:A:8c58ac18e3:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~28
 tests/make/test_smoke_fallback.sh:A:5307fd1aae:SAFE:L02:-:SB/SB_BASE come from tests/make/lib.sh: SB_BASE=$(mktemp -d ...) so the rm is of a dir the test created (cross-file, the lint cannot see it) ~21
-tests/serial/run.sh:B:bdac5bdcce:KNOWN:L06:2026-12-31:fix pending ~6
 tools/installer/apply_driver.py:B:ddfdae102a:KNOWN:L09:2026-12-31:per-agent path (class B, python) ~373
 tools/installer/check-guard-bypass.sh:B:b8438e9798:KNOWN:L09:2026-12-31:fix pending ~29
 tools/installer/check-private-data.sh:B:033181948a:KNOWN:L09:2026-12-31:fix pending ~24
