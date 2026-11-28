@@ -1,0 +1,5 @@
+# Previous pin, kept for reproducing W03 first results (VER=1.2.5). sha512 matches Alpine aports 3.20.
+# Signature: musl-1.2.5.tar.gz.asc by key 8364 8929 0BB6 B70F 99FF DA05 56BC DB59 3020 450F (musl libc <musl@libc.org>)
+SHA256 a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+SHA512 7bb7f7833923cd69c7a1a9b8a5f1784bfd5289663eb6061dcd43d583e45987df8a68a1be05d75cc1c88a3f5b610653d1a70f4a9cff4d8f7fd41ae73ee058c17c
+KEYFPR 836489290BB6B70F99FFDA0556BCDB593020450F
