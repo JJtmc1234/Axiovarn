@@ -140,7 +140,7 @@ struct xhci_rings {
 	bool dead_logged;                      /* the "controller dead" line was printed for this episode */
 	struct xhci_cmd_result late;           /* completion that beat an abort, see xhci_cmd_late_result */
 	bool late_valid;
-	u32 n_late_completed, n_idle_restarts; /* aborts that found the command completed / the ring idle */
+	u32 n_late_completed, n_idle_restarts, n_idle_recheck; /* aborts that found the command completed / the ring idle */
 	u32 n_aborts;                          /* successful xhci_cmd_abort calls */
 	u32 n_events, n_cmd_ok, n_cmd_fail, n_timeouts;
 	u32 n_bad_cycle_stop, n_unknown_type, n_stale_cmd, n_bad_ptr, n_bad_slot, n_stash_drop, n_unexpected;
@@ -209,7 +209,10 @@ int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *comp
  * Time: bounded by two waits of about 5 s each (CRR=0, then the stop event), so about 10 s worst case; with a
  * healthy controller it returns after a few polling steps. A late event for the aborted TRB never matches a later
  * command: cmd_pending_phys is cleared and the next command uses a different TRB. cc 24 is not matched by TRB
- * pointer because what a real controller puts there is unverified.
+ * pointer because what a real controller puts there is unverified, so a cc 24 posted during a LATER abort that
+ * belongs to an earlier one would end that abort early (unverified, narrow: an abort consumes the events queued at
+ * its start and the cc 24 that trails a won race, so it needs a cc 24 that arrives later than that). If CRR reads 0
+ * at the start but 1 again after the short grace look (a stale first read), the normal abort path is taken.
  * UNVERIFIED against the xHCI text (written without the spec at hand, checked only on the MOCK fake): (1) the event
  * order cc 25 then cc 24 (this code only needs cc 24 and routes cc 25 as a late completion); (2) that CRR reads 0
  * when the ring is idle; (3) that software may re-write CRCR after the stop once CRR=0, and that its pointer must

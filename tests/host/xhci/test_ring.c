@@ -645,6 +645,19 @@ static void test_abort(void)
 		CHECK_EQ(t.r->n_events, t.f->n_ev_posted);                  /* every posted event was consumed */
 	}
 
+	/* a stale first CRR read (0 although the ring is stuck): after the grace look CRR reads 1, so the normal abort
+	 * path runs (wait for the stop, consume cc 25/24) instead of an idle restart */
+	t.f->stuck_n = 1; t.f->crr_stale_reads = 1; t.f->ca_delay_reads = 3;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	unsigned rc0 = t.r->n_idle_recheck, ab0 = t.f->n_aborts;
+	CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+	CHECK_EQ(t.r->n_idle_recheck, rc0 + 1);
+	CHECK_EQ(t.f->n_aborts, ab0 + 1);                               /* the controller really stopped */
+	CHECK_EQ(t.f->crr, 0);
+	CHECK_EQ(t.r->n_events, t.f->n_ev_posted);
+	t.f->ca_delay_reads = 0;
+	CHECK_EQ(noop(&t, &comp), 0);
+
 	/* the event was lost but the command ran: the ring is idle (CRR=0), no CA is written, no 5 s wait, ring usable */
 	t.f->swallow_n = 1;
 	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);

@@ -626,36 +626,48 @@ int xhci_cmd_abort(struct ax_xhci *x)
 	/* xHCI 4.6.1.2: CRCR.CA, wait for CRR=0, then the events. Only the low dword is written, with CA alone: the
 	 * pointer and RCS part is ignored while the ring runs and is re-written below. */
 	xhci_wr32(x, x->op_off + OP_CRCR, CRCR_CA);
-	bool stopped = idle;
-	for (u32 t = 0, i = 0; !idle &&  i < POLL_MAX_ITERS && t <= ABORT_TIMEOUT_US; i++, t += POLL_STEP_US) {
-		lo = xhci_rd32(x, x->op_off + OP_CRCR);
-		if (lo == 0xFFFFFFFFu || sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS))) {
-			xhci_ctrl_check(x, "waiting for the command ring to stop");
+	for (;;) {
+		bool stopped = idle;
+		for (u32 t = 0, i = 0; !idle && i < POLL_MAX_ITERS && t <= ABORT_TIMEOUT_US; i++, t += POLL_STEP_US) {
+			lo = xhci_rd32(x, x->op_off + OP_CRCR);
+			if (lo == 0xFFFFFFFFu || sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS))) {
+				xhci_ctrl_check(x, "waiting for the command ring to stop");
+				return XHCI_E_DEAD;
+			}
+			if (!(lo & CRCR_CRR)) {
+				stopped = true;
+				break;
+			}
+			xhci_delay_us(x, POLL_STEP_US);
+		}
+		if (!stopped) {
+			printk("xhci: command ring did not stop after CRCR.CA, reset the controller\n");
+			return XHCI_E_TIMEOUT;         /* still wedged */
+		}
+		pr = poll_for(x, idle ? ABORT_IDLE_GRACE_US : ABORT_TIMEOUT_US, match_abort, &r->cmd_pending_phys, &ev);
+		if (pr == XHCI_E_DEAD) {
+			xhci_ctrl_check(x, "waiting for the command ring to stop");   /* logs once */
 			return XHCI_E_DEAD;
 		}
-		if (!(lo & CRCR_CRR)) {
-			stopped = true;
-			break;
+		if (pr == 0 && idle) {
+			/* Nothing came. Look at CRR once more: if it is 1 now the controller was running after all (the
+			 * first CRR=0 was a stale or early read), so take the normal abort path instead of restarting a
+			 * ring the controller is still using. CA was already written. */
+			lo = xhci_rd32(x, x->op_off + OP_CRCR);
+			if (lo & CRCR_CRR && lo != 0xFFFFFFFFu) {
+				idle = false;
+				r->n_idle_recheck++;
+				continue;
+			}
+			r->n_idle_restarts++;          /* the completion was lost for good */
+			cmd_ring_restart(x, r);
+			return 0;
 		}
-		xhci_delay_us(x, POLL_STEP_US);
-	}
-	if (!stopped) {
-		printk("xhci: command ring did not stop after CRCR.CA, reset the controller\n");
-		return XHCI_E_TIMEOUT;                 /* still wedged */
-	}
-	pr = poll_for(x, idle ? ABORT_IDLE_GRACE_US : ABORT_TIMEOUT_US, match_abort, &r->cmd_pending_phys, &ev);
-	if (pr == XHCI_E_DEAD) {
-		xhci_ctrl_check(x, "waiting for the command ring to stop");   /* logs once */
-		return XHCI_E_DEAD;
-	}
-	if (pr == 0 && idle) {                         /* nothing came: the completion was lost for good */
-		r->n_idle_restarts++;
-		cmd_ring_restart(x, r);
-		return 0;
-	}
-	if (pr == 0) {
-		printk("xhci: no Command Ring Stopped event after CRCR.CA, reset the controller\n");
-		return XHCI_E_TIMEOUT;
+		if (pr == 0) {
+			printk("xhci: no Command Ring Stopped event after CRCR.CA, reset the controller\n");
+			return XHCI_E_TIMEOUT;
+		}
+		break;
 	}
 	int rc = 0;
 	if (XHCI_TRB_CC(ev.status) != XHCI_CC_CMD_RING_STOPPED) {

@@ -127,6 +127,7 @@ static uint64_t hw_read(void *ctx, uint32_t off, uint8_t width)
 	struct rf *f = ctx;
 	if (width != 4) f->n_bad_width++;
 	if (off == OPOFF + 0x04) { f->n_usbsts_reads++; return f->usbsts; }
+	if (off == OPOFF + 0x18 && f->crr_stale_reads > 0) { f->crr_stale_reads--; return (uint32_t)(f->crcr & ~0x7ULL); }
 	if (off == OPOFF + 0x18) {
 		if (f->ca_pending_reads > 0 && --f->ca_pending_reads == 0) rf_stop(f, (uint32_t)f->ca_pending_v);
 		return (uint32_t)(f->crcr & ~0x7ULL) | (f->crr ? 8u : 0u);

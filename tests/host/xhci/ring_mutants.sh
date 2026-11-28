@@ -79,6 +79,7 @@ abort-idle-waits-full-timeout@pr = poll_for(x, idle ? ABORT_IDLE_GRACE_US : ABOR
 abort-idle-ca-not-written@\txhci_wr32(x, x->op_off + OP_CRCR, CRCR_CA);\n\tbool stopped = idle;@\tif (!idle) xhci_wr32(x, x->op_off + OP_CRCR, CRCR_CA);\n\tbool stopped = idle;
 abort-idle-no-restart@\tif (pr == 0 && idle) {                         /* nothing came: the completion was lost for good */\n\t\tr->n_idle_restarts++;\n\t\tcmd_ring_restart(x, r);\n\t\treturn 0;@\tif (pr == 0 && idle) {\n\t\treturn 0;
 abort-dead-in-wait-ignored@\t\tif (lo == 0xFFFFFFFFu || sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS))) {\n\t\t\txhci_ctrl_check(x, "waiting for the command ring to stop");\n\t\t\treturn XHCI_E_DEAD;\n\t\t}@
+abort-idle-no-recheck@\t\t\tif (lo & CRCR_CRR && lo != 0xFFFFFFFFu) {@\t\t\tif (0) {
 dead-check-before-doorbell-removed@if (xhci_ctrl_check(x, "ringing the command doorbell"))@if (0)
 dead-check-in-poll-removed@		if (sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS)))\n			return XHCI_E_DEAD;\n@
 dead-log-every-time@if (r && !r->dead_logged) {@if (r) {
