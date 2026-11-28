@@ -282,6 +282,9 @@ void ax_page_free(uint64_t phys, unsigned order)
     for (unsigned o = order; o <= AX_PMM_ORDER_MAX; o++) { /* already inside a free block? */
         if (bit_get(o, pfn >> o)) { P.bad_frees++; return; }
     }
+    for (unsigned k = 0; k < order; k++) { /* free sub-blocks already inside it? (wrong-order free) */
+        if (bit_find(k, pfn >> k, (pfn + (1ull << order)) >> k) != NO_BIT) { P.bad_frees++; return; }
+    }
     block_free(pfn, order);
     P.st.free_pages[zone_of(pfn)] += 1ull << order;
 }
