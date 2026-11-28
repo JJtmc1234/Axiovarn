@@ -1,0 +1,11 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+command -v qemu-system-axvfixture >/dev/null || { echo "need qemu"; exit 2; }
+qemu-system-axvfixture --version | head -1
+which qemu-system-axvfixture
+echo "run: qemu-system-axvfixture -display none || true"   # text, not a launch
+# qemu-system-axvfixture -display none || true
+cat <<EOF
+qemu-system-axvfixture -display none || true
+EOF

@@ -1,0 +1,7 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+# the syscall-ring3 shape: QEMU status ignored, verdict from the log text alone
+timeout 60 qemu-system-axvfixture -machine q35 -display none -serial file:"$LOG" \
+  -device isa-debug-exit,iobase=0xf4,iosize=0x04 || true
+if grep -q 'AXV-TEST PASS' "$LOG"; then echo PASS; else echo FAIL; exit 1; fi

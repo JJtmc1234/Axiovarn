@@ -1,0 +1,4 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -euo pipefail
+qemu-system-axvfixture -display none -serial stdio | tee "$LOG"

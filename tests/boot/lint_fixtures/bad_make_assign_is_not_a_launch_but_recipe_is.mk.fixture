@@ -1,0 +1,4 @@
+# INERT lint fixture, never executed.
+SH_FILES := $(wildcard *.sh) axv-test
+run:
+	-qemu-system-axvfixture -display none

@@ -1,0 +1,6 @@
+# INERT lint fixture, never executed.
+import subprocess
+def go():
+    p = subprocess.Popen(["qemu-system-axvfixture", "-display", "none"])
+    rc = p.wait()
+    return rc == 33

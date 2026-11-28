@@ -1,0 +1,4 @@
+# INERT lint fixture, never executed.
+import subprocess
+def go():
+    subprocess.run(["scripts/run-qemu.sh", "--iso", "x.iso"])

@@ -1,0 +1,9 @@
+# INERT lint fixture, never executed.
+import shutil
+import subprocess
+def go():
+    if not shutil.which("qemu-system-axvfixture"):
+        return None
+    return subprocess.run(["qemu-system-axvfixture", "--version"], capture_output=True).stdout
+def text():
+    return "qemu-system-axvfixture -display none || true"

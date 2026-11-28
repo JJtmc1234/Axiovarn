@@ -1,0 +1,5 @@
+# INERT lint fixture, never executed.
+QEMU ?= qemu-system-axvfixture
+run:
+	-$(QEMU) -display none -serial file:$(LOG)
+	@grep -q 'AXV-TEST PASS' $(LOG)

@@ -1,0 +1,7 @@
+# INERT lint fixture, never executed.
+import subprocess
+def go():
+    try:
+        subprocess.run(["qemu-system-axvfixture", "-display", "none"], check=True)
+    except subprocess.CalledProcessError:
+        pass

@@ -12,12 +12,12 @@ SELFTEST   ?= ./selftest.sh
 SH_FILES := $(wildcard *.sh) $(wildcard fixtures/*.sh) $(wildcard cases/*.sh) axv-test
 PY_FILES := $(wildcard *.py) $(wildcard fixtures/*.py) $(wildcard tests/*.py)
 
-.PHONY: test check lint lint-sh lint-py unit selftest flake-matrix
+.PHONY: test check lint lint-sh lint-py lint-runners lint-repo unit selftest flake-matrix
 test: check selftest
 
 check: lint unit
 
-lint: lint-sh lint-py
+lint: lint-sh lint-py lint-runners
 
 lint-sh:
 	@command -v $(firstword $(SHELLCHECK)) >/dev/null || { echo "lint-sh: shellcheck not found (set SHELLCHECK=)" >&2; exit 2; }
@@ -27,6 +27,19 @@ lint-sh:
 lint-py:
 	@$(PYFLAKES) --version >/dev/null 2>&1 || { echo "lint-py: pyflakes not available (set PYFLAKES=)" >&2; exit 2; }
 	@if [ -z "$(strip $(PY_FILES))" ]; then echo "lint-py: no python files found"; else echo "pyflakes: $(PY_FILES)"; $(PYFLAKES) $(PY_FILES); fi
+
+# QEMU runners must fail closed and tests must not leave core dumps (lint_runners.py, lint_dumpable.py).
+# `check` lints only this tree (tests/boot). `make lint-repo` runs both over the whole repo, report-only (always exit 0).
+LINT_RUNNERS_PATHS ?= .
+LINT_DUMPABLE_PATHS ?= .
+lint-runners:
+	@$(PYTHON) lint_runners.py $(LINT_RUNNERS_PATHS)
+	@$(PYTHON) lint_dumpable.py $(LINT_DUMPABLE_PATHS)
+
+lint-repo:
+	@-$(PYTHON) lint_runners.py ../../tests ../../scripts ../../tools ../../make ../../Makefile
+	@-$(PYTHON) lint_dumpable.py ../../tests ../../scripts ../../tools
+	@echo "lint-repo: report only, exit 0"
 
 unit:
 	@if [ -z "$(strip $(wildcard test_*.py tests/test_*.py))" ]; then echo "unit: no test_*.py found"; \

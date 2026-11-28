@@ -1,0 +1,4 @@
+#!/bin/bash
+# INERT lint fixture, never executed.
+# axv-lint: allow the victim is a sacrificial binary with dumpable off
+kill -SEGV "$pid"

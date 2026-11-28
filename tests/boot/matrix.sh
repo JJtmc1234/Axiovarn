@@ -7,7 +7,8 @@
 #   - Limine's header "(x86-64, BIOS|UEFI)": informational by default (it is not printed when
 #     the ISO was built with BOOT_TIMEOUT=0); LIMINE_LINE=required enforces it
 #   - the other firmware's Limine header must never appear (contradiction = FAIL)
-#   - qemu rc=124 is the expected timeout kill and is never a failure
+#   - qemu rc must be 124 (the expected timeout kill of the halted kernel); any other status is a FAIL even
+#     when the banner was printed (a crash/triple fault after the banner under -no-reboot exits 0)
 #   - the kernel banner "Axiovarn kernel booted" is present
 # The kernel line `Axiovarn firmware: BIOS|UEFI64` is REQUIRED and must match the firmware
 # under test (missing or mismatching = FAIL).
@@ -72,6 +73,9 @@ for fw in BIOS UEFI; do
     else kres="BAD($kfw)"; fi
     res=PASS
     { { [ "$lim" = ok ] || [ "$LIMINE_LINE" = info ]; } && [ "$oth" = absent ] && [ "$ban" = ok ] && [[ $kres == ok* ]]; } || res=FAIL
+    # The kernel halts after the banner, so the only healthy end is our timeout kill (rc 124). Any other status
+    # (0 = -no-reboot after a triple fault or reset, 1 = QEMU failed, 137 = needed SIGKILL, signal) is a FAIL even if the banner was printed.
+    [ "$qrc" = 124 ] || res=FAIL
     [ "$res" = FAIL ] && fail=1
     printf '%-5s %-4s %-3s %-9s %-9s %-9s %-8s %s (qemu rc=%s)
 ' "$fw" "$accel" "$i" "$lim" "$oth" "$ban" "$kres" "$res" "$qrc"

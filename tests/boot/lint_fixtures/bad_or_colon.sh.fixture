@@ -1,0 +1,5 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+timeout 5 qemu-system-axvfixture -display none || :
+echo done

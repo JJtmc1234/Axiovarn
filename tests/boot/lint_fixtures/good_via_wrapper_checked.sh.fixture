@@ -1,0 +1,6 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+rc=0
+timeout 60 scripts/run-qemu.sh --iso "$ISO" --serial-file "$LOG" --display none || rc=$?
+case $rc in 33) ;; *) echo "FAIL rc=$rc"; exit 1 ;; esac

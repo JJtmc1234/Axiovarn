@@ -1,0 +1,4 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+if ! timeout 60 qemu-system-axvfixture -display none -serial file:"$LOG"; then echo "qemu failed"; exit 1; fi

@@ -1,0 +1,4 @@
+#!/bin/bash
+# INERT lint fixture, never executed.
+# axv-lint: allow probe program is two lines and cannot crash
+cc -fsanitize=address probe.c -o probe

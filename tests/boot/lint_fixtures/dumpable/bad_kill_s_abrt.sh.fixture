@@ -1,0 +1,4 @@
+#!/bin/bash
+# INERT lint fixture, never executed.
+sleep 60 &
+kill -s ABRT $!

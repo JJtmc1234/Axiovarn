@@ -233,6 +233,7 @@ class EndToEnd(unittest.TestCase):
                                env=dict(os.environ, AXV_RUN_SH="/bin/true", AXV_BUILD=d),
                                capture_output=True, text=True)
         self.assertIn("BYPASSES guard.py", p.stderr)
+        self.assertEqual(p.returncode, 1, p.stdout)  # the /bin/true stub prints no banner: the case FAILs
 
     def test_missing_image_is_harness_error_with_hint(self):
         case = types.SimpleNamespace(name="c", timeout=5, expect_suites=[], expect_banner="b",

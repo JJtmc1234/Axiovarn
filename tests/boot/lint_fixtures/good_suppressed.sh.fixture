@@ -1,0 +1,5 @@
+#!/bin/bash
+# INERT lint fixture, never executed. Binary below does not exist.
+set -u
+# axv-lint: allow best-effort warmup boot, its result is never used as a verdict
+qemu-system-axvfixture -display none -serial file:"$LOG" || true

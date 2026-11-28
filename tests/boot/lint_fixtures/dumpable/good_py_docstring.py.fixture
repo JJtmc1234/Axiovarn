@@ -1,0 +1,4 @@
+# INERT lint fixture, never executed.
+def go():
+    """Never os.abort() or kill -SEGV here."""
+    return 0

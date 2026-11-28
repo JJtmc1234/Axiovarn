@@ -1,0 +1,6 @@
+# INERT lint fixture, never executed.
+import shutil
+import subprocess
+QEMU = shutil.which("qemu-system-axvfixture")
+def go():
+    return subprocess.run([QEMU, "-display", "none"]).returncode == 33

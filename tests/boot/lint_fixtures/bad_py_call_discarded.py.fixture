@@ -1,0 +1,4 @@
+# INERT lint fixture, never executed.
+import subprocess
+def go():
+    subprocess.call(["qemu-system-axvfixture", "-display", "none"])
