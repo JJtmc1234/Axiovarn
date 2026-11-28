@@ -2,3 +2,6 @@ build/
 releases/*.iso
 *.qcow2
 .worktrees/
+/build/
+/.config
+/.config.old
