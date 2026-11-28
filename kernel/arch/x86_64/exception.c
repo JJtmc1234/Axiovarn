@@ -16,6 +16,7 @@
 #include <ax/log.h>
 #include <ax/pf.h>
 #include "arch_internal.h"
+#include "panic_fmt.h"
 
 #define COM1 0x3F8
 
@@ -59,61 +60,10 @@ static void put_dec(uint64_t v)
 		panic_putc(buf[--n]);
 }
 
-/* Minimal printf: %s %c %d %u %x %p %%, with l/ll/z length modifiers. */
+/* Minimal printf: grammar and rules in panic_fmt.h. */
 static void panic_vprintf(const char *f, va_list ap)
 {
-	for (; *f; f++) {
-		if (*f != '%') {
-			if (*f == '\n')
-				panic_putc('\r');
-			panic_putc(*f);
-			continue;
-		}
-		f++;
-		int lng = 0;
-		while (*f == 'l' || *f == 'z') { lng = 1; f++; }
-		switch (*f) {
-		case 's': {
-			const char *s = va_arg(ap, const char *);
-			panic_puts(s ? s : "(null)");
-			break;
-		}
-		case 'c':
-			panic_putc((char)va_arg(ap, int));
-			break;
-		case 'd': {
-			int64_t v = lng ? va_arg(ap, long) : va_arg(ap, int);
-			uint64_t u = (uint64_t)v;
-			if (v < 0) { panic_putc('-'); u = -u; }
-			put_dec(u);
-			break;
-		}
-		case 'u':
-			put_dec(lng ? va_arg(ap, unsigned long) : va_arg(ap, unsigned));
-			break;
-		case 'x': {
-			uint64_t v = lng ? va_arg(ap, unsigned long) : va_arg(ap, unsigned);
-			int n = 1;
-			while (n < 16 && (v >> (n * 4)))
-				n++;
-			put_hex(v, n);
-			break;
-		}
-		case 'p':
-			panic_puts("0x");
-			put_hex((uint64_t)(uintptr_t)va_arg(ap, void *), 16);
-			break;
-		case '%':
-			panic_putc('%');
-			break;
-		case '\0':
-			return;
-		default:
-			panic_putc('%');
-			panic_putc(*f);
-			break;
-		}
-	}
+	ax_pfmt_vformat(panic_putc, f, ap);
 }
 
 static const char *const exc_names[32] = {
