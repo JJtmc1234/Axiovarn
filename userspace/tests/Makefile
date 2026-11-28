@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Host build of the AXV-TEST programs. NOT the final Axiovarn build.
 # Override CC/CFLAGS to use W03's musl toolchain when it lands, e.g.
 #   make CC=<musl cc> CFLAGS='-static -O2 ...'

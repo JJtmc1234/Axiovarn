@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # syscall.h and abi_types.h must compile freestanding: no libc, only the compiler's own headers; twice, both orders.
 cd "$(dirname "$0")/../../.." || exit 2
 CC=${CC:-gcc}; D=${AXV_TMPDIR:-$HOME/.cache/axiovarn/abi-check}; mkdir -p "$D"; F="$D/fs.c"

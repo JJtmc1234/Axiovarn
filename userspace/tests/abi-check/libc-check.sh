@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Builds and runs libc-check.c, then the negative control (-DAX_NEG must FAIL). Scratch under ~/.cache.
 cd "$(dirname "$0")/../../.." || exit 2
 D=${AXV_TMPDIR:-$HOME/.cache/axiovarn/abi-check}; mkdir -p "$D"

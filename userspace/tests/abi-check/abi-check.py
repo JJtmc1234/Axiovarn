@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Compare kernel/include/ax/syscall.h against the host's Linux x86-64 headers.
 Output follows the AXV-TEST format (docs/DECISIONS.md). Exit 0 only if all cases pass.
 Usage: abi-check.py [path/to/syscall.h]"""

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Host test: ABI header vs Linux headers, plus a compile check of the header.
 .PHONY: abi-check
 abi-check:
