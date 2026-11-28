@@ -250,9 +250,16 @@ enum { AX_SHUTDOWN_POWEROFF = 1, AX_SHUTDOWN_HALT = 2, AX_SHUTDOWN_RESTART = 3 }
 static inline int ax_test_debug_exit_value(int status) { return status == 0 ? 0x10 : 0x11; }            /* sizeof(struct stat) on Linux x86-64 */
 #define AX_ARCH_SET_FS 0x1002
 #define AX_ARCH_GET_FS 0x1003
+/* getrandom flags: defined in abi_types.h after W01 merge8; these are the fallback until then (same values). */
+#ifndef AX_GRND_NONBLOCK
 #define AX_GRND_NONBLOCK 1
+#endif
+#ifndef AX_GRND_RANDOM
 #define AX_GRND_RANDOM   2
+#endif
+#ifndef AX_GRND_INSECURE
 #define AX_GRND_INSECURE 4
+#endif
 #ifndef AX_UNAME_RELEASE
 #define AX_UNAME_RELEASE "0.0.0"
 #endif
