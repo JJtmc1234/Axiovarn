@@ -4,7 +4,16 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <ax/boot.h>
 #include <ax/power_button.h>
+#include "../../../kernel/power/power_button_fadt.h"
+
+/* stubs for the finder's kernel binding (never used here: only ax_fadt_parse is called) */
+const struct ax_boot_info *ax_boot_info(void) { static struct ax_boot_info b; return &b; }
+size_t ax_boot_memmap_count(void) { return 0; }
+const struct ax_memmap_entry *ax_boot_memmap_entry(size_t i) { (void)i; return NULL; }
+size_t ax_boot_memmap_dropped(void) { return 0; }
+void printk(const char *f, ...) { (void)f; }
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -239,6 +248,79 @@ static void t_stuck_sts(void)
 	      && (enA & AX_PB_PWRBTN_BIT) == 0);
 }
 
+static void t_from_fadt(void)
+{
+	/* Parse a real FADT image with W01's parser, convert, and run the core on it. */
+	uint8_t t[276];
+	struct ax_fadt_info fi;
+	struct ax_pwrbtn_cfg c;
+	memset(t, 0, sizeof t);
+	memcpy(t, "FACP", 4);
+	t[4] = 276 & 0xff; t[5] = 276 >> 8;
+	t[8] = 6;
+	t[46] = 9;                                   /* SCI_INT */
+	t[48] = 0xb2;                                /* SMI_CMD */
+	t[52] = 0xA0; t[53] = 0xA1;                  /* ACPI_ENABLE / DISABLE */
+	t[56] = 0x00; t[57] = 0x06;                  /* PM1a_EVT 0x600 */
+	t[60] = 0x40; t[61] = 0x06;                  /* PM1b_EVT 0x640 */
+	t[64] = 0x00; t[65] = 0x07;                  /* PM1a_CNT 0x700 */
+	t[88] = 4; t[89] = 2;                        /* PM1_EVT_LEN, PM1_CNT_LEN */
+	uint8_t sum = 0;
+	for (unsigned i = 0; i < sizeof t; i++) sum = (uint8_t)(sum + t[i]);
+	t[9] = (uint8_t)(0 - sum);
+	CHECK(ax_fadt_parse(t, sizeof t, &fi) == AX_FADT_OK);
+	memset(&c, 0xEE, sizeof c);
+	ax_pwrbtn_cfg_from_fadt(&fi, &c);
+	CHECK(c.sci_int == 9 && c.smi_cmd == 0xb2 && c.acpi_enable == 0xA0);
+	CHECK(c.pm1a_evt == 0x600 && c.pm1b_evt == 0x640 && c.pm1a_cnt == 0x700 && c.pm1_evt_len == 4);
+	CHECK(c.hw_reduced == 0);
+	/* the converted config drives the core: ports from the table, PM1b included */
+	reset_model(); cnt = 0;
+	CHECK(ax_pwrbtn_core_init(&c, &IO) == 0 && smi_enables == 1);
+	stsB = AX_PB_PWRBTN_BIT;
+	CHECK(ax_pwrbtn_core_enable() == 0 && stsB == 0 && (enA & AX_PB_PWRBTN_BIT) && (enB & AX_PB_PWRBTN_BIT));
+	/* HW_REDUCED flag (bit 20) becomes hw_reduced and the core refuses */
+	t[112 + 2] |= 0x10; t[9] = 0;
+	sum = 0; for (unsigned i = 0; i < sizeof t; i++) sum = (uint8_t)(sum + t[i]);
+	t[9] = (uint8_t)(0 - sum);
+	CHECK(ax_fadt_parse(t, sizeof t, &fi) == AX_FADT_OK && fi.hw_reduced);
+	ax_pwrbtn_cfg_from_fadt(&fi, &c);
+	CHECK(c.hw_reduced == 1 && ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_UNSUPPORTED);
+	/* no PM1 event block in the table: unsupported, not a crash */
+	t[56] = t[57] = 0; t[9] = 0; t[112 + 2] = 0;
+	sum = 0; for (unsigned i = 0; i < sizeof t; i++) sum = (uint8_t)(sum + t[i]);
+	t[9] = (uint8_t)(0 - sum);
+	int pr = ax_fadt_parse(t, sizeof t, &fi);
+	if (pr == AX_FADT_OK) {
+		ax_pwrbtn_cfg_from_fadt(&fi, &c);
+		CHECK(c.pm1a_evt == 0 && ax_pwrbtn_core_init(&c, &IO) == AX_PB_E_UNSUPPORTED);
+	} else {
+		CHECK(pr == AX_FADT_E_FIELD);   /* parser may reject a table with no PM1a block */
+	}
+}
+
+static int mask_calls; static uint32_t mask_gsi_seen;
+static void m_mask(uint32_t g) { mask_calls++; mask_gsi_seen = g; }
+
+static void t_irq_mask(void)
+{
+	/* The SCI handler body: the GSI is masked exactly once, with the right GSI, only when the storm trips. */
+	struct ax_pwrbtn_cfg c = cfg_();
+	reset_model(); CHECK(ready_core(&c));
+	mask_calls = 0;
+	stsA = AX_PB_PWRBTN_BIT;
+	CHECK(ax_pwrbtn_sci_irq(m_mask, 9) == AX_PB_SCI_HANDLED && mask_calls == 0);   /* healthy press: no mask */
+	CHECK(ax_pwrbtn_sci_irq(m_mask, 9) == AX_PB_SCI_NONE && mask_calls == 0);
+	reset_model(); CHECK(ready_core(&c));
+	no_clear = 1; stsA = AX_PB_PWRBTN_BIT; enA |= AX_PB_PWRBTN_BIT;
+	int r = 0;
+	for (int i = 0; i < (int)AX_PB_STORM_LIMIT - 1; i++) { r = ax_pwrbtn_sci_irq(m_mask, 21); CHECK(r == AX_PB_SCI_HANDLED); }
+	CHECK(mask_calls == 0);                                    /* not before the limit */
+	r = ax_pwrbtn_sci_irq(m_mask, 21);
+	CHECK(r == AX_PB_SCI_STORM && mask_calls == 1 && mask_gsi_seen == 21);
+	(void)ax_pwrbtn_sci_irq(0, 21);                          /* NULL mask callback must not crash (ASAN/UBSAN) */
+}
+
 int main(void)
 {
 	t_init_rejects();
@@ -247,6 +329,8 @@ int main(void)
 	t_sci();
 	t_storm();
 	t_stuck_sts();
+	t_from_fadt();
+	t_irq_mask();
 	printf("MOCK power_button: %d checks, %d failed\n", checks, fails);
 	return fails != 0;
 }

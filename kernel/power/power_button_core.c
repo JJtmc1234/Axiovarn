@@ -120,6 +120,16 @@ storm_out:
 	return AX_PB_SCI_STORM;
 }
 
+/* The whole SCI handler body: core step, then the line mask on a storm. Kept here so the host test covers the
+ * decision; the glue only supplies the real ax_ioapic_mask. */
+int ax_pwrbtn_sci_irq(void (*mask_gsi)(uint32_t gsi), uint32_t gsi)
+{
+	int r = ax_pwrbtn_sci();
+	if (r == AX_PB_SCI_STORM && mask_gsi)
+		mask_gsi(gsi);
+	return r;
+}
+
 void ax_power_button_set_handler(void (*fn)(void)) { handler = fn; }
 uint32_t ax_power_button_pending(void) { return pending; }
 uint32_t ax_power_button_take(void) { return __atomic_exchange_n(&pending, 0, __ATOMIC_ACQ_REL); }

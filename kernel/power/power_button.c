@@ -18,12 +18,14 @@ static void k_delay(uint32_t us) { ax_udelay(us); }
 static const struct ax_pwrbtn_io kio = { k_in16, k_out16, k_out8, k_delay };
 static uint32_t sci_gsi;
 
+static void mask_sci(uint32_t gsi) { ax_ioapic_mask(gsi); }
+
 /* Runs with IF=0; the dispatcher sends the EOI after it returns. */
 static void sci_isr(struct ax_regs *regs, void *arg)
 {
 	(void)regs; (void)arg;
-	if (ax_pwrbtn_sci() == AX_PB_SCI_STORM)
-		ax_ioapic_mask(sci_gsi);   /* level SCI with no source we own: stop it, never spin */
+	/* level SCI with no source we own: on a storm the line is masked, never spun on */
+	ax_pwrbtn_sci_irq(mask_sci, sci_gsi);
 }
 
 int ax_power_button_poll(void)

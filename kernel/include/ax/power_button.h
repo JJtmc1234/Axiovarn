@@ -52,6 +52,8 @@ void ax_pwrbtn_core_disable(void);
 /* Interrupt-safe. Clears PWRBTN_STS (write 1 to that bit only, never read-modify-write: other STS bits are
  * write-1-to-clear), counts the press, calls the callback once per handled SCI. */
 int  ax_pwrbtn_sci(void);
+/* ax_pwrbtn_sci() plus: on AX_PB_SCI_STORM call mask_gsi(gsi) once. This is the whole SCI handler body. */
+int  ax_pwrbtn_sci_irq(void (*mask_gsi)(uint32_t gsi), uint32_t gsi);
 
 /* Public API */
 void ax_power_button_set_handler(void (*fn)(void));   /* NULL = none; fn runs in IRQ context, must not block */
@@ -66,17 +68,5 @@ int  ax_power_button_storm(void);                      /* 1 if the SCI was maske
 int  ax_power_button_init(const struct ax_pwrbtn_cfg *cfg);
 /* Thread context. Same code as the SCI handler. Returns 1 if a press was seen. */
 int  ax_power_button_poll(void);
-
-/* Converter from W01's FADT info. Compiled only when kernel/acpi/acpi_fadt.h was included first, so this header
- * does not depend on a branch that is not on main yet. NOT compiled or tested here (that header is not in this tree);
- * sci_int is passed separately to ax_power_button_init. */
-#ifdef AX_ACPI_FADT_H
-static inline void ax_pwrbtn_cfg_from_fadt(const struct ax_fadt_info *f, struct ax_pwrbtn_cfg *c)
-{
-	c->pm1a_evt = f->pm1a_evt_blk; c->pm1b_evt = f->pm1b_evt_blk; c->pm1a_cnt = f->pm1a_cnt_blk;
-	c->pm1_evt_len = f->pm1_evt_len; c->smi_cmd = f->smi_cmd; c->acpi_enable = f->acpi_enable;
-	c->hw_reduced = f->hw_reduced; c->sci_int = f->sci_int;
-}
-#endif
 
 #endif
