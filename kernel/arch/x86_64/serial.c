@@ -20,6 +20,11 @@
 /* Bounded spin so a missing or dead UART can never hang the kernel. */
 #define TX_SPIN_LIMIT 100000u
 
+#ifdef AX_SERIAL_HOST_TEST
+/* Host unit test only: port I/O is provided by tests/serial/host_test.c. */
+void outb(unsigned short port, unsigned char v);
+unsigned char inb(unsigned short port);
+#else
 static inline void outb(unsigned short port, unsigned char v)
 {
     __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(port));
@@ -31,6 +36,7 @@ static inline unsigned char inb(unsigned short port)
     __asm__ volatile("inb %1, %0" : "=a"(v) : "Nd"(port));
     return v;
 }
+#endif
 
 void serial_init(void)
 {
