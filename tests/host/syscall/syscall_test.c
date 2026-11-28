@@ -140,6 +140,37 @@ static int k_calls; static int64_t k_a, k_b, k_c, k_ret;
 static int64_t f_kill(int64_t pid, int64_t sig) { k_calls++; k_a = pid; k_b = sig; return k_ret; }
 static int64_t f_tkill(int64_t tid, int64_t sig) { k_calls++; k_a = tid; k_b = sig; return k_ret; }
 static int64_t f_tgkill(int64_t tgid, int64_t tid, int64_t sig) { k_calls++; k_a = tgid; k_b = tid; k_c = sig; return k_ret; }
+/* ---- c5: staged rt_sigaction / rt_sigprocmask backends ----
+ * LABELLED COPY of W11's definition: agent/L05-W11-sig1 eca667e7, kernel/include/ax/proc.h line 85:
+ *   struct ax_proc_sigact { uint64_t handler, flags, restorer, mask; };
+ * and the prototypes at lines 349-350 (ax_proc_sys_rt_sigaction / ax_proc_sys_rt_sigprocmask). To be replaced by the real header
+ * when proc.h is in main; until then a drift is caught when both merge (static asserts below + the typed assignment). */
+struct ax_proc_sigact { uint64_t handler, flags, restorer, mask; };
+_Static_assert(sizeof(struct ax_proc_sigact) == 32, "Linux sigaction for rt_sigaction is 32 bytes");
+_Static_assert(offsetof(struct ax_proc_sigact, handler) == 0 && offsetof(struct ax_proc_sigact, flags) == 8 &&
+               offsetof(struct ax_proc_sigact, restorer) == 16 && offsetof(struct ax_proc_sigact, mask) == 24, "layout the dispatcher stages");
+typedef int64_t (*w11_rt_sigaction_t)(int64_t, const struct ax_proc_sigact *, struct ax_proc_sigact *, uint64_t);
+typedef int64_t (*w11_rt_sigprocmask_t)(int64_t, const uint64_t *, uint64_t *, uint64_t);
+static int sa_calls; static int64_t sa_sig, sa_ret; static uint64_t sa_size; static int sa_new_null, sa_old_null; static struct ax_proc_sigact sa_seen, sa_store[65];
+static int64_t b_sigaction(int64_t sig, const struct ax_proc_sigact *kn, struct ax_proc_sigact *ko, uint64_t sz)
+{
+    sa_calls++; sa_sig = sig; sa_size = sz; sa_new_null = kn == NULL; sa_old_null = ko == NULL;
+    if (kn) sa_seen = *kn;
+    if (sa_ret) { if (ko) memset(ko, 0xEE, sizeof *ko); return sa_ret; }
+    if (ko) *ko = sa_store[sig];
+    if (kn) sa_store[sig] = *kn;
+    return 0;
+}
+static int sm_calls; static int64_t sm_how, sm_ret; static uint64_t sm_size, sm_set_seen, sm_mask = 0x00000000000000F0ULL; static int sm_set_null, sm_old_null;
+static int64_t b_sigprocmask(int64_t how, const uint64_t *ks, uint64_t *ko, uint64_t sz)
+{
+    sm_calls++; sm_how = how; sm_size = sz; sm_set_null = ks == NULL; sm_old_null = ko == NULL;
+    if (ks) sm_set_seen = *ks;
+    if (sm_ret) { if (ko) *ko = 0xDEADBEEFULL; return sm_ret; }
+    if (ko) *ko = sm_mask;
+    if (ks) sm_mask = how == 0 ? sm_mask | *ks : how == 1 ? sm_mask & ~*ks : *ks;
+    return 0;
+}
 
 static ax_sysret_t call(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)
 {
@@ -753,6 +784,59 @@ int main(void)
       k_ret = -514; check("tgkill_restart_code_reaches_guard_eintr", TGK(5, 6, 0) == -AX_EINTR);
       #undef TGK
       ax_syscall_init(&ops);
+    }
+    /* ---- c5: staged rt_sigaction / rt_sigprocmask backends (replace the internal accept-and-ignore code completely) ---- */
+    {
+      w11_rt_sigaction_t t1 = b_sigaction; w11_rt_sigprocmask_t t2 = b_sigprocmask;   /* typed exactly as W11's adapters */
+      ax_syscall_ops_t oS = ops; oS.rt_sigaction = t1; oS.rt_sigprocmask = t2; ax_syscall_init(&oS);
+      #define SAF(sig, act, old, sz) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigaction; g_.arg[0] = (sig); g_.arg[1] = (act); g_.arg[2] = (old); g_.arg[3] = (sz); ax_syscall_dispatch(&g_); })
+      #define SMF(how, set, old, sz) ({ ax_syscall_frame_t g_; memset(&g_, 0, sizeof g_); g_.nr = AX_SYS_rt_sigprocmask; g_.arg[0] = (how); g_.arg[1] = (set); g_.arg[2] = (old); g_.arg[3] = (sz); ax_syscall_dispatch(&g_); })
+      memset(sa_store, 0, sizeof sa_store); sa_ret = 0; sa_calls = 0;
+      uint64_t act[4] = { 0x1111, 0x04000000, 0x2222, 0x8000000000000001ULL };
+      memcpy(um + 3100, act, 32); memset(um + 3200, 0xFF, 40);
+      check("sigaction_backend_replaces_internal_old_is_backend_data", SAF(10, UBASE + 3100, UBASE + 3200, 8) == 0 && sa_calls == 1 && sa_sig == 10 && !sa_new_null && !sa_old_null && sa_size == 8);
+      check("sigaction_backend_sees_exact_new_action", memcmp(&sa_seen, act, 32) == 0);
+      check("sigaction_old_untouched_first_time_zero_from_backend", ({ uint8_t z[32] = {0}; memcmp(um + 3200, z, 32) == 0; }) && um[3232] == 0xFF);
+      memset(um + 3200, 0xFF, 40);
+      check("sigaction_query_returns_the_installed_action_exactly", SAF(10, 0, UBASE + 3200, 8) == 0 && memcmp(um + 3200, act, 32) == 0 && sa_new_null && !sa_old_null && um[3232] == 0xFF);
+      check("sigaction_install_only_old_pointer_absent_is_NULL", SAF(11, UBASE + 3100, 0, 8) == 0 && !sa_new_null && sa_old_null);
+      check("sigaction_no_pointers_both_NULL", SAF(12, 0, 0, 8) == 0 && sa_new_null && sa_old_null);
+      sa_calls = 0;
+      check("sigaction_size_4_and_16_einval_backend_not_called", SAF(10, 0, 0, 4) == -AX_EINVAL && SAF(10, 0, 0, 16) == -AX_EINVAL && sa_calls == 0);
+      check("sigaction_sig_0_65_minus1_einval_backend_not_called", SAF(0, 0, 0, 8) == -AX_EINVAL && SAF(65, 0, 0, 8) == -AX_EINVAL && SAF(0xFFFFFFFFULL, 0, 0, 8) == -AX_EINVAL && sa_calls == 0);
+      check("sigaction_sig_int32_high_bits_ignored_backend_sees_10", SAF((1ULL << 32) | 10, 0, 0, 8) == 0 && sa_sig == 10 && sa_calls == 1);
+      check("sigaction_sig9_sig19_with_new_action_einval_backend_not_called", SAF(9, UBASE + 3100, 0, 8) == -AX_EINVAL && SAF(19, UBASE + 3100, 0, 8) == -AX_EINVAL && sa_calls == 1);
+      check("sigaction_sig9_query_only_reaches_backend", SAF(9, 0, UBASE + 3200, 8) == 0 && sa_calls == 2 && sa_sig == 9 && sa_new_null);
+      check("sigaction_unmapped_new_action_efault_backend_not_called", SAF(10, 8, 0, 8) == -AX_EFAULT && sa_calls == 2);
+      sa_ret = -AX_EINVAL; memset(um + 3200, 0xAB, 32);
+      check("sigaction_backend_error_passthrough_old_not_copied_out", SAF(10, 0, UBASE + 3200, 8) == -AX_EINVAL && um[3200] == 0xAB && um[3231] == 0xAB);
+      sa_ret = 5; check("sigaction_positive_result_backend_bug_einval", SAF(10, 0, 0, 8) == -AX_EINVAL);
+      sa_ret = -514; check("sigaction_restart_code_reaches_guard_eintr", SAF(10, 0, 0, 8) == -AX_EINTR);
+      sa_ret = 0; memset(sa_store, 0, sizeof sa_store); sa_calls = 0;
+      check("sigaction_old_unmapped_efault_after_backend_ran_action_stays_installed", SAF(13, UBASE + 3100, 8, 8) == -AX_EFAULT && sa_calls == 1 && sa_store[13].handler == 0x1111);
+      /* sigprocmask */
+      sm_ret = 0; sm_calls = 0; sm_mask = 0xF0;
+      uint64_t ms = 0x8000000000000001ULL; memcpy(um + 3300, &ms, 8); memset(um + 3400, 0xFF, 16);
+      check("sigprocmask_backend_replaces_internal_old_is_backend_data", SMF(0, UBASE + 3300, UBASE + 3400, 8) == 0 && sm_calls == 1 && sm_how == 0 && sm_set_seen == ms && sm_size == 8 && ({ uint64_t o; memcpy(&o, um + 3400, 8); o == 0xF0; }) && um[3408] == 0xFF);
+      check("sigprocmask_backend_applied_block", sm_mask == (0xF0ULL | ms));
+      check("sigprocmask_setmask_how_2", SMF(2, UBASE + 3300, 0, 8) == 0 && sm_how == 2 && sm_mask == ms && sm_old_null);
+      check("sigprocmask_query_only_set_NULL", SMF(0, 0, UBASE + 3400, 8) == 0 && sm_set_null && !sm_old_null && ({ uint64_t o; memcpy(&o, um + 3400, 8); o == ms; }));
+      check("sigprocmask_no_pointers_both_NULL", SMF(0, 0, 0, 8) == 0 && sm_set_null && sm_old_null);
+      sm_calls = 0;
+      check("sigprocmask_size_4_16_einval_backend_not_called_even_with_NULL_pointers", SMF(0, 0, 0, 4) == -AX_EINVAL && SMF(0, UBASE + 3300, 0, 16) == -AX_EINVAL && sm_calls == 0);
+      check("sigprocmask_bad_how_with_set_einval_backend_not_called", SMF(3, UBASE + 3300, 0, 8) == -AX_EINVAL && SMF(0xFFFFFFFFULL, UBASE + 3300, 0, 8) == -AX_EINVAL && sm_calls == 0);
+      check("sigprocmask_bad_how_without_set_reaches_backend", SMF(9, 0, UBASE + 3400, 8) == 0 && sm_calls == 1 && sm_how == 9);
+      check("sigprocmask_how_int32_high_bits_ignored", SMF((1ULL << 32) | 2, UBASE + 3300, 0, 8) == 0 && sm_how == 2);
+      check("sigprocmask_unmapped_set_efault_backend_not_called", SMF(0, 8, 0, 8) == -AX_EFAULT && sm_calls == 2);
+      sm_ret = -AX_EINVAL; memset(um + 3400, 0xAB, 8);
+      check("sigprocmask_backend_error_passthrough_old_not_copied_out", SMF(0, UBASE + 3300, UBASE + 3400, 8) == -AX_EINVAL && um[3400] == 0xAB);
+      sm_ret = 3; check("sigprocmask_positive_result_backend_bug_einval", SMF(0, 0, 0, 8) == -AX_EINVAL);
+      sm_ret = -513; check("sigprocmask_restart_code_reaches_guard_eintr", SMF(0, 0, 0, 8) == -AX_EINTR);
+      sm_ret = 0; check("sigprocmask_old_unmapped_efault", SMF(0, 0, 8, 8) == -AX_EFAULT);
+      ax_syscall_init(&ops);
+      check("sigaction_null_slot_uses_internal_zero_fill", ({ memset(um + 3200, 0xFF, 40); SAF(10, 0, UBASE + 3200, 8) == 0 && um[3200] == 0 && um[3231] == 0 && um[3232] == 0xFF; }));
+      #undef SAF
+      #undef SMF
     }
     check("getppid_without_backend_enosys", call(AX_SYS_getppid, 0, 0, 0) == -AX_ENOSYS);
     printf("AXV-TEST END syscall pass=%d fail=%d skip=0\n", pass, fail);

@@ -611,6 +611,11 @@ ax_sysret_t ax_do_uname(const ax_syscall_frame_t *f)
 
 /* STUBS: there is no signal delivery yet. They validate arguments and accept,
  * so musl and dash start, but a handler installed here will never run. */
+/* result helpers shared by the process-group, kill and signal handlers */
+static int64_t id_arg(uint64_t a) { return (int64_t)(int32_t)a; }   /* pid_t is a C int: the low 32 bits count (PROBED) */
+static ax_sysret_t ret_id(int64_t r) { return r < -(int64_t)AX_MAX_ERRNO ? AX_ERR(AX_EINVAL) : r; }     /* id >= 0 or -errno */
+static ax_sysret_t ret_zero(int64_t r) { return (r > 0 || r < -(int64_t)AX_MAX_ERRNO) ? AX_ERR(AX_EINVAL) : r; }   /* 0 or -errno */
+
 ax_sysret_t ax_do_rt_sigaction(const ax_syscall_frame_t *f)
 {
     /* sig is a C int in Linux: the low 32 bits count (PROBED on Linux 7.2.15: 2^32|10 is SIGUSR1, 2^32|0 is EINVAL) */
@@ -618,6 +623,16 @@ ax_sysret_t ax_do_rt_sigaction(const ax_syscall_frame_t *f)
     uint64_t act = f->arg[1], old = f->arg[2], ss = f->arg[3];
     if (ss != 8) return AX_ERR(AX_EINVAL);
     if (sig < 1 || sig > 64 || ((sig == 9 || sig == 19) && act)) return AX_ERR(AX_EINVAL);
+    if (OPS && OPS->rt_sigaction) {   /* backend present: it replaces the accept-and-ignore code below completely */
+        uint64_t knew[4], kold[4];
+        if (act && ax_copy_from_user(knew, act, sizeof knew) < 0) return AX_ERR(AX_EFAULT);
+        for (int i = 0; i < 4; i++) kold[i] = 0;
+        int64_t r = ret_zero(OPS->rt_sigaction(sig, act ? (const struct ax_proc_sigact *)knew : NULL,
+                                                old ? (struct ax_proc_sigact *)kold : NULL, 8));
+        if (r < 0) return r;   /* the old action is NOT copied out on failure */
+        if (old && ax_copy_to_user(old, kold, sizeof kold) < 0) return AX_ERR(AX_EFAULT);   /* not rolled back (BELIEVED as Linux) */
+        return 0;
+    }
     if (act) {   /* really read it: an unmapped pointer is EFAULT (PROBED), a range check alone would accept it */
         char knew[32];
         if (ax_copy_from_user(knew, act, sizeof knew) < 0) return AX_ERR(AX_EFAULT);
@@ -635,6 +650,14 @@ ax_sysret_t ax_do_rt_sigprocmask(const ax_syscall_frame_t *f)
     uint64_t set = f->arg[1], old = f->arg[2], ss = f->arg[3];
     if (ss != 8) return AX_ERR(AX_EINVAL);                       /* checked first, even with NULL pointers (PROBED) */
     if (set && (how < 0 || how > 2)) return AX_ERR(AX_EINVAL);   /* how is only checked with a set (PROBED) */
+    if (OPS && OPS->rt_sigprocmask) {   /* backend present: it replaces the accept-and-ignore code below completely */
+        uint64_t kset = 0, kold = 0;
+        if (set && ax_copy_from_user(&kset, set, sizeof kset) < 0) return AX_ERR(AX_EFAULT);
+        int64_t r = ret_zero(OPS->rt_sigprocmask(how, set ? &kset : NULL, old ? &kold : NULL, 8));
+        if (r < 0) return r;
+        if (old && ax_copy_to_user(old, &kold, sizeof kold) < 0) return AX_ERR(AX_EFAULT);
+        return 0;
+    }
     if (set) {
         uint64_t knew;
         if (ax_copy_from_user(&knew, set, sizeof knew) < 0) return AX_ERR(AX_EFAULT);
@@ -647,9 +670,6 @@ ax_sysret_t ax_do_rt_sigprocmask(const ax_syscall_frame_t *f)
 }
 
 /* ---- process groups and sessions (c3) ---- */
-static int64_t id_arg(uint64_t a) { return (int64_t)(int32_t)a; }   /* pid_t is a C int: the low 32 bits count (PROBED) */
-static ax_sysret_t ret_id(int64_t r) { return r < -(int64_t)AX_MAX_ERRNO ? AX_ERR(AX_EINVAL) : r; }     /* id >= 0 or -errno */
-static ax_sysret_t ret_zero(int64_t r) { return (r > 0 || r < -(int64_t)AX_MAX_ERRNO) ? AX_ERR(AX_EINVAL) : r; }   /* 0 or -errno */
 
 ax_sysret_t ax_do_setpgid(const ax_syscall_frame_t *f)
 {

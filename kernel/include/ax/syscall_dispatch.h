@@ -137,6 +137,10 @@ int64_t ax_strncpy_from_user(char *dst, uint64_t user_src, size_t max);
  * fd ops with no fd backend). Owners: console = L06/L07, proc = W11,
  * mm = L04, vfs = L07. All pointers handed to ops are KERNEL pointers except
  * those documented as user pointers (opaque uint64_t). */
+/* Defined by the process model (W11, kernel/include/ax/proc.h): 4 x u64 {handler, flags, restorer, mask} = Linux sigaction for
+ * rt_sigaction (32 bytes). The dispatcher only stages 32 bytes and passes the pointer; it never dereferences it. */
+struct ax_proc_sigact;
+
 typedef struct ax_syscall_ops {
     /* arch primitive with page-fault fixup (T006/W12). Copies n bytes between
      * kernel and user memory, range already validated. 0 or -AX_EFAULT. */
@@ -246,6 +250,14 @@ typedef struct ax_syscall_ops {
     int64_t (*kill)(int64_t pid, int64_t sig);
     int64_t (*tkill)(int64_t tid, int64_t sig);
     int64_t (*tgkill)(int64_t tgid, int64_t tid, int64_t sig);
+    /* Signal dispositions and masks (W11 adapters ax_proc_sys_rt_sigaction / ax_proc_sys_rt_sigprocmask; NULL slot = the dispatcher's
+     * own accept-and-ignore handlers, which the backend REPLACES completely when present). Staged by the dispatcher: sigsetsize != 8
+     * -> EINVAL first (PROBED, even with NULL pointers); sig (C int, low 32 bits) outside 1..64 -> EINVAL; sig 9/19 with a new action
+     * -> EINVAL; how (C int) outside 0..2 -> EINVAL only when a set is given; new action / set are copied in BEFORE the call (EFAULT,
+     * the backend is not called); absent user pointers arrive as NULL; the old action / old set are copied out only after a
+     * result of 0 (EFAULT on a bad old pointer is NOT rolled back: BELIEVED same as Linux, unprobed). The backend gets sigsetsize 8. */
+    int64_t (*rt_sigaction)(int64_t sig, const struct ax_proc_sigact *knew, struct ax_proc_sigact *kold, uint64_t sigsetsize);
+    int64_t (*rt_sigprocmask)(int64_t how, const uint64_t *kset, uint64_t *koldset, uint64_t sigsetsize);
     int64_t (*shutdown)(int how, int status);
     /* pipe/pipe2: backend (L07 VFS/pipe) creates the pipe in the calling process and writes the two fds
      * to kfds[0] (read end) and kfds[1] (write end); returns 0 or -errno (EMFILE, ENFILE, ENOMEM).
