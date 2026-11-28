@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: MIT
 # Build dash static against W03's musl sysroot with clang. Host only, no network (run fetch.sh first).
 # Usage: build.sh   Env: BUILD (default build), SYSROOT (default $BUILD/userspace/musl/sysroot), CC (default clang)
-# Per L05: run with BUILD=$HOME/.cache/axiovarn/L05-W05/build (and TMPDIR under the same dir), never /tmp.
+# Scratch: the dash source is extracted into a private mktemp -d created under $BUILD/userspace/shell by this
+# script and removed on EXIT/INT/TERM. The script never deletes a path it did not create. Do not point BUILD at
+# /tmp (RAM-backed); use a dir under ~/.cache/axiovarn/.
 # After a run, report: grep -n mksignames "$BUILD/userspace/shell/make.log" ; nm/strings on the output binary.
 # Objects/output in $BUILD/userspace/shell/. Output: sh and dash (identical copies, static, stripped).
 #
@@ -31,22 +33,27 @@ tarball=$BUILD/shell/dl/dash-0.5.12.tar.gz
 [ -s "$SYSROOT/lib/libc.a" ] || { echo "no musl sysroot at $SYSROOT (build userspace/musl first)" >&2; exit 2; }
 [ -s "$tarball" ] || { echo "run fetch.sh first" >&2; exit 2; }
 res=$($CC --print-resource-dir)
-rm -rf "$b/src" && mkdir -p "$b/src"
+mkdir -p "$b"
+work=$(mktemp -d "$b/work.XXXXXX")   # private, created by us
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir "$work/src"
 # Compiler wrapper: static musl, no host headers/libs.
-cat > "$b/cc" <<WRAP
+cat > "$work/cc" <<WRAP
 #!/bin/sh
 T="--target=x86_64-unknown-linux-musl -nostdinc -isystem $res/include -isystem $SYSROOT/include"
 for a in "\$@"; do case \$a in -c|-E|-S) exec $CC \$T "\$@";; esac; done
 exec $CC \$T -static -nostdlib $SYSROOT/lib/crt1.o $SYSROOT/lib/crti.o "\$@" -L$SYSROOT/lib -lc $SYSROOT/lib/crtn.o
 WRAP
-chmod +x "$b/cc"
-tar -xzf "$tarball" -C "$b/src" --strip-components=1
+chmod +x "$work/cc"
+tar -xzf "$tarball" -C "$work/src" --strip-components=1
 # Avoid running Bash's GPL mksignames at build time (W04 licensing note): use our hand-written signames.c.
-cp "$here/signames.c" "$b/src/src/signames.c"
-sed -i '/^signames\.c: mksignames$/,+1d' "$b/src/src/Makefile.in"
-for p in "$here"/patches/*.patch; do [ -e "$p" ] && patch -d "$b/src" -p1 < "$p"; done
-cd "$b/src"
-CC="$b/cc" CC_FOR_BUILD=cc CFLAGS="-Os" ./configure --build=x86_64-pc-linux-gnu \
+cp "$here/signames.c" "$work/src/src/signames.c"
+sed -i '/^signames\.c: mksignames$/,+1d' "$work/src/src/Makefile.in"
+for p in "$here"/patches/*.patch; do [ -e "$p" ] && patch -d "$work/src" -p1 < "$p"; done
+cd "$work/src"
+CC="$work/cc" CC_FOR_BUILD=cc CFLAGS="-Os" ./configure --build=x86_64-pc-linux-gnu \
   --host=x86_64-linux-musl --without-libedit >"$b/configure.log" 2>&1 || { tail -20 "$b/configure.log" >&2; exit 1; }
 make -j"$(nproc)" >"$b/make.log" 2>&1 || { tail -30 "$b/make.log" >&2; exit 1; }
 cp src/dash "$b/dash"; strip "$b/dash"; cp "$b/dash" "$b/sh"  # rootfs (W06) expects build/userspace/shell/sh
