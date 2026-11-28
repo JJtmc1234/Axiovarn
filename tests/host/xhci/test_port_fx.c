@@ -61,7 +61,16 @@ void ax_dma_free(void *v, size_t size)
 /* W07 hook, not yet declared in W05's xhci_core.h (finding): frees what enumeration holds. */
 void xhci_ports_free(struct ax_xhci *x);
 
-static struct ax_xhci X; static struct ax_xhci_hw HW; static struct fx_cfg CFG; static int up;
+static struct ax_xhci X; static struct ax_xhci_hw HW, HW_ORIG;
+/* Fault trigger on the register interface: after the Nth write to doorbell 0 (command) or to any slot doorbell has
+ * been forwarded to the fake (the command/transfer then completes normally), set Host System Error. */
+static int trig_db0_n, trig_slot_n, seen_db0, seen_slot;
+static void hw_write(void *ctx, uint32_t off, uint8_t w, uint64_t val)
+{
+	HW_ORIG.write(ctx, off, w, val);
+	if (X.db_off && off == X.db_off) { seen_db0++; if (trig_db0_n && seen_db0 == trig_db0_n) fx_fault(FX_CUR, FX_F_HSE, 0, 0); }
+	else if (X.db_off && off > X.db_off && off < X.db_off + 4u * 256) { seen_slot++; if (trig_slot_n && seen_slot == trig_slot_n) fx_fault(FX_CUR, FX_F_HSE, 0, 0); }
+} static struct fx_cfg CFG; static int up;
 static const uint8_t KBD[18] = { 18, 1, 0x00, 0x02, 0, 0, 0, 64, 0x6d, 0x04, 0x2b, 0xc5, 0x10, 0x03, 1, 2, 0, 1 };
 static uint8_t desc_for(uint8_t mps0, uint8_t cls, uint16_t vid, uint16_t pid, uint8_t *d)
 {
@@ -72,7 +81,7 @@ static void world(const struct fx_cfg *cfg)
 {
 	FX_CUR = NULL; used = 0; live = 0; bad_free = 0; nblk = 0; memset(blks, 0, sizeof blks); n_warn = n_info = 0; up = 0;
 	FX_CUR = fx_new(cfg); fx_set_phys_map(FX_CUR, fx_phys_identity, NULL);
-	HW = fx_hw(FX_CUR);
+	HW_ORIG = fx_hw(FX_CUR); HW = HW_ORIG; HW.write = hw_write; trig_db0_n = trig_slot_n = seen_db0 = seen_slot = 0;
 	memset(&X, 0, sizeof X); X.hw = &HW; X.mmio_len = 0x10000;
 }
 /* bring the controller up with whatever is attached; returns xhci_bringup's result */
@@ -276,6 +285,28 @@ static void t_hse(void)
 		NOINFO(1); NOINFO(2);
 		clean();                                                          /* violations == 0: no doorbell rung while halted */
 		done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
+	}
+	{   /* HSE strikes in the middle of one port's enumeration, at each step boundary */
+		struct { int db0, slot, script_addr_fail; const char *name; unsigned cmds; } c[] = {
+			{ 1, 0, 0, "after Enable Slot, before Address Device", 1 },
+			{ 2, 0, 0, "after Address Device, before the first descriptor read", 2 },
+			{ 0, 1, 0, "after the 8-byte read, before the 18-byte read", 2 },
+			{ 2, 0, 1, "after a failed Address Device (cleanup must not send Disable Slot)", 2 },
+		};
+		for (k = 0; k < 4; k++) {
+			printf("MOCK TEST Host System Error %s (fake xHCI model, not hardware)\n", c[k].name);
+			fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 0x0a, 0x0b, desc);
+			fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc); fx_port_attach(FX_CUR, 2, FX_SPEED_HIGH, desc);
+			CHECK_EQ(xhci_core_setup(&X), 0); CHECK_EQ(xhci_rings_init(&X, 64, 64), 0); CHECK_EQ(xhci_start(&X), 0); up = 1;
+			if (c[k].script_addr_fail) fx_script_cmd(FX_CUR, FX_TRB_CMD_ADDRESS_DEVICE, FX_CC_USB_TRANSACTION, 1);
+			trig_db0_n = c[k].db0; trig_slot_n = c[k].slot; seen_db0 = seen_slot = 0;
+			xhci_enumerate_ports(&X);
+			CHECK_EQ(n_warn, 1 + c[k].script_addr_fail);                      /* the HSE line (plus the scripted failure's own line) */
+			CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, c[k].cmds);
+			NOINFO(0); NOINFO(1);
+			clean();                                                          /* no doorbell rung while halted */
+			done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
+		}
 	}
 }
 
