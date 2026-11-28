@@ -1,3 +1,4 @@
 # L08-W07 HANDOFF
 
-Nothing in progress. No work assigned yet. Awaiting task from lead L08.
+Selftest not started. Asked W06 for fixtures and W05 for axv-test CLI/JSON. Plan: selftest driver
+with an expected-outcome table per fixture, run via axv-test --json, plus a negative proof.
