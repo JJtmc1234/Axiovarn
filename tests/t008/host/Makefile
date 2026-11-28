@@ -16,8 +16,8 @@ FUZZ ?= 200000
 TESTS := test_sched test_syscall test_elf_adv test_dispatch_adv test_procinfo_adv test_procinfo_adv_plain
 
 .PHONY: check clean
-check: $(addprefix $(OUT)/,$(TESTS))
-	@rc=0; for t in $(TESTS); do echo "== $$t"; if [ $$t = test_elf_adv ]; then timeout 300 $(OUT)/$$t $(FUZZ) || rc=1; else timeout 120 $(OUT)/$$t || rc=1; fi; done; exit $$rc
+check:
+	@rc=0; for t in $(TESTS); do echo "== $$t"; if ! $(MAKE) -s $(OUT)/$$t; then echo "AXV-TEST FAIL $$t.build build or link failed"; rc=1; continue; fi; if [ $$t = test_elf_adv ]; then timeout 300 $(OUT)/$$t $(FUZZ) || rc=1; else timeout 120 $(OUT)/$$t || rc=1; fi; done; exit $$rc
 
 $(OUT)/test_sched: test_sched.c t.h $(ROOT_SCHED)/kernel/sched/sched.c $(ROOT_SCHED)/kernel/sched/switch.c
 	@mkdir -p $(OUT)
