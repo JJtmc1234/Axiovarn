@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# tests/boot/selftest.sh - owned by L08-W07.
+# Runs tests/boot/axv-test on every W06 fixture and checks that each one is
+# classified as expected (JSON outcome AND process exit code). The fixtures
+# that must fail are the negative proof: if axv-test ever exits 0 for one of
+# them, this selftest fails. Exit 0 only if every check passed.
+#
+# Env: AXV_TEST (default ./axv-test), FIXDIR (default ./fixtures),
+#      FIXEXT (default .img), SELFTEST_TIMEOUT (default 20), SELFTEST_OUT.
+set -u
+cd "$(dirname "$0")" || exit 2
+
+AXV_TEST=${AXV_TEST:-./axv-test}
+FIXDIR=${FIXDIR:-./fixtures}
+FIXEXT=${FIXEXT:-.img}
+TMO=${SELFTEST_TIMEOUT:-20}
+OUT=${SELFTEST_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/axv-selftest.XXXXXX")}
+
+# fixture : expected outcome : expected axv-test exit code
+TABLE=(
+  "pass:pass:0"
+  "skip:pass:0"
+  "fail:fail:1"
+  "no-end:fail:1"
+  "partial:fail:1"
+  "hang:timeout:1"
+  "triple-fault:crash:1"
+)
+
+[ -x "$AXV_TEST" ] || { echo "selftest: $AXV_TEST missing or not executable" >&2; exit 2; }
+
+nfail=0 npass=0
+for row in "${TABLE[@]}"; do
+  IFS=: read -r name want_outcome want_rc <<<"$row"
+  img="$FIXDIR/$name$FIXEXT"
+  if [ ! -f "$img" ]; then
+    echo "FAIL $name: fixture image $img missing"; nfail=$((nfail+1)); continue
+  fi
+  json="$OUT/$name.json"
+  "$AXV_TEST" --json --image "$img" --name "$name" --timeout "$TMO" \
+      --accel auto --out "$OUT/run-$name" >"$json" 2>"$OUT/$name.stderr"
+  rc=$?
+  got=$(python3 -I -c '
+import json,sys
+d=json.load(open(sys.argv[1]))
+c=d["cases"]
+print(c[0]["outcome"] if len(c)==1 else "bad-case-count:%d" % len(c))
+' "$json" 2>/dev/null) || got="unparsable-json"
+  if [ "$got" = "$want_outcome" ] && [ "$rc" -eq "$want_rc" ]; then
+    echo "ok   $name: outcome=$got exit=$rc"; npass=$((npass+1))
+  else
+    echo "FAIL $name: want outcome=$want_outcome exit=$want_rc, got outcome=$got exit=$rc (see $OUT/$name.stderr)"
+    nfail=$((nfail+1))
+  fi
+done
+
+echo "selftest: $npass ok, $nfail failed (artifacts in $OUT)"
+[ "$nfail" -eq 0 ]
