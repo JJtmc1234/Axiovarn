@@ -1,0 +1,8 @@
+# Harness self-check (not in the default set). Build first: tests/boot/fixtures/build.sh
+name=fixture-pass
+image=../../fixtures/out/pass.img
+timeout=20
+expect_suites=fixture
+accel=tcg
+memory=64M
+smp=1
