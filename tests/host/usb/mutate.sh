@@ -38,8 +38,8 @@ link state not required to be U0|s/if (PORTSC_PLS(v) != PLS_U0) {/if (0) {/
 speed id not validated|s/if (\*speed < 1 || \*speed > 5) {/if (0) {/
 empty port not detected|s/if (!(v \& PORTSC_CCS)) {\n\t\tax_log(AX_LOG_INFO/XX/;0,/if (!(v & PORTSC_CCS)) {/s//if (0) {/
 slot id range not checked|s/if (res.slot_id == 0 || res.slot_id > x->max_slots_en) {/if (0) {/
-command failures ignored|s/\tif (rc == 0)\n\t\treturn 0;/XX/;s/int rc = xhci_cmd_submit(x, param, 0, control, res, CMD_TIMEOUT_MS);/int rc = (void)xhci_cmd_submit(x, param, 0, control, res, CMD_TIMEOUT_MS), 0;/
-no teardown on failure|s/^\trelease(x, pr, slot, slot_enabled);/\t(void)slot_enabled;/
+command failures ignored|s/^\tif (rc == 0)$/\tif (1)/
+no teardown on failure|s/^\trelease(x, pr, slot, slot_enabled);/\tif (0) release(x, pr, slot, slot_enabled);/
 short 18-byte descriptor accepted|s/if (got < 18 || d\[0\] < 18 || d\[1\] != 1) {/if (0) {/
 short 8-byte header accepted|s/if (got < 8 || d\[1\] != 1 || d\[0\] < 8) {/if (0) {/
 DCS bit missing in TR dequeue|s/ep0\[2\] = lo32(ring_phys) | 1u;/ep0[2] = lo32(ring_phys);/
@@ -50,7 +50,7 @@ EP0 type wrong|s/(4u << 3) | (mps << 16)/(2u << 3) | (mps << 16)/
 transfer cc not checked|s/if (r->cc != CC_SUCCESS \&\& !(allow_short \&\& r->cc == CC_SHORT)) {/if (0) {/
 event TRB not matched|s/if (r->trb_phys != want_trb) {/if (0) {/
 residual not bounded|s/if (r.residual > len) {/if (0) {/
-bMaxPacketSize0 not validated|s/if (!ok) {/if (0) {/
+bMaxPacketSize0 not validated|s/if (!ok) {/if (!ok \&\& 0) {/
 no Evaluate Context for FS|s/if (want != mps) {/if (0) {/
 no reclaim of EP0 ring|s/^\txhci_ring_reclaim(ring);.*$/\t(void)ring;/
 LIST

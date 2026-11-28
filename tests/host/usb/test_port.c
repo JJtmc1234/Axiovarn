@@ -217,6 +217,9 @@ void xhci_ring_doorbell(struct ax_xhci *x, u8 slot, u32 target)
 	r->done = r->n; nxfer++;
 	if (p->wrong_trb) { t_data += 0x1000; t_status += 0x1000; }
 	got = p->avail < (int)len ? p->avail : (int)len;
+	/* A reused DMA buffer holds stale bytes: pre-fill with the complete descriptor so only the residual/length
+	 * (never the buffer contents) can reveal that the device sent less. */
+	memcpy((void *)(uintptr_t)buf, p->desc, len < 18 ? len : 18);
 	memcpy((void *)(uintptr_t)buf, p->desc, (size_t)got);
 	{
 		u8 dcc = p->data_cc ? (u8)p->data_cc : (got < (int)len ? XHCI_CC_SHORT_PACKET : 1);
@@ -291,7 +294,8 @@ static void t_good(u32 cs)
 	CHECK_EQ(a->e4 & 0xffff, 8);
 	CHECK(a->dcbaa != 0);                                        /* DCBAA[slot] set before Address Device */
 	CHECK_EQ(live_dma, 1); CHECK_EQ(live_rings, 1);              /* only the output context and EP0 ring stay */
-	CHECK_EQ(slot_ring[1]->reclaims, 2);
+	CHECK(slot_ring[1] != NULL);
+	if (slot_ring[1]) CHECK_EQ(slot_ring[1]->reclaims, 2);
 }
 
 static void t_reset_fail(void)
