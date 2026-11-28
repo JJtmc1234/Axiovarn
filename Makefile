@@ -121,7 +121,7 @@ endif
 # Config-derived variables (CONFIG_FOO=...) when present. Absent before `make defconfig`.
 # Only included once .config exists, so `make help` etc. work before `make defconfig`.
 # Skipped for goals that must work even when it is missing or corrupt (clean, help, config tools).
-ax_nocfg := $(filter clean distclean help modules doctor menuconfig oldconfig defconfig %_defconfig,$(MAKECMDGOALS))
+ax_nocfg := $(filter clean distclean help modules test-list doctor menuconfig oldconfig defconfig %_defconfig,$(MAKECMDGOALS))
 ifeq ($(ax_nocfg),)
 ifneq ($(wildcard $(CONFIG)),)
 -include $(AX_CONFIG_MK)
@@ -232,6 +232,9 @@ help:
 	@echo '  debug        like run, and additionally waits for a debugger'
 	@echo '  test         boot tests: axv-test on a boot-test ISO built in build/test; without axv-test:'
 	@echo '               normal ISO + smoke.sh (banner check only). Any delegate failure makes make exit 2'
+	@echo '               make test CASE=name[,name...] runs only those axv-test cases (tests/boot/cases/<name>.case;'
+	@echo '               letters, digits, dashes); an unknown name lists the available cases; unset CASE runs all'
+	@echo '  test-list    print the available axv-test case names'
 	@echo '  test-iso     build the boot-test kernel+ISO in build/test (CFLAGS + TEST_CFLAGS=-DAX_BOOT_TEST=1);'
 	@echo '               BOOT_TIMEOUT defaults to 0 for this build only; runs nothing'
 	@echo '  modules      (stub: no modules yet, builds nothing)'
@@ -250,4 +253,9 @@ endif
 	@echo '  ISO=$(ISO) CONFIG=$(CONFIG) CC=$(CC) LD=$(LD) CFLAGS=$(CFLAGS) J=$(J) V=$(V)'
 	@echo '  test only: TEST_BUILD (default BUILD/test), TEST_CFLAGS (default -DAX_BOOT_TEST=1), SMOKE_TIMEOUT (60)'
 	@echo '  BOOT_TIMEOUT (seconds), if set in the environment, reaches mkiso.sh untouched; unset keeps the config value'
+	@echo '  SMOKE_TIMEOUT and BOOT_TIMEOUT must be non-negative integers of at most 4 digits; unset or empty BOOT_TIMEOUT keeps the config value'
+	@echo '  An ISO= override outside BUILD that already exists is used as-is by run/debug/test (smoke);'
+	@echo '    make iso refuses to rebuild it (delete it yourself to rebuild)'
+	@echo '  Changing CFLAGS, TEST_CFLAGS or BOOT_TIMEOUT rebuilds the kernel or ISO (.cflags.stamp, .isoflags.stamp in the build dir)'
+	@echo '  Without tests/boot/axv-test, make test ends with: make test: SMOKE ONLY (banner check, axv-test missing)'
 	@echo '  V=1 shows full commands. Parallel: make -j$(J)'
