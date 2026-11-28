@@ -7,12 +7,28 @@
 #include <ax/syscall_boot.h>
 #include <ax/arch_user.h>
 #include <ax/random.h>
+#include <ax/serial.h>
 
 #if defined(AX_NEG_BOOT_NO_RANDOM) && !defined(AX_TEST_BUILD)
 #error "AX_NEG_BOOT_NO_RANDOM is a test-build mutation (negative control) and needs -DAX_TEST_BUILD"
 #endif
 
+#ifndef AX_BOOT_NO_CONSOLE
+/* INTERIM console for fd 1 and 2 (fds_bound == 0): a polled serial write. To be replaced by the T007 console (L03/L06);
+ * -DAX_BOOT_NO_CONSOLE builds the table without it (the host test uses that to show the slot is optional). */
+static int64_t boot_console_write(const void *buf, size_t n)
+{
+	const char *p = buf;
+	for (size_t i = 0; i < n; i++)
+		serial_putc(p[i]);
+	return (int64_t)n;
+}
+#endif
+
 const ax_syscall_ops_t ax_syscall_ops_boot = {
+#ifndef AX_BOOT_NO_CONSOLE
+	.console_write       = boot_console_write,       /* INTERIM polled serial, see above */
+#endif
 	.arch_copy_from_user = ax_arch_copy_from_user,   /* W12, kernel/arch/x86_64/usercopy_arch.c, fault-safe */
 	.arch_copy_to_user   = ax_arch_copy_to_user,
 	.set_fs_base         = ax_arch_set_fs_base,      /* W12, same file */

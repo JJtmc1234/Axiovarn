@@ -7,8 +7,8 @@ which the dispatcher answers with -ENOSYS (EBADF for close/dup/dup2 and for unbo
 
 ## Who calls it, and when
 - `ax_syscall_boot_init()` needs **neither the heap nor the pmm**: a static const table plus `ax_syscall_init()`. The host test
-  `tests/host/syscall/run.sh` checks that `boot_ops.o` has exactly six undefined symbols (the four arch functions,
-  `ax_rng_getrandom`, `ax_syscall_init`) and that it links without any allocator.
+  `tests/host/syscall/run.sh` checks that `boot_ops.o` has exactly seven undefined symbols (the four arch functions,
+  `ax_rng_getrandom`, `ax_syscall_init`, `serial_putc`) and that it links without any allocator.
 - kmain order (Archie, via L05; L06 owns kmain): `arch_init` (mm is up inside; `ax_gdt_init()` and `ax_idt_init()` run at the top
   of `arch_init`, kernel/arch/x86_64/arch_init.c) -> `random_boot_init()` (L16; not on main yet) -> **`ax_syscall_boot_init()`**
   -> `ax_sched_boot_init()` / `ax_usermode_init()` (W08, later) -> `bootcheck_run()`. This table never calls `ax_usermode_init`
@@ -24,7 +24,7 @@ which the dispatcher answers with -ENOSYS (EBADF for close/dup/dup2 and for unbo
 | arch_copy_from_user, arch_copy_to_user | **wired** | `ax_arch_copy_from/to_user`, kernel/arch/x86_64/usercopy_arch.c (W12): fault-safe (fixup), SMAP stac/clac. Same signatures as the ops, no adapter. |
 | set_fs_base, get_fs_base | **wired** | `ax_arch_set/get_fs_base`, same file, `<ax/arch_user.h>`. Same signatures, no adapter. |
 | random_fill | **wired** | `ax_rng_getrandom` (L16 T020, kernel/core/random.c). The RNG is UNSEEDED until `random_boot_init()` runs: flags without GRND_INSECURE give -EAGAIN, INSECURE gives best-effort bytes (NOT secure). |
-| console_write | commit 2 (INTERIM) | polled serial loop over `serial_putc`; replaced by the T007 console (L03/L06). |
+| console_write | **wired, INTERIM** | polled serial loop over `serial_putc` (fd 1 and 2 while `fds_bound == 0`); to be replaced by the T007 console (L03/L06). Optional: `-DAX_BOOT_NO_CONSOLE` leaves it NULL. |
 | shutdown | NULL | only the test-only `ax_test_shutdown` behind `-DAX_TEST_BUILD` exists; there is no real reboot/power-off backend in main. |
 | console_read, console_winsize, ioctl | NULL | tty/console input: L07 T021, L03 T007 (not in main). |
 | getpid, getppid, exit, fork, clone, execve, wait4, fd_close, dup, dup2, set_tid_address, procinfo, fcntl, getid, umask, setuid, setgid | NULL | process model: W11 (`ax_proc_sys_*`, `<ax/proc.h>` not in main). |
@@ -36,7 +36,7 @@ Wiring an absent slot is a one-line change in `boot_ops.c` plus the slot in `AX_
 in main; the host test then fails until the expected count is updated, on purpose.
 
 ## Tests
-- Host: `tests/host/syscall/boot_ops_test.c` (run by `tests/host/syscall/run.sh`): the five slots are the real symbols; no
+- Host: `tests/host/syscall/boot_ops_test.c` (run by `tests/host/syscall/run.sh`): the six slots are the real symbols (five without console); no
   other slot is non-NULL (struct scan); absent backends answer -ENOSYS/-EBADF; getrandom through THIS table reaches the real
   RNG. Mutation `BOOT_OPS_CFLAGS='-DAX_TEST_BUILD -DAX_NEG_BOOT_NO_RANDOM'` (random_fill left NULL) makes it fail.
 - QEMU: see section below (added with the QEMU commit).

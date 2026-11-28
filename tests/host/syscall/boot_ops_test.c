@@ -10,6 +10,7 @@
 #include <ax/syscall_boot.h>
 #include <ax/random.h>
 #include <ax/arch_user.h>
+#include <ax/serial.h>
 
 static int pass, fail;
 static void check(const char *name, int ok) { printf("AXV-TEST %s syscall_boot.%s\n", ok ? "PASS" : "FAIL", name); ok ? pass++ : fail++; }
@@ -19,6 +20,8 @@ static uint8_t um[0x2000]; static int copy_calls;
 static int mapped(uint64_t a, size_t n) { return a >= UBASE && a + n <= UBASE + sizeof um; }
 int ax_arch_copy_from_user(void *d, uint64_t s, size_t n) { copy_calls++; if (!mapped(s, n)) return -14; memcpy(d, um + (s - UBASE), n); return 0; }
 int ax_arch_copy_to_user(uint64_t d, const void *s, size_t n) { copy_calls++; if (!mapped(d, n)) return -14; memcpy(um + (d - UBASE), s, n); return 0; }
+static char serial_out[256]; static size_t serial_len;
+void serial_putc(char c) { if (serial_len < sizeof serial_out) serial_out[serial_len++] = c; }
 static uint64_t fsb;
 int ax_arch_set_fs_base(uint64_t b) { fsb = b; return 0; }
 uint64_t ax_arch_get_fs_base(void) { return fsb; }
@@ -55,11 +58,15 @@ int main(void)
 #undef X
 	(void)bad;
 	check("no_unlisted_slot_is_non_null", nz == listed);
-	check("listed_slot_count_is_5", listed == 5 && nz == 5);
+#ifndef AX_BOOT_NO_CONSOLE
+	check("listed_slot_count_is_6", listed == 6 && nz == 6 && t->console_write != 0);
+#else
+	check("listed_slot_count_is_5_without_console", listed == 5 && nz == 5 && t->console_write == 0);
+#endif
 	check("fds_bound_stays_0", t->fds_bound == 0);
 	/* absent backends stay NULL (named explicitly so an accidental wiring shows up by name) */
 	check("absent_proc_fs_mm_tty_slots_null", !t->getpid && !t->fork && !t->execve && !t->exit && !t->wait4 && !t->open && !t->fd_read && !t->fd_write
-	      && !t->brk && !t->mmap && !t->ioctl && !t->console_read && !t->shutdown && !t->fstatat && !t->chdir && !t->getcwd);
+	      && !t->brk && !t->mmap && !t->ioctl && !t->console_read && !t->console_winsize && !t->shutdown && !t->fstatat && !t->chdir && !t->getcwd);
 	/* 3. installing it: returns the count and routes getrandom to the real RNG; absent ops are ENOSYS/EBADF */
 	check("boot_init_returns_slot_count", ax_syscall_boot_init() == listed);
 	rng_init();
@@ -75,6 +82,15 @@ int main(void)
 	check("getpid_enosys_no_proc_backend", call(AX_SYS_getpid, 0, 0, 0) == -AX_ENOSYS);
 	check("open_enosys_no_vfs_backend", call(AX_SYS_open, UBASE, 0, 0) == -AX_ENOSYS);
 	check("brk_enosys_no_mm_backend", call(AX_SYS_brk, 0, 0, 0) == -AX_ENOSYS);
+	memcpy(um + 200, "boot ok\n", 8);
+#ifndef AX_BOOT_NO_CONSOLE
+	check("write_fd1_goes_to_serial_putc", call(AX_SYS_write, 1, UBASE + 200, 8) == 8 && serial_len == 8 && memcmp(serial_out, "boot ok\n", 8) == 0);
+	check("write_fd2_goes_to_serial_putc", call(AX_SYS_write, 2, UBASE + 200, 2) == 2 && serial_len == 10);
+	check("write_fd7_ebadf_still", call(AX_SYS_write, 7, UBASE + 200, 8) == -AX_EBADF);
+	check("read_fd0_enosys_no_console_read", call(AX_SYS_read, 0, UBASE + 300, 4) == -AX_ENOSYS);
+#else
+	check("write_fd1_enosys_without_console", call(AX_SYS_write, 1, UBASE + 200, 8) == -AX_ENOSYS && serial_len == 0);
+#endif
 	check("close_ebadf_no_fd_table", call(AX_SYS_close, 5, 0, 0) == -AX_EBADF);
 	check("fs_base_roundtrip_through_arch_prctl", call(AX_SYS_arch_prctl, 0x1002 /* ARCH_SET_FS */, 0x123000, 0) == 0 && fsb == 0x123000);
 	printf("AXV-TEST END syscall_boot pass=%d fail=%d skip=0\n", pass, fail);
