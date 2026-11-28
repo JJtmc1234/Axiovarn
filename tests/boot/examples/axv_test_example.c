@@ -30,6 +30,10 @@ void kmain(void)
 #ifdef AXV_EXAMPLE_HOST
         return rc;
 #else
+#ifdef AXV_TEST_EXIT
+        /* isa-debug-exit at 0xf4: 0x10 -> QEMU exit 33 (ok), 0x11 -> 35 (fail) */
+        __asm__ volatile("outb %0, %1" : : "a"((unsigned char)(rc ? 0x11 : 0x10)), "Nd"((unsigned short)0xf4));
+#endif
         (void)rc;
         for (;;) __asm__ volatile("hlt");
 #endif
