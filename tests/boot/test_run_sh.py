@@ -28,6 +28,36 @@ class RunShDryRun(unittest.TestCase):
         return subprocess.run(["bash", RUN, "--dry-run", *args], env=self.env,
                               capture_output=True, text=True)
 
+    def test_device_virtio_blk_argv(self):
+        r = self.run_sh("--disk", self.img, "--firmware", "bios", "--device", "virtio-blk")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r.stdout = r.stdout.replace("\\", "")  # printf %q escapes commas
+        run = os.path.join(self.tmp, "run")
+        self.assertIn(f"-drive if=none,id=vd0,file={run}/vd0.img,format=raw,snapshot=on", r.stdout)
+        self.assertIn("-device virtio-blk-pci,drive=vd0", r.stdout)
+        st = os.stat(os.path.join(run, "vd0.img"))
+        self.assertEqual(st.st_size, 8 * 1024 * 1024)
+        self.assertNotIn("/tmp/", r.stdout)
+
+    def test_device_repeated_gets_distinct_images(self):
+        r = self.run_sh("--disk", self.img, "--firmware", "bios", "--device", "virtio-blk", "--device", "virtio-blk")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r.stdout = r.stdout.replace("\\", "")
+        for n in ("vd0", "vd1"):
+            self.assertIn(f"id={n},file=", r.stdout)
+            self.assertIn(f"drive={n}", r.stdout)
+
+    def test_device_unknown_lists_allowed(self):
+        r = self.run_sh("--disk", self.img, "--firmware", "bios", "--device", "nvme")
+        self.assertEqual(r.returncode, 125)
+        self.assertIn("unknown --device 'nvme'", r.stderr)
+        self.assertIn("allowed: virtio-blk", r.stderr)
+
+    def test_no_device_no_extra_drive(self):
+        r = self.run_sh("--disk", self.img, "--firmware", "bios")
+        self.assertNotIn("virtio-blk", r.stdout)
+        self.assertNotIn("snapshot=on", r.stdout)
+
     def test_uefi_refuses_bios_boot_sector(self):
         r = self.run_sh("--disk", self.img)  # default firmware is uefi
         self.assertEqual(r.returncode, 125)

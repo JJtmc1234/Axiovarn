@@ -17,5 +17,7 @@ Each `<name>.img` is a 512-byte BIOS boot sector. Boot it as a readonly drive on
 | badcount | BEGIN, PASS a, END 2/0/0 | idles | FAIL (END counts mismatch) |
 | exit-ok | as pass | `outb 0x10,0xF4`: with `-device isa-debug-exit,iobase=0xf4,iosize=0x04` QEMU exits rc 33, else idles | PASS (rc 33 is the success code) |
 | exit-fail | as fail | `outb 0x11,0xF4`: QEMU exits rc 35, else idles | FAIL (rc 35) |
+| panic-exit | `AXIOVARN PANIC: userspace: /init not found in initramfs`, no AXV-TEST lines | `outb 0x11,0xF4`: rc 35 | negative control (`expect_result=fail`) |
+| hello-exit | `init: hello`, no AXV-TEST lines | `outb 0x10,0xF4`: rc 33 | PASS with `expect_exit=debug` |
 
 Suite name is `fx`, cases `fx.a` and `fx.b`. The guests never exit on their own except triple-fault, so the supervisor timeout ends them.

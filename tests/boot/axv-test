@@ -6,6 +6,13 @@ Usage: axv-test [--json] [-j N] [--run-dir D] [--list] <case.case>...
        axv-test --image IMG [--name N] [--timeout S] [--expect-suite S]...
                 [--expect-banner TEXT] [--accel A] [--memory M] [--smp N]
 
+Case keys expect_exit=debug (judge only after QEMU exits with isa-debug-exit 33;
+no early stop) and expect_result=fail + fail_marker=TEXT (negative control: PASS
+only if the guest really failed - exit 35 or an AXV-TEST FAIL - and TEXT is on
+serial; timeouts, harness errors and crashes never become PASS). JSON per case
+carries underlying_outcome and control. Ad hoc: --expect-exit debug,
+--expect-result fail --fail-marker TEXT.
+
 Exit codes: 0 all pass, 1 any fail (incl. guest crash), 2 any timeout,
 3 harness error (or bad usage). Precedence 3 > 2 > 1.
 
@@ -66,12 +73,14 @@ def _run_sh():
 
 
 def _result(case, outcome, reason, exit_code=None, dur=0.0, run_dir="",
-            suites=None, problems=None, note=None):
+            suites=None, problems=None, note=None, child_exit=None):
     assert outcome in OUTCOMES
-    return {"name": case.name, "outcome": outcome, "reason": reason,
+    return {"child_exit": child_exit, "underlying_outcome": None, "control": None,
+            "name": case.name, "outcome": outcome, "reason": reason,
             "exit_code": exit_code, "duration_s": round(dur, 3),
             "run_dir": run_dir, "suites": suites or {},
-            "problems": problems or [], "note": note}
+            "problems": problems or [], "note": note,
+            "devices": list(getattr(case, "devices", None) or [])}
 
 
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
@@ -79,6 +88,14 @@ _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\
 
 def strip_ansi(text):
     return _ANSI.sub("", text).replace("\r", "")
+
+
+def debug_exit(case):
+    return getattr(case, "expect_exit", None) == "debug"
+
+
+def control_wanted(case):
+    return getattr(case, "expect_result", None) == "fail"
 
 
 def banner_only(case):
@@ -139,9 +156,12 @@ def prepare_job(case):
     prob = _image_problem(case)
     if prob:
         return _result(case, "harness_error", prob)
-    if not (getattr(case, "expect_suites", None) or getattr(case, "expect_banner", None)):
+    if not (getattr(case, "expect_suites", None) or getattr(case, "expect_banner", None)
+            or control_wanted(case)):
         return _result(case, "harness_error",
                        "case has neither expect_suites nor expect_banner (nothing to judge)")
+    if control_wanted(case) and not getattr(case, "fail_marker", None):
+        return _result(case, "harness_error", "expect_result=fail needs a fail_marker")
     env = {
         "AXV_IMAGE": str(case.image),
         "AXV_ACCEL": str(getattr(case, "accel", "auto")),
@@ -160,32 +180,106 @@ def prepare_job(case):
     n = len(getattr(case, "expect_suites", None) or []) or 1
     # --done-grace: after END, give the guest 2 s to exit by itself so an
     # isa-debug-exit FAIL (QEMU rc 35) is read by its real status, not killed first.
-    argv += ["--ok-codes", "0,33", "--done-grace", "2",
-             "--watch", "{run_dir}/serial.log", "--until-count", str(n)]
-    if banner_only(case):
-        argv += ["--until-contains", case.expect_banner]
+    if debug_exit(case):
+        # The run ends only when QEMU exits (isa-debug-exit); the exit status is
+        # part of the verdict, so no early stop on banner or END.
+        argv += ["--ok-codes", "0,33", "--done-grace", "2"]
+    else:
+        argv += ["--ok-codes", "0,33", "--done-grace", "2",
+                 "--watch", "{run_dir}/serial.log", "--until-count", str(n)]
+        if banner_only(case):
+            argv += ["--until-contains", case.expect_banner]
     env["AXV_DEBUG_EXIT"] = "1"
     argv += ["--", _run_sh()]
+    for dev in (getattr(case, "devices", None) or []):
+        argv += ["--device", dev]
     return {"name": case.name, "argv": argv, "env": env}
 
 
 def judge_case(case, jr, parse):
-    """Turn an axv_parallel JobResult into a result dict."""
+    """Turn an axv_parallel JobResult into a result dict (applies negative controls)."""
+    text = ""
+    if jr.run_dir:
+        try:
+            with open(os.path.join(jr.run_dir, "serial.log"), "rb") as f:
+                text = f.read().decode("utf-8", "replace")
+        except OSError:
+            pass
+    res = _judge_underlying(case, jr, parse, text)
+    res["child_exit"] = _child_exit(jr.run_dir) if jr.run_dir else None
+    if control_wanted(case):
+        res = apply_control(case, res, text)
+    return res
+
+
+def apply_control(case, res, text):
+    """expect_result=fail: the case passes only if the guest really failed for
+    the stated reason. Timeouts, harness errors and crashes never become PASS."""
+    under = res["outcome"]
+    marker = getattr(case, "fail_marker", None)
+    res["underlying_outcome"] = under
+    res["underlying_reason"] = res["reason"]
+
+    def done(outcome, control, reason):
+        res["outcome"], res["control"], res["reason"] = outcome, control, reason
+        return res
+    if under in ("timeout", "harness_error"):
+        return done(under, "not_a_guest_failure: underlying %s" % under,
+                    "negative control not exercised: %s (%s)" % (under, res["reason"]))
+    if under == "pass":
+        return done("fail", "unexpected_pass",
+                    "negative control passed but was expected to fail")
+    ce = res.get("child_exit")
+    real = ce == 35 or any(v.get("fail", 0) for v in res["suites"].values())
+    if under == "crash" and ce != 35:
+        return done("crash", "not_a_guest_failure: underlying crash",
+                    "negative control not exercised: %s" % res["reason"])
+    if not real:
+        return done("fail", "wrong_reason: no real guest failure",
+                    "failed, but not by guest exit 35 or an AXV-TEST FAIL: %s" % res["reason"])
+    if not marker or marker not in strip_ansi(text):
+        return done("fail", "wrong_reason: fail_marker %r not in serial" % marker,
+                    "guest failed but fail_marker %r was not seen on serial" % marker)
+    return done("pass", "ok", "negative control failed as expected (%s); fail_marker %r seen"
+                % (res["underlying_reason"], marker))
+
+
+def judge_debug_exit(case, rc, run_dir, text, kw, parse):
+    """expect_exit=debug: PASS needs QEMU exit 33 plus the log expectations."""
+    ce = _child_exit(run_dir)
+    if rc == 124:
+        return _result(case, "timeout", "timed out after %ss (expect_exit=debug: guest never exited)"
+                       % case.timeout, note=None, **kw)
+    if rc == 126:
+        if ce not in (None, 0):
+            return _result(case, "fail", "guest exited with code %s (expected 33)" % ce, **kw)
+        return _result(case, "crash", "guest crashed or reset-looped (126)", **kw)
+    if ce != 33:
+        return _result(case, "crash" if ce is None else "fail",
+                       "expected isa-debug-exit status 33, got %s" % ce, **kw)
+    if not (getattr(case, "expect_suites", None) or getattr(case, "expect_banner", None)):
+        return _result(case, "pass", "guest exited 33", **kw)
+    ok, reason, suites, problems = judge_log(case, text, parse)
+    kw = dict(kw, suites=suites, problems=problems)
+    return _verdict(case, ok, reason, banner_only(case), None, kw)
+
+
+def _judge_underlying(case, jr, parse, text):
     rc, run_dir, dur = jr.returncode, jr.run_dir, jr.end - jr.start
     if jr.error or rc == -1:
         return _result(case, "harness_error", "cannot start supervisor: %s" % jr.error,
                        run_dir=run_dir, dur=dur)
-    try:
-        with open(os.path.join(run_dir, "serial.log"), "rb") as f:
-            text = f.read().decode("utf-8", "replace")
-    except OSError:
-        text = ""
-    ok, reason, suites, problems = judge_log(case, text, parse)
+    if getattr(case, "expect_suites", None) or getattr(case, "expect_banner", None):
+        ok, reason, suites, problems = judge_log(case, text, parse)
+    else:
+        ok, reason, suites, problems = True, "ok", {}, []
     kw = dict(exit_code=rc, dur=dur, run_dir=run_dir, suites=suites,
               problems=problems)
     if rc not in (0, 124, 126):
         return _result(case, "harness_error",
                        "supervisor/runner harness error (exit %s)" % rc, **kw)
+    if debug_exit(case):
+        return judge_debug_exit(case, rc, run_dir, text, kw, parse)
     want = len(getattr(case, "expect_suites", None) or []) or 1
     done = sum(1 for v in suites.values() if v["complete"])
     smoke = banner_only(case)
@@ -289,6 +383,9 @@ def text_report(results):
     lines = []
     for r in results:
         lines.append("%-14s %s  (%s)" % (r["outcome"].upper(), r["name"], r["reason"]))
+        if r.get("control"):
+            lines.append("               control: %s (underlying: %s)"
+                         % (r["control"], r.get("underlying_outcome")))
         if r.get("note"):
             why = ("UEFI firmware never reached the kernel; not a test failure of the guest"
                    if r["note"].startswith("suspected_firmware_hang")
@@ -332,6 +429,11 @@ def build_parser():
     ap.add_argument("--memory", default="256M")
     ap.add_argument("--smp", type=int, default=1)
     ap.add_argument("--firmware", default=None, help="passed to runner as AXV_FIRMWARE (e.g. bios)")
+    ap.add_argument("--expect-exit", default=None, choices=("debug",),
+                    help="ad-hoc: judge only after QEMU exits; PASS needs isa-debug-exit 33")
+    ap.add_argument("--expect-result", default=None, choices=("fail",),
+                    help="ad-hoc negative control (needs --fail-marker)")
+    ap.add_argument("--fail-marker", default=None)
     return ap
 
 
@@ -344,6 +446,9 @@ class AdHoc:
         self.expect_banner = a.expect_banner
         self.accel, self.memory, self.smp = a.accel, a.memory, a.smp
         self.firmware = a.firmware
+        self.devices = []
+        self.expect_exit, self.expect_result, self.fail_marker = \
+            a.expect_exit, a.expect_result, a.fail_marker
 
 
 def main(argv=None):

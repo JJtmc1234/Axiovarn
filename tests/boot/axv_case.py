@@ -20,14 +20,23 @@ Blank lines and lines starting with '#' are ignored. Keys:
                 contain. A case passes only if all its expectations hold.
   firmware      uefi | bios. Default uefi (matches run.sh). Passed as AXV_FIRMWARE.
                 An image ending in .img (BIOS boot sector) requires firmware=bios.
+  devices       comma list of device presets from a CLOSED vocabulary:
+                virtio-blk. Default none. Unknown, duplicate or empty entries are
+                errors. Passed to run.sh as `--device NAME` per entry.
+  expect_exit   only value: debug. Judge only after QEMU exits via isa-debug-exit (status 33).
+  expect_result only value: fail. Negative control: the case passes only if the guest
+                really fails. Requires fail_marker (and fail_marker requires it).
+  fail_marker   text (rest of line, spaces allowed, non-empty) that must be on serial
+                for an expect_result=fail case.
   memory        guest RAM: integer MiB, optionally suffixed M or G. Default 256M.
   smp           CPU count, integer 1..64. Default 1.
 
+A case needs expect_banner, expect_suites, or expect_result=fail + fail_marker.
 Unknown keys, duplicate keys, missing required keys and bad values are errors.
 
 API:  load_case(path) -> Case;  load_cases(dir_or_files) -> [Case] sorted by name;
       load_dir(dir); CaseError.  Case: name path image timeout(float s) expect_suites
-      expect_banner accel memory("256M") memory_mib smp
+      expect_banner accel firmware memory("256M") memory_mib smp devices
 Default set: tests/boot/cases/*.case (non-recursive, ISO cases only). Fixture
 cases live in tests/boot/cases/fixtures/ and are run only by explicit path.
 Case.image_problem() gives a "image not found: X; build it with Y" message.
@@ -41,7 +50,9 @@ from dataclasses import dataclass, asdict, field
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 SUITE_RE = re.compile(r"^\S+$")
-KEYS = {"name", "image", "timeout", "expect_suites", "expect_banner", "accel", "firmware", "memory", "smp"}
+KEYS = {"name", "image", "timeout", "expect_suites", "expect_banner", "accel", "firmware", "memory", "smp", "devices",
+        "expect_exit", "expect_result", "fail_marker"}
+DEVICES = ("virtio-blk",)   # closed vocabulary of run.sh --device presets; never free-form QEMU args
 VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 REQUIRED = {"name", "image"}
 
@@ -61,6 +72,10 @@ class Case:
     firmware: str = "uefi"
     memory_mib: int = 256
     smp: int = 1
+    devices: list = field(default_factory=list)
+    expect_exit: object = None     # "debug" or None
+    expect_result: object = None   # "fail" or None
+    fail_marker: object = None     # str or None
     path: str = ""
     unresolved: list = field(default_factory=list)   # env vars unset in image
 
@@ -154,7 +169,35 @@ def parse_case(text, source="<string>", base_dir=None):
         if firmware == "uefi" and image.lower().endswith(".img"):
             raise CaseError("image: BIOS boot sector images need firmware=bios "
                             f"(got .img image {image!r} with firmware=uefi)")
+        devices = []
+        if "devices" in raw:
+            devices = [x.strip() for x in raw["devices"].split(",")]
+            for d in devices:
+                if d not in DEVICES:
+                    raise CaseError(f"devices: unknown device {d!r}; allowed: {', '.join(DEVICES)}"
+                                    if d else f"devices: empty entry in {raw['devices']!r}; allowed: {', '.join(DEVICES)}")
+            dup = sorted({d for d in devices if devices.count(d) > 1})
+            if dup:
+                raise CaseError(f"devices: duplicate {', '.join(dup)}")
+        expect_exit = raw.get("expect_exit")
+        if expect_exit is not None and expect_exit != "debug":
+            raise CaseError(f"expect_exit: only 'debug' is allowed, got {expect_exit!r}")
+        expect_result = raw.get("expect_result")
+        if expect_result is not None and expect_result != "fail":
+            raise CaseError(f"expect_result: only 'fail' is allowed, got {expect_result!r}")
+        fail_marker = raw.get("fail_marker")
+        if fail_marker is not None and not fail_marker:
+            raise CaseError("fail_marker: must not be empty")
+        if expect_result == "fail" and fail_marker is None:
+            raise CaseError("expect_result=fail requires fail_marker")
+        if fail_marker is not None and expect_result != "fail":
+            raise CaseError("fail_marker requires expect_result=fail")
+        if not (raw.get("expect_banner") or suites or expect_result == "fail"):
+            raise CaseError("nothing to judge: need expect_banner, expect_suites, "
+                            "or expect_result=fail with fail_marker")
         return Case(
+            expect_exit=expect_exit, expect_result=expect_result, fail_marker=fail_marker,
+            devices=devices,
             name=raw["name"], image=image,
             timeout=float(_int("timeout", raw["timeout"], 1, 3600)) if "timeout" in raw else 60.0,
             expect_suites=suites, expect_banner=raw.get("expect_banner") or None, unresolved=unresolved, accel=accel, firmware=firmware,
@@ -242,7 +285,7 @@ def main(argv):
     else:
         for c in cases:
             print(f"{c.name}: image={c.image} timeout={c.timeout}s accel={c.accel} "
-                  f"fw={c.firmware} mem={c.memory_mib}M smp={c.smp} suites={','.join(c.expect_suites) or '-'} "
+                  f"dev={','.join(c.devices) or '-'} fw={c.firmware} mem={c.memory_mib}M smp={c.smp} suites={','.join(c.expect_suites) or '-'} "
                   f"banner={c.expect_banner!r}")
     return 1 if bad else 0
 

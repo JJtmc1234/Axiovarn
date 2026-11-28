@@ -1,0 +1,10 @@
+# Harness self-check (not in the default set): run.sh --device virtio-blk under SeaBIOS. Build first: tests/boot/fixtures/build.sh
+name=fixture-virtio-blk
+image=../../fixtures/out/pass.img
+timeout=20
+expect_suites=fx
+accel=tcg
+firmware=bios
+memory=64M
+smp=1
+devices=virtio-blk
