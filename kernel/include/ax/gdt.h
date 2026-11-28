@@ -1,0 +1,43 @@
+/* ax/gdt.h - GDT and TSS interface (T006, L04-W01). x86-64 only. */
+#ifndef AX_GDT_H
+#define AX_GDT_H
+
+#include <stdint.h>
+
+/* Segment selectors. User order (data before code) matches SYSRET with STAR[63:48] = 0x10. */
+#define AX_SEL_NULL    0x00
+#define AX_SEL_KCODE   0x08
+#define AX_SEL_KDATA   0x10
+#define AX_SEL_UDATA   (0x18 | 3)
+#define AX_SEL_UCODE   (0x20 | 3)
+#define AX_SEL_TSS     0x28   /* 16 byte system descriptor, occupies slots 5 and 6 */
+
+/* IST indices to put in the IDT gate "ist" field (1..7, 0 = no stack switch). */
+#define AX_IST_DF      1      /* #DF double fault */
+#define AX_IST_NMI     2      /* NMI */
+#define AX_IST_STACK_SIZE 16384
+
+struct ax_tss {
+	uint32_t reserved0;
+	uint64_t rsp[3];          /* rsp0..rsp2 */
+	uint64_t reserved1;
+	uint64_t ist[7];          /* ist[0] is IST1 */
+	uint64_t reserved2;
+	uint16_t reserved3;
+	uint16_t iomap_base;
+} __attribute__((packed));
+
+/* Pure encoders, exposed so host tests can check them. */
+uint64_t ax_gdt_seg_desc(uint32_t base, uint32_t limit, uint8_t access, uint8_t flags);
+void     ax_gdt_tss_desc(uint64_t out[2], uint64_t base, uint32_t limit);
+
+/* Build and load the GDT, reload segments, load TR. Call once on the BSP, interrupts off. */
+void ax_gdt_init(void);
+
+/* Kernel stack used on ring 3 -> ring 0 transitions. Call on every context switch to a user thread. */
+void ax_gdt_set_rsp0(uint64_t rsp0);
+
+/* Top (initial rsp) of an IST stack, ist = 1..7 as used by AX_IST_*. 0 if unused. */
+uint64_t ax_gdt_ist_top(int ist);
+
+#endif

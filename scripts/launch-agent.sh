@@ -27,6 +27,7 @@ run=$root/agents/_prompts/$id.run.sh
 cat > "$run" <<RUN
 #!/usr/bin/env bash
 cd $wt
+ulimit -c 0  # no core dumps from agent test crashes, they trigger desktop notifications
 exec claude $resumeflag --model sonnet --advisor opus --settings '{"enabledPlugins":{"progress-bar@progress-bar":false}}' --name $id --permission-mode auto "\$(cat $root/agents/_prompts/$id.txt)"
 RUN
 chmod +x "$run"
