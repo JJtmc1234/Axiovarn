@@ -69,8 +69,6 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(subprocess.run([os.path.join(self.d, 't')]).returncode, 0)
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class Hardening(unittest.TestCase):
@@ -168,3 +166,7 @@ class Hardening(unittest.TestCase):
         self.assertEqual(self.gen('CONFIG_A=y\n').returncode, 0)
         self.assertEqual(self.gen('CONFIG_A=n\n', '--check').returncode, 1)
         self.assertEqual(self.gen('CONFIG_A=010\n', '--check').returncode, 2)
+
+
+if __name__ == '__main__':
+    unittest.main()
