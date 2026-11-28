@@ -36,6 +36,9 @@
 #include "madt_glue.h"   /* W06: ax_acpi_madt_init, ax_acpi_apply_nmi */
 #include "lapic.h"       /* W05 (arch-private) */
 #include "pic.h"         /* W04 */
+#ifdef AXV_SELFTEST
+#include "test_axv.h"     /* W13: ax_arch_selftest */
+#endif
 #endif
 
 #include <stdint.h>
@@ -139,6 +142,9 @@ void arch_init(void)
 #if AX_ARCH_MM_SELFTEST
 		ax_mm_nx_selftest();
 #endif
+#ifdef AXV_SELFTEST
+		{ extern unsigned ax_mm_selftest(void); /* W13 kernel/mm/test_mm.c; W15 hook */ ax_mm_selftest(); }
+#endif
 		/* heap (W07) is separate; the PMM needs no further call */
 	} else {
 		ax_log(AX_LOG_WARN, "arch: T005 memory manager not linked, MMIO unavailable");
@@ -171,5 +177,9 @@ void arch_init(void)
 	ax_timer_init();   /* W11: starts the LAPIC timer via ax_lapic_timer_init() */
 	ax_log(AX_LOG_INFO, "arch: init done, enabling interrupts");
 	ax_sti();
+#ifdef AXV_SELFTEST
+	/* W15: build with -DAXV_SELFTEST=1 to run the T006 AXV-TEST suites (W13) after interrupts are on. */
+	ax_arch_selftest();
+#endif
 #endif /* AX_ARCH_ENABLE_INTERRUPTS */
 }
