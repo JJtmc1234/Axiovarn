@@ -39,11 +39,12 @@ fails if the marker appears in a normal image.
 (see `notices/NOTICES` for review status; there has been no legal review).
 
 ## Status
-**verify results so far used a STUB /bin/sh** (a copy of /usr/bin/true) because W05's dash was
-not built when they were run. They prove the packing, layout, notices and content copy, not
-that a shell works. The manifest already takes /bin/sh from build/userspace/shell/sh, so when
-W05 delivers dash there, build.sh needs no change: rerun it in both AXV_TEST_MODE values and
-update this paragraph with the result.
+Earlier verify runs used a STUB /bin/sh (a copy of /usr/bin/true). Since W05's dash landed
+(agent/L05-W05-merge 4a6caa5) the image is verified with the REAL shell: dash 0.5.12, static
+musl, 182976 bytes, sha256 4f26be5c581c8c5e439c93b1dccc51936f33ecca225688720ac647e574c5abcc,
+which I rebuilt from the pinned tarball in a scratch dir and which matches W05's hash.
+Both AXV_TEST_MODE=0 (18 files compared) and =1 (19) pass verify. The shell itself was only
+run on the host (`sh -c` with a loop, command substitution, case); it was never run on Axiovarn.
 
 HOST-TESTED (build, listing, extraction, content cmp, negative tests, runner extracted from
 the image runs on the host). NOT QEMU-TESTED: no kernel loads an initramfs yet.
