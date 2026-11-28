@@ -110,11 +110,15 @@ int main(void)
 	check("close_ebadf_no_fd_table", call(AX_SYS_close, 5, 0, 0) == -AX_EBADF);
 	check("fs_base_roundtrip_through_arch_prctl", call(AX_SYS_arch_prctl, 0x1002 /* ARCH_SET_FS */, 0x123000, 0) == 0 && fsb == 0x123000);
 	/* boot_ops.c must need neither heap nor pmm: its undefined symbols (nm -u of the freestanding object, collected by run.sh) are EXACTLY these;
-	 * counted here so the END line shows a failure. Any extra symbol (kmalloc, a pmm call, even a weak reference) fails it. */
+	 * counted here so the END line shows a failure. A missing nm is a FAILURE unless AX_ALLOW_SKIP_NM=1 (then a counted, labelled SKIP).
+	 * LIMIT: exactness of this list is proven only by the weak-undefined-reference mutation (an extra WEAK reference links and the list differs);
+	 * an extra STRONG undefined symbol never gets here, it already fails at the link of this test. */
 	{
 		const char *u = getenv("AX_BOOT_NM_UNDEF");
 		static const char want[] = "ax_arch_copy_from_user ax_arch_copy_to_user ax_arch_get_fs_base ax_arch_set_fs_base ax_rng_getrandom ax_syscall_init serial_putc ";
-		if (!u) { printf("AXV-TEST SKIP syscall_boot.no_heap_no_pmm_undefined_symbols_exact (no nm)\n"); skip++; }
+		const char *allow = getenv("AX_ALLOW_SKIP_NM");
+		if (!u && allow && strcmp(allow, "1") == 0) { printf("AXV-TEST SKIP syscall_boot.no_heap_no_pmm_undefined_symbols_exact (no nm; skip ALLOWED by AX_ALLOW_SKIP_NM=1)\n"); skip++; }
+		else if (!u) { printf("# no nm in PATH: the no-heap/no-pmm check could not run; install binutils or set AX_ALLOW_SKIP_NM=1 to accept the skip\n"); check("no_heap_no_pmm_undefined_symbols_exact", 0); }
 		else { if (strcmp(u, want) != 0) printf("# nm -u got: %s\n", u); check("no_heap_no_pmm_undefined_symbols_exact", strcmp(u, want) == 0); }
 	}
 	printf("AXV-TEST END syscall_boot pass=%d fail=%d skip=%d\n", pass, fail, skip);

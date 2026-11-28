@@ -20,6 +20,7 @@ T=$(mktemp -d "$C/syscall.XXXXXX"); trap 'rm -rf "$T"' EXIT
 # boot_ops.c must need neither heap nor pmm: its undefined symbols are exactly the arch/rng/serial/dispatcher ones (the exact list
 # lives in boot_ops_test.c, which COUNTS the comparison in its END line; this block only collects nm output and passes it in).
 # -fno-pic -fno-pie: gcc defaults to PIE and then lists _GLOBAL_OFFSET_TABLE_ in nm -u; the kernel is not built PIC, so the list stays exact.
+# Without nm in PATH the check FAILS unless the caller sets AX_ALLOW_SKIP_NM=1 (then it is a counted, labelled SKIP).
 unset AX_BOOT_NM_UNDEF
 if command -v nm >/dev/null 2>&1; then
   "$CC" -std=c11 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -Ikernel/include -c kernel/syscall/boot_ops.c -o "$T/bo.o"
