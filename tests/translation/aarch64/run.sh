@@ -3,7 +3,11 @@
 # Build int01 with host clang + ld.lld (no cross gcc needed) and run it in QEMU, headless.
 # Honest scope: this proves the TEST PROGRAM runs on QEMU's own AArch64 TCG. It tests no translator.
 set -eu
-here=$(cd "$(dirname "$0")" && pwd); out=${AX_SCRATCH:-$HOME/.cache/axiovarn/L15-W07}/tr-aarch64; mkdir -p "$out"
+here=$(cd "$(dirname "$0")" && pwd)
+base=${AX_SCRATCH:-$HOME/.cache/axiovarn/translation}
+mkdir -p "$base"
+out=$(mktemp -d -p "$base" tr-aarch64.XXXXXX)
+trap 'rm -rf "$out"' EXIT
 cf="--target=aarch64-none-elf -ffreestanding -fno-builtin -nostdlib -O2 -mgeneral-regs-only -fno-stack-protector"
 clang $cf -c "$here/start.S" -o "$out/start.o"
 clang $cf -c "$here/int01.c" -o "$out/int01.o"
