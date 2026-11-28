@@ -10,6 +10,7 @@ command -v "$CC" >/dev/null 2>&1 || { echo "syscall host test: no C compiler ($C
 # ASan gives each call a fresh fake stack by default; turn that off so the "staging is zeroed" test can see stack residue
 export ASAN_OPTIONS="detect_stack_use_after_return=0${ASAN_OPTIONS:+:$ASAN_OPTIONS}"
 mkdir -p "$C"
+export TMPDIR="$C"   # the compiler writes its intermediates here, never /tmp (RAM-backed)
 T=$(mktemp -d "$C/syscall.XXXXXX"); trap 'rm -rf "$T"' EXIT
 "$CC" -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ikernel/include \
   tests/host/syscall/syscall_test.c kernel/syscall/dispatch.c kernel/syscall/usercopy.c kernel/syscall/handlers.c -o "$T/t"

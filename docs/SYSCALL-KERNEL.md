@@ -233,7 +233,7 @@ Tests: 178 host cases pass (30 new). Mutation checks (each makes exactly the nam
 | kind | requests | what the op gets |
 |---|---|---|
 | OUT (staged, copied out after a result >= 0) | TCGETS 36 B, TIOCGWINSZ 8, TIOCGPGRP 4, TIOCGSID 4, TIOCOUTQ 4, FIONREAD 4; generic `_IOC` dir=read | zeroed 8-byte-aligned kernel buffer of exactly that size |
-| IN (copied in before the call) | TCSETS/TCSETSW/TCSETSF 36, TIOCSWINSZ 8, TIOCSPGRP 4, FIONBIO 4; generic dir=write | kernel buffer holding the user's bytes |
+| IN (copied in before the call) | TCSETS/TCSETSW/TCSETSF 36, TIOCSWINSZ 8, TIOCSPGRP 4, FIONBIO 4, TIOCSTI 1 (pointer to a char), TIOCPKT 4 (pointer to int, pty master); generic dir=write | kernel buffer holding the user's bytes |
 | NO-ARG | TIOCNOTTY, TIOCEXCL, TIOCNXCL, FIOCLEX, FIONCLEX | `kbuf == NULL`, the user value is ignored |
 | **BY VALUE** | TIOCSCTTY (steal flag), TCSBRK, TCXONC, TCFLSH, TIOCSIG | `kbuf = (void *)(uintptr_t)value`: **an integer, not a pointer**; nothing staged, copied or range checked (TIOCSIG has `_IOW` bits but Linux takes its int by value) |
 Generic decode (dir bits 30..31, size bits 16..29) covers FAT_IOCTL_*, FS_IOC_GETFLAGS/SETFLAGS, TCGETS2 (44 B out): staged size <= 4096 else -EINVAL, size 0 = no-arg. A legacy request (no dir bits) not in the table is -ENOTTY and the op is not called. Not by-value / not listed: TIOCMGET/TIOCMSET, TIOCGETD/SETD, TCGETA family: -ENOTTY until someone needs them (BY-VALUE membership of each listed request is from Linux's tty_ioctl semantics as I know them; TIOCSIG's by-value use is believed from Linux tty_ioctl semantics, unrun: I did not run it against a host kernel).
