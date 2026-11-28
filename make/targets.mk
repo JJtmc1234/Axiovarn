@@ -14,6 +14,12 @@ MKISO_OWNER  ?= L06
 RUNQEMU_OWNER ?= L06
 AXV_OWNER    ?= L08
 
+# `make test` builds a separate kernel+ISO with TEST_CFLAGS in TEST_BUILD (never mixed with $(BUILD)),
+# then runs tests/boot/axv-test on it. BOOT_TIMEOUT, if the user sets it, reaches axv-test untouched
+# through the environment (no default is invented here).
+TEST_BUILD  ?= $(BUILD)/test
+TEST_CFLAGS ?= -DAX_BOOT_TEST=1
+
 # Exit status used when a delegate is missing (EX_UNAVAILABLE). Never 0.
 AX_MISSING_RC ?= 69
 
@@ -28,6 +34,20 @@ ax_abs = "$$(realpath -m -- $(call ax_sq,$(1)))"
 AX_DELEGATE_ENV = ISO=$(call ax_abs,$(ISO)) KERNEL=$(call ax_abs,$(KERNEL)) BUILD=$(call ax_abs,$(BUILD)) \
                   AXV_ISO=$(call ax_abs,$(ISO)) AXV_BUILD=$(call ax_abs,$(BUILD)) AXV_CONFIG=$(call ax_abs,$(CONFIG))
 
+# Env for `make test`: the test ISO/kernel under TEST_BUILD, BUILD (run dirs) stays the normal one.
+AX_ENV_test = ISO=$(call ax_abs,$(TEST_BUILD)/axiovarn.iso) KERNEL=$(call ax_abs,$(TEST_BUILD)/kernel.elf) \
+              BUILD=$(call ax_abs,$(BUILD)) AXV_ISO=$(call ax_abs,$(TEST_BUILD)/axiovarn.iso) \
+              AXV_BUILD=$(call ax_abs,$(BUILD)) AXV_CONFIG=$(call ax_abs,$(CONFIG))
+
+# $(call ax_check_script,<target>,<script>,<owner>): fail fast with "not yet available" if missing.
+define ax_check_script
+	@if [ ! -e $(call ax_sq,$(2)) ]; then \
+		printf 'make %s: not yet available: %s does not exist (owner %s)\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) $(call ax_sq,$(3)) >&2; exit $(AX_MISSING_RC); \
+	elif [ ! -x $(call ax_sq,$(2)) ]; then \
+		printf 'make %s: not yet available: %s is not executable (owner %s)\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) $(call ax_sq,$(3)) >&2; exit $(AX_MISSING_RC); \
+	fi
+endef
+
 # $(call ax_delegate,<target>,<script>,<owner>,<args>[,<guest-pass-code>])
 # <args> must already be shell-quoted by the caller (use ax_sq / ax_abs).
 # Missing/non-executable script: "make <t>: not yet available: <path> does not exist|is not executable (owner Lxx)".
@@ -41,7 +61,7 @@ define ax_delegate
 	elif [ ! -x $(call ax_sq,$(2)) ]; then \
 		printf 'make %s: not yet available: %s is not executable (owner %s)\n' $(call ax_sq,$(1)) $(call ax_sq,$(2)) $(call ax_sq,$(3)) >&2; exit $(AX_MISSING_RC); \
 	fi; \
-	$(AX_DELEGATE_ENV) $(call ax_sq,$(2)) $(4); rc=$$?; \
+	$(or $(AX_ENV_$(1)),$(AX_DELEGATE_ENV)) $(call ax_sq,$(2)) $(4); rc=$$?; \
 	if [ -n $(call ax_sq,$(5)) ] && [ "$$rc" -eq $(call ax_sq,$(5)) ]; then \
 		printf 'guest reported pass (isa-debug-exit %s)\n' $(call ax_sq,$(5)); exit 0; \
 	fi; \
@@ -69,7 +89,15 @@ run: iso
 debug: iso
 	$(call ax_delegate,debug,$(RUNQEMU_SH),$(RUNQEMU_OWNER),--iso $(call ax_abs,$(ISO)) --debug --headless,33)
 
-test: iso
+# Sub-make builds the boot-test kernel+ISO in TEST_BUILD (own objects, same .config); a failure there is a
+# failure of `make test` (make exits 2; the real status is on the "exited with status N" line).
+test:
+	$(call ax_check_script,test,$(AXV_TEST),$(AXV_OWNER))
+	@$(MAKE) BUILD=$(call ax_sq,$(TEST_BUILD)) KERNEL=$(call ax_sq,$(TEST_BUILD)/kernel.elf) \
+		ISO=$(call ax_sq,$(TEST_BUILD)/axiovarn.iso) CFLAGS=$(call ax_sq,$(CFLAGS) $(TEST_CFLAGS)) iso; rc=$$?; \
+	if [ "$$rc" -ne 0 ]; then \
+		printf 'make test: building the boot-test ISO in %s failed (sub-make exited with status %s)\n' $(call ax_sq,$(TEST_BUILD)) "$$rc" >&2; exit 1; \
+	fi
 	$(call ax_delegate,test,$(AXV_TEST),$(AXV_OWNER),)
 
 # APPROVED STUB (L02): there are no loadable modules yet.

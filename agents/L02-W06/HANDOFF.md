@@ -26,3 +26,15 @@ File: make/targets.mk (include from top Makefile; all vars use ?=). Tested only 
 - `make help` text lives in the top Makefile (W01): needs "run/debug are always headless; end with 124 (failure) unless the guest writes debug-exit 0x10 (status 33 = pass)".
 - New test: tests/make/test_delegate_paths.sh (11 checks: chdir delegate, BUILD=out, --headless, abs --iso, 124 fails). W07's test_delegates.sh still expects the old relative env values (9 FAIL); W07 to update.
 - Scratch/test output: tests run with TMPDIR=~/.cache/axiovarn/L02-W06 (not /tmp).
+
+## Update (make test builds its own ISO)
+- `make test` no longer depends on `iso`. It (1) fails fast if tests/boot/axv-test is missing/not executable, (2) runs a sub-make
+  `$(MAKE) BUILD=$(TEST_BUILD) KERNEL=$(TEST_BUILD)/kernel.elf ISO=$(TEST_BUILD)/axiovarn.iso CFLAGS='$(CFLAGS) $(TEST_CFLAGS)' iso`
+  (ISO and KERNEL overridden explicitly so the outer exported build/axiovarn.iso is never inherited), (3) runs axv-test with
+  AXV_ISO=<abs TEST_BUILD>/axiovarn.iso, AXV_BUILD=<abs BUILD>, AXV_CONFIG=<abs CONFIG> (ISO/KERNEL also the test ones, BUILD the normal one).
+- Variables: TEST_BUILD ?= $(BUILD)/test, TEST_CFLAGS ?= -DAX_BOOT_TEST=1 (user CFLAGS kept, TEST_CFLAGS appended).
+- Sub-make failure => "make test: building the boot-test ISO in <dir> failed (sub-make exited with status N)", make exits 2, axv-test not run.
+- BOOT_TIMEOUT: not set or defaulted by us; the environment (or command line) value reaches mkiso.sh in the sub-make and axv-test untouched. Needs a line in `make help` (W01).
+- build/test lives under build/, so `make clean` removes it. The .axiovarn-build marker is written by the config rule for each BUILD that has a .config; not separately verified for build/test (inside the tree it is not needed by the guard).
+- NOT yet run against the real kernel/AX_BOOT_TEST (not landed); stubs only. Until the kernel supports it, expect a clear failure.
+- Test: tests/make/test_boot_test_build.sh (37 checks). W07 tests that need updating for the new design: test_delegates.sh (axv-test env now the test ISO, build/test paths), test_parallel.sh (mkiso runs twice with `run test`).
