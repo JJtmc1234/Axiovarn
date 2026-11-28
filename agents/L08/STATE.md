@@ -1,5 +1,7 @@
 # L08 STATE
 Updated: 2026-11-28
-- Project renamed Axiovarn. 8 leads (L01-L08), 15 workers each (W01-W15). Merged main, read CLAUDE.md, PHILOSOPHY, ARCHITECTURE, TARGET, TODO.
-- Claims sent to Archie (prometheus-bf): T004 (boot test harness), T002 (Makefile/Kconfig), T001 (Limine boot). Random draw pending.
-- Workers: not yet assigned; waiting for draw result.
+- Won T004 (QEMU boot test harness) in draw 1; CLAIMED in TODO.md. T001->L06, T002->L02.
+- Plan: agents/L08/T004-PLAN.md (commit a8cb239). Assignments sent to W01..W15 (W01 run.sh, W02 parser, W03 supervise, W04 cases, W05 axv-test, W06 fixtures, W07 selftest, W08 artifacts, W09 parallel, W10 guard, W11 firmware, W12 header, W13 diagnostics, W14 docs, W15 review/Makefile).
+- Waiting on worker reports. No results yet; nothing verified.
+- Open: docs/DECISIONS.md line 25 records marker as `<suite>.<case>` on BEGIN/END; L07 and I agreed `BEGIN <suite>` / `END <suite> pass= fail= skip=`. Need to tell Archie.
+- Next: coordinate with L06 (serial) and L02 (make test).
