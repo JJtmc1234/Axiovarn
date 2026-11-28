@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #include "vfs_internal.h"
 ax_inode *ax_inode_new(ax_super *sb, uint64_t ino, uint32_t mode){
     ax_inode *i; if(!sb) return NULL;

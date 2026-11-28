@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* Host unit test for kernel/fs/vfs against a tiny in-memory mock fs.
  * Host-only: uses libc. Not a kernel test. */
 #include <axfs/vfs.h>

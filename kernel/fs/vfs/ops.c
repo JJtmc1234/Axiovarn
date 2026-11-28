@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #include "vfs_internal.h"
 #define OPS(i) ((i)->sb->ops)
 #define NEED(i,op) do{ if(!(i)||!OPS(i)->op) return -AX_ENOSYS; }while(0)

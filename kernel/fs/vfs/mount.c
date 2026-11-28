@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #include "vfs_internal.h"
 static ax_fs_type *fs_list;
 static ax_mount   *mounts;

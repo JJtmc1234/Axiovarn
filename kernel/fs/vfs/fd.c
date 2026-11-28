@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #include "vfs_internal.h"
 ax_fdtable *ax_fdtable_new(void){ return ax_alloc(sizeof(ax_fdtable)); }
 static ax_file_hooks hooks_;

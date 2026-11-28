@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Merged-tree integration test: VFS + tmpfs + FAT32 + file-backed device. Image is a plain temp file.
 set -e
 cd "$(dirname "$0")/../../../.."          # repo root

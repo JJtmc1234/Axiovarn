@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /*
  * axfs/vfs.h - Axiovarn VFS public API and the contract every filesystem codes to.
  *
@@ -63,22 +64,10 @@ typedef struct ax_file     ax_file;
 typedef struct ax_mount    ax_mount;
 
 /* ---- mode bits (POSIX layout) ------------------------------------------------------ */
-#define AX_S_IFMT   0170000u
-#define AX_S_IFSOCK 0140000u
-#define AX_S_IFLNK  0120000u
-#define AX_S_IFREG  0100000u
-#define AX_S_IFBLK  0060000u
-#define AX_S_IFDIR  0040000u
-#define AX_S_IFCHR  0020000u
-#define AX_S_IFIFO  0010000u
-#define AX_S_ISDIR(m) (((m) & AX_S_IFMT) == AX_S_IFDIR)
-#define AX_S_ISREG(m) (((m) & AX_S_IFMT) == AX_S_IFREG)
-#define AX_S_ISLNK(m) (((m) & AX_S_IFMT) == AX_S_IFLNK)
 /* low 12 bits: permission bits plus setuid/setgid/sticky, same as POSIX */
 
 /* ---- directory entry types (ax_dirent.type) ---------------------------------------- */
-enum { AX_DT_UNKNOWN = 0, AX_DT_FIFO = 1, AX_DT_CHR = 2, AX_DT_DIR = 4,
-       AX_DT_BLK = 6, AX_DT_REG = 8, AX_DT_LNK = 10, AX_DT_SOCK = 12 };
+/* AX_DT_* directory entry types come from ax/abi_types.h */
 
 typedef struct ax_dirent {
     uint64_t ino;

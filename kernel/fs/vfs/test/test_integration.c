@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 /* VFS core + tmpfs (W04) + FAT32 (W05) on a file-backed block device (W03).
  * Needs a merged tree (all of kernel/fs/{vfs,tmpfs,fat32,blockdev}). Host test, not a kernel test.
  * usage: test_integration <fat32-image-file> <writable-copy-of-it>   (see run_integration.sh; image holds hello.txt "hello world\n" and subdir/nested.txt) */

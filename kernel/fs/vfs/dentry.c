@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #include "vfs_internal.h"
 /* The hash folds ASCII case so one hash serves case sensitive and NOCASE superblocks;
  * equality is decided separately (exact, or folded when the superblock is NOCASE). */

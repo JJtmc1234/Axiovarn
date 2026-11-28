@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #ifndef AXFS_VFS_INTERNAL_H
 #define AXFS_VFS_INTERNAL_H
 #include <axfs/vfs.h>

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 #include "vfs_internal.h"
 size_t ax_strlen_(const char *s){ size_t n=0; while(s[n]) n++; return n; }
 int ax_streq_(const char *a,const char *b){ while(*a && *a==*b){a++;b++;} return *a==*b; }
