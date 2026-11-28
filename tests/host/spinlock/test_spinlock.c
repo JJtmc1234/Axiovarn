@@ -1,0 +1,211 @@
+/* SPDX-License-Identifier: MIT */
+/* Host tests for kernel/include/ax/spinlock.h. One source, several builds:
+ *   -DT_SMP -DAX_ARCH_ENABLE_SMP=1   threads, fairness, trylock, irqsave
+ *   -DT_UP  (-DAX_ARCH_ENABLE_SMP=0) UP semantics: no shared state touched, irqsave still works
+ *   -DT_DBG -DAX_SPIN_DEBUG ...      deadlock watchdog, recursion, assert_held (SMP=1 and SMP=0)
+ *   -DT_NEG -DNO_LOCK                negative control: the same counter test without the lock
+ * Output uses AXV-TEST markers. Exit 0 = all passed. */
+#define AX_HOST_TEST 1
+#define _GNU_SOURCE
+#include <pthread.h>
+#include <sched.h>
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <ax/spinlock.h>
+
+static int n_, fails_;
+static const char *suite_;
+#define CHECK(c) do { n_++; if (!(c)) { fails_++; printf("AXV-TEST FAIL %s.c%d %s (line %d)\n", suite_, n_, #c, __LINE__); } \
+                      else printf("AXV-TEST PASS %s.c%d\n", suite_, n_); } while (0)
+
+/* fake interrupt flag */
+static uint64_t fake_if;       /* 0x200 when interrupts "enabled" */
+static unsigned irq_saves, irq_restores;
+uint64_t ax_spin_hook_irq_save(void) { uint64_t f = fake_if; fake_if = 0; irq_saves++; return f; }
+void ax_spin_hook_irq_restore(uint64_t f) { irq_restores++; if (f & 0x200) fake_if = 0x200; }
+
+#ifdef AX_SPIN_DEBUG
+static jmp_buf dl_jmp; static int dl_hits; static const struct ax_spinlock *dl_lock;
+void ax_spin_deadlock(const struct ax_spinlock *l) { dl_hits++; dl_lock = l; longjmp(dl_jmp, 1); }
+#endif
+
+#ifdef NO_LOCK
+#define LOCK(l) ((void)(l))
+#define UNLOCK(l) ((void)(l))
+#else
+#define LOCK(l) ax_spin_lock(l)
+#define UNLOCK(l) ax_spin_unlock(l)
+#endif
+
+#define NTHREADS 4
+#ifndef ITERS
+#define ITERS 200000
+#endif
+static struct ax_spinlock biglock = AX_SPINLOCK_INIT;
+static volatile long counter;       /* plain (non-atomic) shared counter; volatile only keeps the RMW split */
+
+__attribute__((unused)) static void *incr_thread(void *arg)
+{
+    (void)arg;
+    for (long i = 0; i < ITERS; i++) {
+        LOCK(&biglock);
+        long v = counter;           /* read ... */
+        counter = v + 1;            /* ... modify-write: loses updates without mutual exclusion */
+        UNLOCK(&biglock);
+    }
+    return NULL;
+}
+
+/* One trial of NTHREADS x ITERS increments; returns lost increments. */
+__attribute__((unused)) static long trial(void)
+{
+    pthread_t t[NTHREADS];
+    counter = 0; ax_spin_init(&biglock);
+    for (int i = 0; i < NTHREADS; i++) pthread_create(&t[i], NULL, incr_thread, NULL);
+    for (int i = 0; i < NTHREADS; i++) pthread_join(t[i], NULL);
+    return (long)NTHREADS * ITERS - counter;
+}
+
+#if defined(T_SMP)
+static struct ax_spinlock fl = AX_SPINLOCK_INIT;
+static int order[8], norder; static int ids[8];
+static void *fair_thread(void *arg)
+{
+    int id = *(int *)arg;
+    ax_spin_lock(&fl);
+    order[norder++] = id;          /* protected by fl */
+    ax_spin_unlock(&fl);
+    return NULL;
+}
+static void wait_next(uint32_t want)
+{
+    while (__atomic_load_n(&fl.next, __ATOMIC_ACQUIRE) != want) sched_yield();
+}
+#endif
+
+int main(void)
+{
+#if defined(T_SMP)
+    suite_ = "spinlock_smp";
+    printf("AXV-TEST BEGIN %s\n", suite_);
+    CHECK(AX_ARCH_ENABLE_SMP == 1);
+
+    /* mutual exclusion: exact total, several trials */
+    long lost_total = 0;
+    for (int k = 0; k < 5; k++) lost_total += trial();
+    CHECK(lost_total == 0);
+    CHECK(counter == (long)NTHREADS * ITERS);
+
+    /* fairness: FIFO ticket order with 3 waiters, arrival order forced via ticket counter */
+    ax_spin_init(&fl);
+    pthread_t th[3];
+    ax_spin_lock(&fl);                          /* main holds ticket 0 */
+    for (int i = 0; i < 3; i++) {
+        ids[i] = i + 1;
+        pthread_create(&th[i], NULL, fair_thread, &ids[i]);
+        wait_next(2 + i);                       /* waiter i has taken its ticket */
+    }
+    ax_spin_unlock(&fl);
+    for (int i = 0; i < 3; i++) pthread_join(th[i], NULL);
+    CHECK(norder == 3 && order[0] == 1 && order[1] == 2 && order[2] == 3);
+
+    /* trylock semantics */
+    struct ax_spinlock t = AX_SPINLOCK_INIT;
+    CHECK(ax_spin_trylock(&t) == 1);
+    uint32_t nx = t.next;
+    CHECK(ax_spin_trylock(&t) == 0);            /* held: fails ... */
+    CHECK(t.next == nx);                        /* ... without taking a ticket */
+    ax_spin_unlock(&t);
+    CHECK(ax_spin_trylock(&t) == 1);            /* free again */
+    ax_spin_unlock(&t);
+    CHECK(t.next == t.owner);                   /* balanced */
+
+    /* irqsave nesting with a fake flag */
+    struct ax_spinlock a = AX_SPINLOCK_INIT, b = AX_SPINLOCK_INIT;
+    uint64_t fa, fb;
+    fake_if = 0x200;
+    ax_spin_lock_irqsave(&a, &fa);  CHECK(fake_if == 0 && fa == 0x200);
+    ax_spin_lock_irqsave(&b, &fb);  CHECK(fake_if == 0 && fb == 0);
+    ax_spin_unlock_irqrestore(&b, fb); CHECK(fake_if == 0);       /* inner restore keeps IRQs off */
+    ax_spin_unlock_irqrestore(&a, fa); CHECK(fake_if == 0x200);   /* outer restore re-enables */
+    fake_if = 0;                                                  /* entered with IRQs already off */
+    ax_spin_lock_irqsave(&a, &fa); ax_spin_unlock_irqrestore(&a, fa);
+    CHECK(fake_if == 0);                                          /* must not enable them */
+    /* trylock_irqsave */
+    fake_if = 0x200;
+    CHECK(ax_spin_trylock_irqsave(&a, &fa) == 1 && fake_if == 0);
+    uint64_t fx = 0xdead;
+    CHECK(ax_spin_trylock_irqsave(&a, &fx) == 0 && fake_if == 0 && fx == 0xdead);  /* held, IRQs stay as they were: off (we hold it) */
+    ax_spin_unlock_irqrestore(&a, fa);
+    CHECK(fake_if == 0x200);
+    fake_if = 0x200;
+    ax_spin_lock(&a);                            /* held by "someone else" */
+    CHECK(ax_spin_trylock_irqsave(&b, &fx) == 1);  /* b is free */
+    ax_spin_unlock_irqrestore(&b, fx);
+    CHECK(ax_spin_trylock_irqsave(&a, &fx) == 0 && fake_if == 0x200);  /* failed try restores IF */
+    ax_spin_unlock(&a);
+    CHECK(irq_saves == irq_restores);
+
+#elif defined(T_UP)
+    suite_ = "spinlock_up";
+    printf("AXV-TEST BEGIN %s\n", suite_);
+    CHECK(AX_ARCH_ENABLE_SMP == 0);
+    struct ax_spinlock l = AX_SPINLOCK_INIT;
+    ax_spin_lock(&l);
+    CHECK(l.next == 0 && l.owner == 0);          /* UP lock touches no shared state */
+    ax_spin_lock(&l);                            /* recursion does not hang on UP, by design */
+    ax_spin_unlock(&l); ax_spin_unlock(&l);
+    CHECK(ax_spin_trylock(&l) == 1);
+    ax_spin_unlock(&l);
+    CHECK(l.next == 0 && l.owner == 0);
+    struct ax_spinlock m = AX_SPINLOCK_INIT; uint64_t f;
+    fake_if = 0x200;
+    ax_spin_lock_irqsave(&m, &f);
+    CHECK(fake_if == 0 && f == 0x200);           /* irqsave still disables interrupts */
+    ax_spin_unlock_irqrestore(&m, f);
+    CHECK(fake_if == 0x200);
+    fake_if = 0;
+    ax_spin_lock_irqsave(&m, &f); ax_spin_unlock_irqrestore(&m, f);
+    CHECK(fake_if == 0);
+    CHECK(ax_spin_trylock_irqsave(&m, &f) == 1 && fake_if == 0);
+    ax_spin_unlock_irqrestore(&m, f);
+    CHECK(irq_saves == irq_restores && irq_saves > 0);
+
+#elif defined(T_DBG)
+    suite_ = AX_ARCH_ENABLE_SMP ? "spinlock_dbg_smp" : "spinlock_dbg_up";
+    printf("AXV-TEST BEGIN %s\n", suite_);
+    static struct ax_spinlock l = AX_SPINLOCK_INIT;
+    CHECK(sizeof l > 8);                          /* debug owner field present */
+    ax_spin_lock(&l);
+    CHECK(l.dbg_owner != 0);
+    ax_spin_assert_held(&l);                      /* held: no panic */
+    CHECK(dl_hits == 0);
+    if (setjmp(dl_jmp) == 0) ax_spin_lock(&l);    /* recursion: watchdog (SMP) / recursion check (UP) */
+    CHECK(dl_hits == 1 && dl_lock == &l);
+    ax_spin_init(&l); ax_spin_lock(&l);           /* reset after the aborted spin (SMP took a ticket) */
+    ax_spin_unlock(&l);
+    CHECK(l.dbg_owner == 0);
+    if (setjmp(dl_jmp) == 0) ax_spin_assert_held(&l);     /* not held: reports */
+    CHECK(dl_hits == 2);
+    if (setjmp(dl_jmp) == 0) ax_spin_unlock(&l);          /* unlock of a free lock: reports */
+    CHECK(dl_hits == 3);
+    CHECK(ax_spin_trylock(&l) == 1 && l.dbg_owner != 0);
+    CHECK(ax_spin_trylock(&l) == 0);
+    ax_spin_unlock(&l);
+
+#elif defined(T_NEG)
+    suite_ = "spinlock_neg";
+    printf("AXV-TEST BEGIN %s\n", suite_);
+    int trials = 20, failed = 0; long worst = 0;
+    for (int k = 0; k < trials; k++) { long lost = trial(); if (lost) failed++; if (lost > worst) worst = lost; }
+    printf("NEG-CONTROL: lock compiled out, %d of %d trials lost increments (worst %ld of %ld)\n",
+           failed, trials, worst, (long)NTHREADS * ITERS);
+    CHECK(failed >= trials - 1);                 /* the control must fail reliably, else it proves nothing */
+#else
+#error define one of T_SMP T_UP T_DBG T_NEG
+#endif
+    (void)irq_saves; (void)irq_restores;
+    printf("AXV-TEST END %s pass=%d fail=%d skip=0\n", suite_, n_ - fails_, fails_);
+    return fails_ != 0;
+}
