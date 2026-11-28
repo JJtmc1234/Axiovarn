@@ -36,7 +36,7 @@ $(OUT)/test_dispatch_adv: test_dispatch_adv.c t.h fakeuser.h $(SYS_SRC)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -O1 $(SAN) -I$(ROOT_SYSCALL)/kernel/include -I$(ROOT_PROC)/kernel/include -o $@ test_dispatch_adv.c $(SYS_SRC)
 
-PROC_SRC = $(addprefix $(ROOT_PROC)/kernel/proc/,proc.c proc_path.c proc_syscall.c proc_info.c tests/fake_normalize.c) stub_fs.c
+PROC_SRC = $(addprefix $(ROOT_PROC)/kernel/proc/,proc.c proc_path.c proc_syscall.c proc_info.c tests/fake_normalize.c) $(wildcard $(addprefix $(ROOT_PROC)/kernel/proc/,proc_pgrp.c proc_sig.c)) stub_fs.c
 PROC_INC = -Istub -I$(ROOT_PROC)/kernel/proc/tests/include -I$(ROOT_SYSCALL)/kernel/include -I$(ROOT_PROC)/kernel/include
 $(OUT)/test_procinfo_adv: test_procinfo_adv.c t.h fakeuser.h $(SYS_SRC) $(PROC_SRC)
 	@mkdir -p $(OUT)
