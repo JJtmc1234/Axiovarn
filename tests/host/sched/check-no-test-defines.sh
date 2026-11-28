@@ -10,12 +10,14 @@ bad=$(grep -rIl 'AX_SCHED_TEST_' . --exclude-dir=.git --exclude-dir=build \
 [ -z "$bad" ] || { echo "AXV-TEST FAIL sched.test-defines-confined: referenced in: $bad"; exit 1; }
 pp=$(cc -E -P -DAX_HOST_TEST -Ikernel/include -Itests/host/sched/stub-include kernel/sched/sched.c)
 echo "$pp" | grep -q 'wake_pending = 1' || { echo "AXV-TEST FAIL sched.default-build-has-wake-pending"; exit 1; }
+echo "$pp" | grep -q 'save_fpu(prev->fpu)' || { echo "AXV-TEST FAIL sched.default-build-saves-fpu"; exit 1; }
 # rq_push must not appear between 'state = AX_THREAD_NEW;' and the closing return in the two *_suspended/init_static creators
 if echo "$pp" | awk '/t->state = AX_THREAD_NEW;/{f=1;next} f&&/return t;/{f=0} f&&/rq_push/{bad=1} END{exit !bad}'; then
 	echo "AXV-TEST FAIL sched.default-build-no-queue-on-create"; exit 1; fi
 echo "AXV-TEST PASS sched.test-defines-confined"
 echo "AXV-TEST PASS sched.default-build-has-wake-pending"
+echo "AXV-TEST PASS sched.default-build-saves-fpu"
 echo "AXV-TEST PASS sched.default-build-no-queue-on-create"
 # and the control build really differs (guard is not vacuous)
-pp2=$(cc -E -P -DAX_HOST_TEST -DAX_SCHED_TEST_NO_PENDING -DAX_SCHED_TEST_QUEUE_ON_CREATE -Ikernel/include -Itests/host/sched/stub-include kernel/sched/sched.c)
+pp2=$(cc -E -P -DAX_HOST_TEST -DAX_SCHED_TEST_NO_PENDING -DAX_SCHED_TEST_QUEUE_ON_CREATE -DAX_SCHED_TEST_NO_FPU_SAVE -Ikernel/include -Itests/host/sched/stub-include kernel/sched/sched.c)
 [ "$pp" != "$pp2" ] && echo "AXV-TEST PASS sched.guard-not-vacuous"
