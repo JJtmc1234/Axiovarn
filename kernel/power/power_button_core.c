@@ -1,0 +1,115 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* ACPI power button core: PM1 status/enable handling over injected port ops (T031 slice A, L01-W03).
+ * No kernel dependencies besides the header, so tests/host/power_button builds it unchanged. */
+#include <ax/power_button.h>
+
+static struct ax_pwrbtn_cfg cfg;
+static struct ax_pwrbtn_io io;
+static int ready;
+static void (*volatile handler)(void);
+static volatile uint32_t pending, total, streak;
+static volatile int storm;
+
+/* STS of block x is at base, EN at base + len/2. */
+static uint16_t sts_port(uint32_t base) { return (uint16_t)base; }
+static uint16_t en_port(uint32_t base) { return (uint16_t)(base + cfg.pm1_evt_len / 2u); }
+
+int ax_pwrbtn_core_init(const struct ax_pwrbtn_cfg *c, const struct ax_pwrbtn_io *p)
+{
+	ready = 0; pending = total = streak = 0; storm = 0;
+	if (!c || !p || !p->in16 || !p->out16)
+		return AX_PB_E_ARGS;
+	if (c->hw_reduced || !c->pm1a_evt || c->pm1_evt_len < 4)
+		return AX_PB_E_UNSUPPORTED;
+	/* A 16-bit port must not wrap: STS and EN must stay inside 0..0xFFFF. */
+	if (c->pm1a_evt > 0xFFFFu - c->pm1_evt_len || c->pm1b_evt > 0xFFFFu - c->pm1_evt_len)
+		return AX_PB_E_ARGS;
+	if (c->pm1a_cnt > 0xFFFFu || c->smi_cmd > 0xFFFFu)
+		return AX_PB_E_ARGS;
+	cfg = *c; io = *p;
+
+	/* SCI_EN: without ACPI mode the chipset routes events to SMM, not to the SCI. Enable it through SMI_CMD
+	 * if needed, then wait a bounded 3 s (300 x 10 ms) for SCI_EN. Idempotent: W02's shutdown path may do it too. */
+	if (cfg.pm1a_cnt && !(io.in16((uint16_t)cfg.pm1a_cnt) & AX_PB_SCI_EN)) {
+		if (!cfg.smi_cmd || !cfg.acpi_enable || !io.out8)
+			return AX_PB_E_ACPI_MODE;
+		io.out8((uint16_t)cfg.smi_cmd, cfg.acpi_enable);
+		int ok = 0;
+		for (int i = 0; i < 300 && !ok; i++) {
+			if (io.in16((uint16_t)cfg.pm1a_cnt) & AX_PB_SCI_EN)
+				ok = 1;
+			else if (io.delay_us)
+				io.delay_us(10000);
+		}
+		if (!ok)
+			return AX_PB_E_ACPI_MODE;
+	}
+	ready = 1;
+	return AX_PB_OK;
+}
+
+static void en_update(uint32_t base, int set)
+{
+	if (!base)
+		return;
+	uint16_t v = io.in16(en_port(base));
+	v = set ? (uint16_t)(v | AX_PB_PWRBTN_BIT) : (uint16_t)(v & ~AX_PB_PWRBTN_BIT);
+	io.out16(en_port(base), v);
+}
+
+int ax_pwrbtn_core_enable(void)
+{
+	if (!ready)
+		return AX_PB_E_ARGS;
+	/* Presses from before boot are stale: clear them, then enable. */
+	io.out16(sts_port(cfg.pm1a_evt), AX_PB_PWRBTN_BIT);
+	if (cfg.pm1b_evt)
+		io.out16(sts_port(cfg.pm1b_evt), AX_PB_PWRBTN_BIT);
+	en_update(cfg.pm1a_evt, 1);
+	en_update(cfg.pm1b_evt, 1);
+	return AX_PB_OK;
+}
+
+void ax_pwrbtn_core_disable(void)
+{
+	if (!ready)
+		return;
+	en_update(cfg.pm1a_evt, 0);
+	en_update(cfg.pm1b_evt, 0);
+}
+
+int ax_pwrbtn_sci(void)
+{
+	if (!ready)
+		return AX_PB_SCI_NONE;
+	int hit = 0;
+	uint32_t blk[2] = { cfg.pm1a_evt, cfg.pm1b_evt };
+	for (int i = 0; i < 2; i++) {
+		if (!blk[i])
+			continue;
+		if (io.in16(sts_port(blk[i])) & AX_PB_PWRBTN_BIT) {
+			io.out16(sts_port(blk[i]), AX_PB_PWRBTN_BIT);   /* W1C of this bit only */
+			hit = 1;
+		}
+	}
+	if (!hit) {
+		if (++streak >= AX_PB_STORM_LIMIT) {
+			storm = 1;
+			return AX_PB_SCI_STORM;
+		}
+		return AX_PB_SCI_NONE;
+	}
+	streak = 0;
+	__atomic_fetch_add(&pending, 1, __ATOMIC_RELAXED);
+	total++;
+	void (*fn)(void) = handler;
+	if (fn)
+		fn();
+	return AX_PB_SCI_HANDLED;
+}
+
+void ax_power_button_set_handler(void (*fn)(void)) { handler = fn; }
+uint32_t ax_power_button_pending(void) { return pending; }
+uint32_t ax_power_button_take(void) { return __atomic_exchange_n(&pending, 0, __ATOMIC_ACQ_REL); }
+uint32_t ax_power_button_total(void) { return total; }
+int ax_power_button_storm(void) { return storm; }
