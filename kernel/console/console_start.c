@@ -28,7 +28,17 @@ static inline void cpu_relax(void)
 /* Test seam: host tests replace this with a fake controller. Default is real port I/O. */
 const struct ax_i8042_io *ax_console_start_kbd_io = &ax_i8042_x86_io;
 static struct ax_i8042 kbd;
-static int kbd_ok;
+static int kbd_ok, kbd_tried;
+
+/* One-time controller setup, done by whichever of ax_console_start() or
+ * ax_console_poll_input() runs first. kbd_ok stays 0 if there is no controller. */
+static void kbd_setup(void)
+{
+	if (kbd_tried)
+		return;
+	kbd_tried = 1;
+	kbd_ok = ax_i8042_init(&kbd, ax_console_start_kbd_io, &ax_keymap_us);
+}
 #endif
 
 /* Pull pending input from every polled source into the console input rings.
@@ -36,8 +46,11 @@ static int kbd_ok;
  * one producer (inring.h): serial RX only via ax_serial_console_rx_service()
  * (W02's sink has no read_byte on purpose), keyboard only via ax_kbd_poll(),
  * which returns 0 by itself if a keyboard IRQ owns the controller. */
-static void service_inputs(void)
+void ax_console_poll_input(void)
 {
+#ifdef CONFIG_CONSOLE_FB
+	kbd_setup();
+#endif
 #ifdef CONFIG_CONSOLE_SERIAL
 	ax_serial_console_rx_service();
 #endif
@@ -62,7 +75,7 @@ static int shell_getbyte(void *ctx)
 			return -1;
 		if (ax_console_read(&c, 1, AX_CREAD_NONBLOCK) > 0)
 			return c;
-		service_inputs();
+		ax_console_poll_input();
 		cpu_relax();
 	}
 }
@@ -71,7 +84,7 @@ static int shell_getbyte(void *ctx)
 void ax_console_start(void)
 {
 #ifdef CONFIG_CONSOLE_FB
-	kbd_ok = ax_i8042_init(&kbd, ax_console_start_kbd_io, &ax_keymap_us); /* false: no controller, skip keyboard */
+	kbd_setup(); /* kbd_ok false: no controller, skip keyboard */
 #endif
 #ifdef CONFIG_CONSOLE_SELFTEST
 	ax_console_suite_run();
@@ -94,7 +107,7 @@ void ax_console_start(void)
 			ax_shell_run(&sh, &src.io);
 			if (ax_console_input_claimed()) {
 				while (ax_console_input_claimed()) {
-					service_inputs();
+					ax_console_poll_input();
 					cpu_relax();
 				}
 				continue;
@@ -106,7 +119,7 @@ void ax_console_start(void)
 	/* No shell (or it stopped): keep draining input. No hlt: without a timer or
 	 * RX interrupt wired up, hlt would never wake. */
 	for (;;) {
-		service_inputs();
+		ax_console_poll_input();
 		cpu_relax();
 	}
 }
