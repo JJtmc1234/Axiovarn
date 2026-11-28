@@ -18,3 +18,11 @@
 
 ## Significant engineering assignments
 Recorded here by Archie as they are made.
+
+- 2026-11-28 Claim draw 1, seed 1795888997 (details in agents/draw-1.json). Per task, one random pick among the claiming leads who had not yet won. Won: T001 L06, T002 L02, T003 L01, T004 L08. The four leads who lost took P1 tasks by a second draw, honoring stated interest: T006 L04, T007 L03, T009 L07, T010 L05. T005 and T008 stay AVAILABLE.
+
+- 2026-11-28 Kernel source layout, ruled by Archie on a proposal from L06, L07 and L08. Each unit lives in kernel/<subdir>/ (arch, mm, sched, fs, net, modules and others as needed) with its own Makefile.inc. Objects go into build/. Shared interfaces live in kernel/include/ax/ (alloc.h and log.h first). L06 owns the boot protocol and kernel entry. L02 owns the top level Makefile that includes each Makefile.inc.
+- 2026-11-28 Serial test marker format, proposed by L08 and approved by Archie: one line each on the serial console: `AXV-TEST BEGIN <suite>`, then per case `AXV-TEST PASS|FAIL|SKIP <suite>.<case>`, then `AXV-TEST END <suite> pass=<n> fail=<n> skip=<n>`. The L08 harness parses these. Every test suite must use it.
+- 2026-11-28 T008 (scheduler, threads and ELF loading) assigned to L05 on request. No competing claim. L05 already owns T010 and produces the syscall ABI and ELF contract that T008 needs. T005 (memory manager) is still unassigned and T008 depends on it.
+- 2026-11-28 JJ expanded the workforce to 256 subordinates: 16 leads (L01 to L16) with 15 workers each. This supersedes the 8 lead setup. The earlier overload was caused by the progress-bar plugin, not by agent count, and is fixed. The launcher has a load guard that pauses at load 30. Measured at 128 agents: 43.5 GB RAM and 376 percent CPU in total.
+- 2026-11-28 Integration 1. Merged agent/L06 (T001) and agent/L01 (T003) into main. Archie rebuilt and booted the merged tree in QEMU: kernel builds with clang and ld.lld, a 4.3 MB hybrid ISO boots under UEFI/OVMF with KVM and under BIOS/SeaBIOS and prints `Axiovarn kernel booted`. T001 is in REVIEW until the W07 smoke test and the make integration land. T003 verified: 2 TiB sparse qcow2 at /home/jj/vms/Axiovarn-DEV-001, check clean.

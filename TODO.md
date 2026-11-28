@@ -4,22 +4,22 @@ States: AVAILABLE, CLAIMED, IN_PROGRESS, BLOCKED, REVIEW, TESTING, COMPLETED, FA
 
 | ID | Pri | State | Owner | Task |
 |---|---|---|---|---|
-| T001 | P0 | AVAILABLE | | Limine boot of a minimal x86-64 kernel in QEMU/OVMF with serial output (0.0.1) |
-| T002 | P0 | AVAILABLE | | Makefile and Kconfig with defconfig, menuconfig, iso, run, debug, test, clean |
-| T003 | P0 | AVAILABLE | | Create the Axiovarn-DEV-001 QEMU VM and disk, after checking free space |
-| T004 | P0 | AVAILABLE | | Automated QEMU boot test harness with serial log capture |
-| T005 | P1 | AVAILABLE | | Physical memory manager and page tables (0.0.2) |
-| T006 | P1 | AVAILABLE | | IDT, exceptions, APIC and timer (0.0.2) |
-| T007 | P1 | AVAILABLE | | Interactive serial and framebuffer console (0.0.2) |
-| T008 | P1 | AVAILABLE | | Scheduler, threads and ELF loading (0.0.3) |
-| T009 | P1 | AVAILABLE | | VFS and first filesystems (tmpfs, FAT32, ISO 9660, ext4) |
-| T010 | P1 | AVAILABLE | | Port musl libc and a first userspace with a shell |
+| T001 | P0 | REVIEW | L06 | Limine boot of a minimal x86-64 kernel in QEMU/OVMF with serial output (0.0.1) |
+| T002 | P0 | IN_PROGRESS | L02 | Makefile and Kconfig with defconfig, menuconfig, iso, run, debug, test, clean |
+| T003 | P0 | COMPLETED | L01 | Create the Axiovarn-DEV-001 QEMU VM and disk, after checking free space |
+| T004 | P0 | IN_PROGRESS | L08 | Automated QEMU boot test harness with serial log capture |
+| T005 | P1 | CLAIMED | L04 | Physical memory manager and page tables (0.0.2) |
+| T006 | P1 | IN_PROGRESS | L04 | IDT, exceptions, APIC and timer (0.0.2) |
+| T007 | P1 | CLAIMED | L03 | Interactive serial and framebuffer console (0.0.2) |
+| T008 | P1 | CLAIMED | L05 | Scheduler, threads and ELF loading (0.0.3) |
+| T009 | P1 | IN_PROGRESS | L07 | VFS and first filesystems (tmpfs, FAT32, ISO 9660, ext4) |
+| T010 | P1 | CLAIMED | L05 | Port musl libc and a first userspace with a shell |
 | T011 | P2 | AVAILABLE | | Structured JSONL kernel log and dmesg interface |
 | T012 | P2 | AVAILABLE | | Package manager design and logging, stable and dev channels |
 | T013 | P2 | AVAILABLE | | Architecture isolation layer for x86-64, AArch64 and i686 |
 | T014 | P2 | AVAILABLE | | Linux syscall compatibility plan with executable tests |
 | T015 | P2 | AVAILABLE | | Installer design: partitioning, multiboot safety, never erase without authorization |
-| T016 | P2 | AVAILABLE | | Pre-publication audit of the repo for credentials, personal data and license problems |
+| T016 | P2 | CLAIMED | L01 | Pre-publication audit of the repo for credentials, personal data and license problems |
 | T017 | P3 | AVAILABLE | | Review the new docs (ARCHITECTURE, TARGET, PHILOSOPHY) and propose corrections to Archie |
 | T018 | P3 | AVAILABLE | | Wayland, desktop and PipeWire research notes |
 | T019 | P4 | AVAILABLE | | Cross architecture executable translation research |
