@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ax/serial.h>
+#include "../host/nocore.h"   /* constructor: non-dumpable before main (no core dump popups) */
 
 static struct { unsigned short port; unsigned char v; } log_[4096];
 static int nlog, lsr_ready = 1, lsr_reads;
