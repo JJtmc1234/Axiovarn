@@ -139,7 +139,7 @@ static void t_reset(void)
 		fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 		fx_port_set_reset(FX_CUR, 1, modes[k], 50000);
 		CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1);
-		CHECK_EQ(fx_get_stats(FX_CUR)->doorbell_slot, 0);               /* no slot was ever enabled */
+		CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, 0);                  /* no command at all: no slot was ever enabled */
 		CHECK(fx_now_us(FX_CUR) < 5000000);                            /* bounded: not an endless wait */
 		clean(); done(); CHECK_EQ(live, 0);
 	}
@@ -159,7 +159,7 @@ static void t_reset_timing_and_speed(void)
 			printf("MOCK TEST port reports speed id %d after reset (fake xHCI model, not hardware)\n", ids[k]);
 			fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 7, 8, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
 			fx_port_set_speed_after_reset(FX_CUR, 1, ids[k]);
-			CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_get_stats(FX_CUR)->doorbell_slot, 0);
+			CHECK_EQ(bring(), 0); NOINFO(0); CHECK_EQ(n_warn, 1); CHECK_EQ(fx_get_stats(FX_CUR)->cmds_done, 0);
 			clean(); done(); CHECK_EQ(live, 0);
 		}
 	}
