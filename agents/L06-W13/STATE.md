@@ -15,3 +15,11 @@ Plan:
 - Test: QEMU OVMF with a display (not -display none), take a screenshot via QEMU monitor `screendump` and view it; also a headless check that boot still reaches the serial banner. Only report what I actually ran.
 - Risk: before the framebuffer exists nothing is drawn; kernel must not fault if the request is unanswered.
 - Note: I read an older limine.h from another local project only as a reference. The shared header will be W02's vendored one; I will check field names against that.
+
+## L06 approval (plan approved)
+- Paths confirmed: kernel/drivers/fb.c, kernel/drivers/font8x16.c, kernel/include/ax/fb.h, plus kernel/drivers/Makefile.inc (each subdir needs its own, per Archie's ruling). Ask W01 how kernel/Makefile.inc picks up subdirs.
+- W02 adds the framebuffer request to boot.c, only after base boots. Ask W02 then, not before.
+- fb.c takes the Limine framebuffer struct by pointer, no dependency on boot.c internals.
+- Do NOT touch printk. Hook via ax_log_set_sink() in kernel/include/ax/printk.h (W06's).
+- Font header must state the font is original.
+- HOLD on code until base boots.
