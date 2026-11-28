@@ -43,6 +43,7 @@ cache=${AX_CACHE:-$HOME/.cache/axiovarn/host-tests}
 mkdir -p -- "$cache"
 base=$(mktemp -d "$cache/power-q35.XXXXXX")
 qpid=
+# shellcheck disable=SC2329  # invoked indirectly: installed with `trap cleanup EXIT INT TERM` below
 cleanup() {
   [ -n "$qpid" ] && kill -TERM "$qpid" 2>/dev/null || true
   [ "${AXV_KEEP:-0}" = 1 ] && { echo "power-q35-run: keeping $base" >&2; return 0; }
@@ -133,7 +134,7 @@ if [ "$verdict" = 0 ]; then
     reboot-counter)
               [ "$rc" = 0 ] || fail "QEMU exit status $rc, expected 0"
               [ "$nb" = 2 ] || fail "expected 2 boot counter lines (a reset happened), got $nb"
-              c=($(clean | sed -n 's/^power: boot counter \([0-9]*\).*/\1/p'))
+              mapfile -t c < <(clean | sed -n 's/^power: boot counter \([0-9]*\).*/\1/p')
               [ "${#c[@]}" = 2 ] && [ "${c[1]}" -gt "${c[0]}" ] || fail "boot counter did not increase across the reset: ${c[*]:-none}" ;;
     button)   [ "$rc" = 0 ] || fail "QEMU exit status $rc, expected 0 after the button event"
               has 'power: button event' || fail "log shows no 'power: button event' after system_powerdown" ;;

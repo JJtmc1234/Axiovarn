@@ -45,6 +45,7 @@ cache=${AX_CACHE:-$HOME/.cache/axiovarn/host-tests}
 mkdir -p -- "$cache"
 base=$(mktemp -d "$cache/xhci-q35.XXXXXX")
 qpid=
+# shellcheck disable=SC2329  # invoked indirectly: installed with `trap cleanup EXIT INT TERM` below
 cleanup() {
   [ -n "$qpid" ] && kill -TERM "$qpid" 2>/dev/null || true
   [ "${AXV_KEEP:-0}" = 1 ] && { echo "xhci-q35-run: keeping $base" >&2; return 0; }
@@ -56,7 +57,7 @@ mkdir -p -- "$AXV_RUN_DIR"
 log=$AXV_RUN_DIR/serial.log
 extra=()
 if [ "$mode" != none ]; then
-  extra=(-device qemu-xhci,id=xhci0)
+  extra=(-device "qemu-xhci,id=xhci0")
   for d in ${AXV_XHCI_DEVICES:-usb-kbd}; do extra+=(-device "$d,bus=xhci0.0"); done
 fi
 clean() { tr -d '\r' 2>/dev/null <"$log" || true; }
