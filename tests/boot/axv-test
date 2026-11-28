@@ -147,7 +147,11 @@ def judge_case(case, jr, parse):
     if rc not in (0, 124, 126):
         return _result(case, "harness_error",
                        "supervisor/runner harness error (exit %s)" % rc, **kw)
-    if rc == 124:
+    want = len(getattr(case, "expect_suites", None) or []) or 1
+    done = sum(1 for v in suites.values() if v["complete"])
+    # Guests idle in hlt after END, so a timeout with every expected suite
+    # already ended is judged from the log, not reported as a timeout.
+    if rc == 124 and done < want:
         return _result(case, "timeout", "timed out after %ss" % case.timeout, **kw)
     if rc == 126:
         return _result(case, "crash", "guest crashed or reset-looped (126)", **kw)
