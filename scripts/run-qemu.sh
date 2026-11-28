@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/run-qemu.sh: boot build/axiovarn.iso in QEMU with OVMF (UEFI). Owner: L06-W04.
-# Never touches a physical disk. The only drive is the ISO, read-only.
+# Never touches a physical disk. The only drives are OVMF_CODE (readonly pflash), a temp
+# copy of OVMF_VARS and the ISO (readonly cdrom). Extra QEMU args are default-deny.
 set -u
 
 usage() {
@@ -9,44 +10,115 @@ Usage: scripts/run-qemu.sh [options] [-- extra-qemu-args...]
 
   --iso PATH          ISO to boot (default: $ISO or build/axiovarn.iso)
   --serial stdio      serial on this terminal (default)
-  --serial-file PATH  serial written to PATH (file is truncated)
-  --display none      no window (alias: --headless). This is now always on: agents never open GUI windows.
+  --serial-file PATH  serial written to PATH (truncated). PATH must resolve under
+                      $BUILD (default build/) or ~/.cache/axiovarn/, never /dev, never /tmp.
+  --headless          accepted no-op. QEMU ALWAYS runs with -display none: this script
+  --display none      never opens a window (project rule). Same no-op alias.
   --debug             add -s -S: gdb stub on tcp::1234, CPU halted until gdb connects
   --no-kvm            force TCG even if /dev/kvm is usable
   --no-debug-exit     omit the isa-debug-exit device
   -h, --help          this text
 
 Environment overrides (defaults in brackets):
-  ISO [build/axiovarn.iso]   QEMU [qemu-system-x86_64]
+  ISO [build/axiovarn.iso]   QEMU [qemu-system-x86_64]   BUILD [build]
+  AX_CACHE [~/.cache/axiovarn/run-qemu]  holds the temp OVMF VARS copy (stale ones over
+    1 day are deleted at start). Writable roots: $BUILD, ~/.cache/axiovarn, $AX_CACHE.
   OVMF_CODE [/usr/share/edk2/x64/OVMF_CODE.4m.fd]
   OVMF_VARS [/usr/share/edk2/x64/OVMF_VARS.4m.fd]  (template only; a temp copy is used)
-  MEM [256M]   SMP [1]   GDB_PORT [1234]   QEMU_EXTRA (extra args, same checks as --)
+  MEM [256M]   SMP [1]   GDB_PORT [1234]   QEMU_EXTRA (extra args, same whitelist as --)
 
-Exit status: QEMU's own. The guest writes value N to I/O port 0xf4 (isa-debug-exit)
-and QEMU exits with (N << 1) | 1, so a guest "pass" of 0x10 gives 33. Plain exit 0
-means QEMU quit normally (eg. killed by timeout gives 124/143 from the caller).
-Script errors exit 64 (usage) or 66 (missing input file).
+Extra QEMU args (after -- or in QEMU_EXTRA) are default-deny. Allowed only:
+  -no-reboot -no-shutdown -s -S
+  -m N[M|G]   -smp N   -cpu NAME   -d LOGITEMS   -monitor none
+  -D FILE (resolves under the writable roots above)
+  -device TYPE[,opts] with TYPE in isa-debug-exit virtio-rng-pci qemu-xhci usb-kbd
+      usb-mouse e1000 virtio-net-pci (opts: letters digits _ . , = : - only, no / or quotes)
+Everything else (-drive -hda -blockdev -cdrom -fd* -kernel -initrd -chardev -pidfile
+-object -netdev -display -vga -vnc -spice -nographic, positional images, long --forms)
+is refused. -serial stdio works with -display none (QEMU keeps the terminal as serial).
+
+Exit status: QEMU's own. The guest writes value N to I/O port 0xf4 (isa-debug-exit,
+iobase=0xf4 iosize=4, so outl) and QEMU exits with (N << 1) | 1:
+  33  guest pass  (N = 0x10, AX_EXIT_PASS)
+  35  guest fail  (N = 0x11, AX_EXIT_FAIL)
+  1   guest wrote 0. NOT a pass.
+Confirmed on real boots: 0x10 -> 33, 0x11 -> 35, 0x00 -> 1. Plain exit 0 means QEMU
+quit normally. A caller's timeout gives 124. SIGTERM or SIGINT sent to this script
+stops QEMU and exits 143 or 130. The port 0xf4 write only works under QEMU with the
+isa-debug-exit device; the kernel cannot tell QEMU from hardware, so only test builds
+should use it.
+Script errors exit 64 (usage or refused argument) or 66 (missing input file) or 70.
 USAGE
 }
 
-die() { echo "run-qemu: $*" >&2; exit "${2:-64}"; }
+die() { echo "run-qemu: $1" >&2; exit "${2:-64}"; }
 
 ISO=${ISO:-build/axiovarn.iso}
 QEMU=${QEMU:-qemu-system-x86_64}
+BUILD=${BUILD:-build}
+AX_CACHE=${AX_CACHE:-$HOME/.cache/axiovarn/run-qemu}
 OVMF_CODE=${OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.4m.fd}
 OVMF_VARS=${OVMF_VARS:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}
 MEM=${MEM:-256M}
 SMP=${SMP:-1}
 GDB_PORT=${GDB_PORT:-1234}
-serial=stdio serial_file= display=none debug=0 kvm=auto debug_exit=1
+serial=stdio serial_file= debug=0 kvm=auto debug_exit=1
 extra=()
 
-# Never let a block device path through, from any source.
-check_arg() {
-  case "$1" in
-    *=/dev/*|/dev/*|*file=/dev/*|*nvme*|*/dev/sd*|*/dev/vd*|*/dev/disk*)
-      die "refusing argument that references a device: $1";;
+# Resolve symlinks and . .. // . Works for paths that do not exist yet.
+rp() { realpath -m -- "$1" 2>/dev/null; }
+
+# Reads (ISO, OVMF): refuse anything that resolves into /dev or is a device node.
+reject_device() {
+  local r; r=$(rp "$1") || die "cannot resolve path: $1"
+  case $r in /dev|/dev/*|/proc/*|/sys/*) die "refusing device path: $1 (resolves to $r)";; esac
+  if [ -b "$r" ] || [ -c "$r" ]; then die "refusing device node: $1"; fi
+}
+
+# Writes (--serial-file, -D): must resolve under $BUILD, ~/.cache/axiovarn or $AX_CACHE.
+BUILD_R=$(rp "$BUILD"); CACHE_R=$(rp "$AX_CACHE"); CACHE_ROOT_R=$(rp "$HOME/.cache/axiovarn")
+safe_write_path() {
+  local r; r=$(rp "$1") || die "cannot resolve path: $1"
+  case $r in
+    "$BUILD_R"/*|"$CACHE_ROOT_R"/*|"$CACHE_R"/*) ;;
+    *) die "refusing write path outside $BUILD_R and $CACHE_ROOT_R: $1 (resolves to $r)";;
   esac
+  case $r in /dev/*|/proc/*|/sys/*) die "refusing device path: $1";; esac
+  if [ -b "$r" ] || [ -c "$r" ] || [ -p "$r" ] || [ -S "$r" ]; then die "refusing special file: $1"; fi
+  [ -d "$r" ] && die "refusing directory: $1"
+  return 0
+}
+
+# Default-deny filter for extra QEMU args. Fills $extra_ok.
+extra_ok=()
+filter_extra() {
+  local a v t
+  while [ $# -gt 0 ]; do
+    a=$1; shift
+    case $a in
+      -no-reboot|-no-shutdown|-s|-S) extra_ok+=("$a");;
+      -m|-smp|-cpu|-d|-D|-monitor|-device)
+        [ $# -ge 1 ] || die "$a needs a value"
+        v=$1; shift
+        case $a in
+          -m)   [[ $v =~ ^[0-9]+[MG]?$ ]] || die "refused -m value: $v";;
+          -smp) [[ $v =~ ^[0-9]+$ ]] || die "refused -smp value: $v";;
+          -cpu) [[ $v =~ ^[A-Za-z0-9_.,=+-]+$ ]] || die "refused -cpu value: $v";;
+          -d)   [[ $v =~ ^[a-z0-9_,]+$ ]] || die "refused -d value: $v";;
+          -D)   safe_write_path "$v";;
+          -monitor) [ "$v" = none ] || die "refused -monitor value: $v (only none)";;
+          -device)
+            [[ $v =~ ^[A-Za-z0-9_.,=:-]+$ ]] || die "refused -device value: $v"
+            t=${v%%,*}
+            case $t in
+              isa-debug-exit|virtio-rng-pci|qemu-xhci|usb-kbd|usb-mouse|e1000|virtio-net-pci) ;;
+              *) die "refused -device type: $t";;
+            esac;;
+        esac
+        extra_ok+=("$a" "$v");;
+      *) die "refused extra QEMU argument: $a";;
+    esac
+  done
 }
 
 while [ $# -gt 0 ]; do
@@ -57,8 +129,8 @@ while [ $# -gt 0 ]; do
       serial=stdio; serial_file=; shift 2;;
     --serial-file) [ $# -ge 2 ] || die "--serial-file needs a value"; serial=file; serial_file=$2; shift 2;;
     --display) [ $# -ge 2 ] || die "--display needs a value"
-      [ "$2" = none ] || die "--display takes only 'none'"; display=none; shift 2;;
-    --headless) display=none; shift;;
+      [ "$2" = none ] || die "--display takes only 'none' (this script never opens a window)"; shift 2;;
+    --headless) shift;;
     --debug) debug=1; shift;;
     --no-kvm) kvm=off; shift;;
     --no-debug-exit) debug_exit=0; shift;;
@@ -67,11 +139,15 @@ while [ $# -gt 0 ]; do
     *) usage >&2; die "unknown option: $1";;
   esac
 done
-# shellcheck disable=SC2206
-[ -n "${QEMU_EXTRA:-}" ] && extra+=($QEMU_EXTRA)
-for a in "${extra[@]+"${extra[@]}"}"; do check_arg "$a"; done
-check_arg "$ISO"; check_arg "$OVMF_CODE"; check_arg "$OVMF_VARS"
-[ -n "$serial_file" ] && check_arg "$serial_file"
+# QEMU_EXTRA is split on whitespace only. Quotes are not interpreted, so quoted
+# tokens fail the value checks below.
+if [ -n "${QEMU_EXTRA:-}" ]; then
+  # shellcheck disable=SC2206
+  qe=($QEMU_EXTRA); extra+=("${qe[@]}")
+fi
+filter_extra "${extra[@]+"${extra[@]}"}"
+reject_device "$ISO"; reject_device "$OVMF_CODE"; reject_device "$OVMF_VARS"
+[ "$serial" = file ] && safe_write_path "$serial_file"
 
 command -v "$QEMU" >/dev/null 2>&1 || die "QEMU not found: $QEMU" 66
 [ -f "$ISO" ]       || die "ISO not found: $ISO (build it with scripts/mkiso.sh)" 66
@@ -87,11 +163,17 @@ if [ "$kvm" = auto ]; then
   fi
 fi
 
-vars=$(mktemp "${TMPDIR:-/tmp}/axiovarn-ovmf-vars.XXXXXX") || die "mktemp failed" 70
+mkdir -p -- "$CACHE_R" || die "cannot create $CACHE_R" 70
+find "$CACHE_R" -maxdepth 1 -type f -name 'ovmf-vars.*' -mtime +0 -delete 2>/dev/null
+vars=$(mktemp "$CACHE_R/ovmf-vars.XXXXXX") || die "mktemp failed" 70
+pid=
+sig=0
 cleanup() { rm -f -- "$vars"; }
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# Forward TERM/INT to QEMU and remember which one came. The wait loop below then ends.
+on_sig() { sig=$1; [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null; }
+trap 'on_sig 143' TERM
+trap 'on_sig 130' INT
 cp -- "$OVMF_VARS" "$vars" || die "cannot copy OVMF_VARS" 70
 
 args=(-machine q35 -m "$MEM" -smp "$SMP" -no-reboot
@@ -102,14 +184,24 @@ args=(-machine q35 -m "$MEM" -smp "$SMP" -no-reboot
 if [ "$kvm" = on ]; then args+=(-accel kvm -cpu host); else args+=(-accel tcg -cpu max); fi
 case $serial in
   stdio) args+=(-serial stdio);;
-  file)  args+=(-serial "file:$serial_file");;
+  file)  args+=(-serial "file:$(rp "$serial_file")");;
 esac
-args+=(-display none)  # always headless, a GUI window steals JJ's focus
+args+=(-display none)   # always: this script never opens a window
 [ "$debug_exit" = 1 ] && args+=(-device isa-debug-exit,iobase=0xf4,iosize=0x04)
 [ "$debug" = 1 ] && args+=(-gdb "tcp::$GDB_PORT" -S)
-args+=("${extra[@]+"${extra[@]}"}")
+args+=("${extra_ok[@]+"${extra_ok[@]}"}")
 
 echo "run-qemu: accel=$([ "$kvm" = on ] && echo kvm || echo tcg) iso=$ISO" >&2
-# Not exec, so the trap removes the temp VARS copy.
-"$QEMU" "${args[@]}"
-exit $?
+# Background + wait so a signal sent to this script alone still reaches QEMU, and the
+# EXIT trap removes the temp VARS copy. <&0 keeps the terminal for -serial stdio.
+"$QEMU" "${args[@]}" <&0 &
+pid=$!
+rc=
+while [ -z "$rc" ]; do
+  wait "$pid"; r=$?
+  # wait returns >128 when interrupted by a trapped signal while the child still runs.
+  if kill -0 "$pid" 2>/dev/null; then continue; fi
+  rc=$r
+done
+[ "$sig" -ne 0 ] && exit "$sig"
+exit "$rc"
