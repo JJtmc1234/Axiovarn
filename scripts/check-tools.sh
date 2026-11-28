@@ -95,6 +95,9 @@ check_tool() {
                 printf 'optional %s  %s hung: "--version" did not finish in %ss\n' "$name" "$path" "$TIMEOUT_SECS"
                 optional_missing="$optional_missing $name"
             fi
+        elif [ "$VER_RC" -ne 0 ]; then
+            # found but "--version" failed: some tools have odd version flags, so only a note
+            say "ok       $name  $path  (found, version query failed, exit $VER_RC)"
         else
             say "ok       $name  $path${VER_LINE:+  ($VER_LINE)}"
         fi
