@@ -1,2 +1,2 @@
 # L08-W11 HANDOFF
-Nothing in progress. No work done yet. Awaiting assignment from L08.
+Nothing in progress. Awaiting assignment from L08 (L08 claimed T004, boot test harness).
