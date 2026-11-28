@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# QEMU test: timer interrupts taken in ring 3 (T008, L05-W12). Builds under ~/.cache/axiovarn/L05-W12 (never /tmp).
+# QEMU test: timer interrupts taken in ring 3 (T008, L05-W12). Scratch under $AX_TMP or ~/.cache/axiovarn (never /tmp, see below).
 # Needs clang, ld.lld, xorriso, limine, qemu, OVMF, KVM (-cpu host for x2APIC, as W09's preempt test).
 #   tests/qemu/usermode-int.sh             pass = QEMU rc 33 and a PASS line
 #   tests/qemu/usermode-int.sh --negative  negative control: the tick hook corrupts the saved user r12; must report FAIL, rc 35
@@ -14,9 +14,15 @@ mode=run; DEFS=-DAX_USERMODE_INTTEST
 [ "${1:-}" = --negative-nocli ] && { mode=nocli; DEFS="$DEFS -DAX_USERMODE_TEST_NO_CLI"; }
 [ "${1:-}" = --negative-nocli-enter ] && { mode=nocli; DEFS="$DEFS -DAX_USERMODE_TEST_NO_ENTER_CLI"; }
 [ -n "${1:-}" ] && [ "$1" != --negative-nocli-enter ] && [ "$1" != --negative ] && [ "$1" != --negative-oldstar ] && [ "$1" != --negative-nocli ] && { echo "usage: $0 [--negative|--negative-oldstar|--negative-nocli|--negative-nocli-enter]" >&2; exit 64; }
-B=${BUILD_DIR:-$HOME/.cache/axiovarn/${AGENT_ID:-L05-W12}/int-$mode}
-rm -rf "$B"; mkdir -p "$B"
-make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf"
+# Scratch: a fresh private `mktemp -d` under $AX_TMP (else ~/.cache/axiovarn), removed on EXIT/INT/TERM (KEEP=1 keeps it).
+# A caller-given BUILD_DIR is only USED: it is never deleted (the files built into it are overwritten; make -B rebuilds
+# everything because objects do not depend on CFLAGS). No per-agent default directories.
+ROOT=${AX_TMP:-$HOME/.cache/axiovarn}; mkdir -p "$ROOT"
+if [ -n "${BUILD_DIR:-}" ]; then B=$BUILD_DIR; OWN=""; mkdir -p "$B"
+else B=$(mktemp -d "$ROOT/usermode-int.XXXXXX"); OWN=$B; fi
+cleanup() { if [ -n "$OWN" ]; then if [ "${KEEP:-0}" = 1 ]; then echo "kept: $OWN"; else rm -rf "$OWN"; fi; fi; }
+trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+make -s -B -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf"
 KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" BUILD="$B" scripts/mkiso.sh >"$B/mkiso.log" 2>&1 || { cat "$B/mkiso.log"; exit 1; }
 rc=0
 TMPDIR="$B" ISO="$B/axiovarn.iso" BUILD="$B" timeout ${QEMU_TIMEOUT:-60} scripts/run-qemu.sh --headless --serial-file "$B/serial.log" 2>/dev/null || rc=$?

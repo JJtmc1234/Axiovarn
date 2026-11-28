@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # QEMU test: ring 3 + SYSCALL/SYSRET + fault-fixup copy + fork-child resume (T008, L05-W12).
-# Builds into build/ut*/ only; QEMU's OVMF vars temp file goes to ~/.cache/axiovarn/L05-W12 (never /tmp).
+# Builds into build/ut*/ only; QEMU's OVMF vars temp file goes to a private mktemp dir under $AX_TMP or ~/.cache/axiovarn (never /tmp), removed on exit.
 # Needs the dependency headers (ax/gdt.h from L04, ax/syscall*.h from W01/W10 rev 3+) in the tree.
 #   tests/qemu/usermode.sh                pass = exit code 33 (isa-debug-exit 0x10) and no AXV-TEST FAIL
 #   tests/qemu/usermode.sh --negative     negative control: a faulting kernel load with no fixup entry must
@@ -17,7 +17,12 @@ case "${1:-}" in
   "") ;;
   *) echo "usage: $0 [--negative|--negative-fork]" >&2; exit 64;;
 esac
-export TMPDIR="$HOME/.cache/axiovarn/L05-W12"; mkdir -p "$TMPDIR"
+# QEMU/OVMF temp files: a fresh private `mktemp -d` under $AX_TMP (else ~/.cache/axiovarn), removed on EXIT/INT/TERM. A caller's
+# AX_TMP is only a parent and is never deleted; no per-agent default directory. The build tree build/ut*/ is repo-local.
+ROOT=${AX_TMP:-$HOME/.cache/axiovarn}; mkdir -p "$ROOT"
+T=$(mktemp -d "$ROOT/usermode.XXXXXX")
+trap 'rm -rf "$T"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+export TMPDIR="$T"
 mkdir -p "$B"; rm -f "$B"/kobj/arch/x86_64/usermode_selftest.o
 make -s -f kernel/Makefile.inc BUILD="$B" CFLAGS="$DEFS" LDFLAGS=--wrap=kmain "$B/kernel.elf"
 KERNEL="$B/kernel.elf" OUT="$B/axiovarn.iso" scripts/mkiso.sh >/dev/null 2>&1

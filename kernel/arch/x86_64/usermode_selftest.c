@@ -244,6 +244,7 @@ static ax_sysret_t test_dispatch(ax_syscall_frame_t *f)
 		return 0;
 	case 1: {
 		const char *p = (const char *)(uintptr_t)f->arg[1];
+		/* direct deref: test scaffolding on a mapped pointer, not a production path */
 		printk("AXV-TEST user write: ");
 		for (uint64_t i = 0; i < f->arg[2]; i++) printk("%c", p[i]);
 		return (ax_sysret_t)f->arg[2];
