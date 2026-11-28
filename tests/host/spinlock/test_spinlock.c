@@ -26,7 +26,7 @@ uint64_t ax_spin_hook_irq_save(void) { uint64_t f = fake_if; fake_if = 0; irq_sa
 void ax_spin_hook_irq_restore(uint64_t f) { irq_restores++; if (f & 0x200) fake_if = 0x200; }
 
 #ifdef AX_SPIN_DEBUG
-static jmp_buf dl_jmp; static int dl_hits; static const struct ax_spinlock *dl_lock;
+static jmp_buf dl_jmp; __attribute__((unused)) static int dl_hits; __attribute__((unused)) static const struct ax_spinlock *dl_lock;
 void ax_spin_deadlock(const struct ax_spinlock *l) { dl_hits++; dl_lock = l; longjmp(dl_jmp, 1); }
 #endif
 
@@ -81,6 +81,19 @@ static void *fair_thread(void *arg)
 static void wait_next(uint32_t want)
 {
     while (__atomic_load_n(&fl.next, __ATOMIC_ACQUIRE) != want) sched_yield();
+}
+#endif
+
+#ifdef T_DBG
+/* The debug owner is the return address of the function CONTAINING the lock call (the helpers are
+ * always_inline), not the call site: documented in the header, checked here. */
+__attribute__((noinline)) static uintptr_t owner_hint(struct ax_spinlock *l, uintptr_t *my_ret)
+{
+    *my_ret = (uintptr_t)__builtin_return_address(0);
+    ax_spin_lock(l);
+    uintptr_t o = l->dbg_owner;
+    ax_spin_unlock(l);
+    return o;
 }
 #endif
 
@@ -193,6 +206,11 @@ int main(void)
     CHECK(ax_spin_trylock(&l) == 1 && l.dbg_owner != 0);
     CHECK(ax_spin_trylock(&l) == 0);
     ax_spin_unlock(&l);
+    {
+        struct ax_spinlock h = AX_SPINLOCK_INIT; uintptr_t mine = 0;
+        uintptr_t o = owner_hint(&h, &mine);
+        CHECK(o != 0 && o == mine);             /* enclosing function's return address, as documented */
+    }
 
 #elif defined(T_NEG)
     suite_ = "spinlock_neg";

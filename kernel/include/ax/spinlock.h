@@ -12,6 +12,14 @@
  *                        watchdog: after AX_SPIN_LIMIT spins (default 1<<28) in SMP
  *                        builds it calls ax_spin_deadlock(lock), which the kernel must
  *                        provide (noreturn, prints the lock address, panics).
+ *                        Debug owner: dbg_owner is non-zero while the lock is held and 0
+ *                        when free. Its value is __builtin_return_address(0) of the
+ *                        function that CONTAINS the lock call (the lock helpers are
+ *                        always_inline), a hint for a debugger, not the call site, and
+ *                        not a CPU id. So ax_spin_assert_held() only means "held by
+ *                        SOMEONE", not "held by this CPU". Accesses are relaxed atomics
+ *                        in SMP builds. A per-CPU owner id can replace it once percpu.h
+ *                        lands.
  *                        struct ax_spinlock has a different size with AX_SPIN_DEBUG:
  *                        every translation unit of one build must agree.
  *   AX_HOST_TEST         the interrupt flag helpers are replaced by hooks the test
@@ -71,7 +79,7 @@ struct ax_spinlock {
     uint32_t next;   /* next ticket to hand out */
     uint32_t owner;  /* ticket now being served */
 #ifdef AX_SPIN_DEBUG
-    uintptr_t dbg_owner;  /* return address of the current holder's lock call, 0 if free */
+    uintptr_t dbg_owner;  /* non-zero while held; see "debug owner" in the header comment */
 #endif
 };
 
@@ -111,8 +119,17 @@ AX_SPIN_INLINE void ax_spin_relax(void)
 #endif
 }
 
-/* Non-zero value identifying the caller of lock/trylock (debug owner). */
+/* Non-zero debug owner hint; see "Debug owner" above. */
 #define AX_SPIN_CALLER() ((uintptr_t)__builtin_return_address(0) ? (uintptr_t)__builtin_return_address(0) : 1)
+#ifdef AX_SPIN_DEBUG
+#if AX_ARCH_ENABLE_SMP
+#define AX_SPIN_DBG_GET(l)    __atomic_load_n(&(l)->dbg_owner, __ATOMIC_RELAXED)
+#define AX_SPIN_DBG_SET(l, v) __atomic_store_n(&(l)->dbg_owner, (v), __ATOMIC_RELAXED)
+#else
+#define AX_SPIN_DBG_GET(l)    ((l)->dbg_owner)
+#define AX_SPIN_DBG_SET(l, v) ((l)->dbg_owner = (v))
+#endif
+#endif
 #define AX_SPIN_COMPILER_BARRIER() __asm__ volatile("" : : : "memory")
 
 AX_SPIN_INLINE void ax_spin_init(struct ax_spinlock *l)
@@ -120,7 +137,7 @@ AX_SPIN_INLINE void ax_spin_init(struct ax_spinlock *l)
     l->next = 0;
     l->owner = 0;
 #ifdef AX_SPIN_DEBUG
-    l->dbg_owner = 0;
+    AX_SPIN_DBG_SET(l, 0);
 #endif
 }
 
@@ -141,12 +158,12 @@ AX_SPIN_INLINE void ax_spin_lock(struct ax_spinlock *l)
 #else
     (void)l;
 #ifdef AX_SPIN_DEBUG
-    if (l->dbg_owner) ax_spin_deadlock(l);  /* UP: re-locking a held lock can only deadlock */
+    if (AX_SPIN_DBG_GET(l)) ax_spin_deadlock(l);  /* UP: re-locking a held lock can only deadlock */
 #endif
     AX_SPIN_COMPILER_BARRIER();
 #endif
 #ifdef AX_SPIN_DEBUG
-    l->dbg_owner = AX_SPIN_CALLER();
+    AX_SPIN_DBG_SET(l, AX_SPIN_CALLER());
 #endif
 }
 
@@ -161,12 +178,12 @@ AX_SPIN_INLINE int ax_spin_trylock(struct ax_spinlock *l)
 #else
     (void)l;
 #ifdef AX_SPIN_DEBUG
-    if (l->dbg_owner) return 0;
+    if (AX_SPIN_DBG_GET(l)) return 0;
 #endif
     AX_SPIN_COMPILER_BARRIER();
 #endif
 #ifdef AX_SPIN_DEBUG
-    l->dbg_owner = AX_SPIN_CALLER();
+    AX_SPIN_DBG_SET(l, AX_SPIN_CALLER());
 #endif
     return 1;
 }
@@ -174,8 +191,8 @@ AX_SPIN_INLINE int ax_spin_trylock(struct ax_spinlock *l)
 AX_SPIN_INLINE void ax_spin_unlock(struct ax_spinlock *l)
 {
 #ifdef AX_SPIN_DEBUG
-    if (!l->dbg_owner) ax_spin_deadlock(l);  /* unlock of a lock that is not held */
-    l->dbg_owner = 0;
+    if (!AX_SPIN_DBG_GET(l)) ax_spin_deadlock(l);  /* unlock of a lock that is not held */
+    AX_SPIN_DBG_SET(l, 0);
 #endif
 #if AX_ARCH_ENABLE_SMP
     /* Only the holder writes owner, so a relaxed read of our own value is enough. */
@@ -186,11 +203,12 @@ AX_SPIN_INLINE void ax_spin_unlock(struct ax_spinlock *l)
 #endif
 }
 
-/* Debug only: panics if the lock is not held. No-op without AX_SPIN_DEBUG. */
+/* Debug only: reports (ax_spin_deadlock) if NO ONE holds the lock; it cannot tell which CPU
+ * holds it. No-op without AX_SPIN_DEBUG. */
 AX_SPIN_INLINE void ax_spin_assert_held(const struct ax_spinlock *l)
 {
 #ifdef AX_SPIN_DEBUG
-    if (!l->dbg_owner) ax_spin_deadlock(l);
+    if (!AX_SPIN_DBG_GET(l)) ax_spin_deadlock(l);
 #else
     (void)l;
 #endif
