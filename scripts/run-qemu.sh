@@ -10,7 +10,7 @@ Usage: scripts/run-qemu.sh [options] [-- extra-qemu-args...]
   --iso PATH          ISO to boot (default: $ISO or build/axiovarn.iso)
   --serial stdio      serial on this terminal (default)
   --serial-file PATH  serial written to PATH (file is truncated)
-  --display none      no window (alias: --headless). Default is the QEMU window.
+  --display none      no window (alias: --headless). This is now always on: agents never open GUI windows.
   --debug             add -s -S: gdb stub on tcp::1234, CPU halted until gdb connects
   --no-kvm            force TCG even if /dev/kvm is usable
   --no-debug-exit     omit the isa-debug-exit device
@@ -38,7 +38,7 @@ OVMF_VARS=${OVMF_VARS:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}
 MEM=${MEM:-256M}
 SMP=${SMP:-1}
 GDB_PORT=${GDB_PORT:-1234}
-serial=stdio serial_file= display= debug=0 kvm=auto debug_exit=1
+serial=stdio serial_file= display=none debug=0 kvm=auto debug_exit=1
 extra=()
 
 # Never let a block device path through, from any source.
@@ -104,7 +104,7 @@ case $serial in
   stdio) args+=(-serial stdio);;
   file)  args+=(-serial "file:$serial_file");;
 esac
-[ -n "$display" ] && args+=(-display none)
+args+=(-display none)  # always headless, a GUI window steals JJ's focus
 [ "$debug_exit" = 1 ] && args+=(-device isa-debug-exit,iobase=0xf4,iosize=0x04)
 [ "$debug" = 1 ] && args+=(-gdb "tcp::$GDB_PORT" -S)
 args+=("${extra[@]+"${extra[@]}"}")
