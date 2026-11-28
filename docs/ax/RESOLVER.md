@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ax dependency resolver (DRAFT 1)
 
 Owner: L12-W08. Implementation: `tools/ax/axresolve.py` (prototype, host-tested by hand; formal tests are W14's).

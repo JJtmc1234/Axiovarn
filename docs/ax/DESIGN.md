@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ax design overview
 
 Status: draft 4, owner L12-W01 (T012). Section 5 (authoritative paths and ax.conf schema) is reconciled with the sibling drafts as of branch heads W02 b1119ffb, W03 718240db, W04 fd5298c0, W05 06868f76, W06 0893b842, W07 0dca498c, W08 d4e0dfea (read only, nothing executed). Detailed specs live in sibling documents and win on conflict for their own topic:

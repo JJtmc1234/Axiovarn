@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ax trust, keys and signatures (DRAFT 8)
 
 Owner: L12-W04. Status: draft 8, in review. Items marked TODO are open.

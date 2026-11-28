@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ax logging: JSONL transaction log
 
 Status: draft 2 (L12-W05), reconciled with TRANSACTIONS.md, CONFIG-SNAPSHOTS.md (3d3f9fdd), UPDATES.md (e89c6095), FORMAT.md (8e8a2810), TRUST.md (49d51078). Schema `v` is still 1: draft 2 only adds events and fields, as the compatibility rule allows. Tool author: W12 (`tools/ax/axlog.py`). Transaction semantics: see TRANSACTIONS.md.

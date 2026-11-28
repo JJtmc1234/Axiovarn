@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT -->
 # ax package format (FORMAT.md)
 
 Status: DRAFT 2 (rulings of L12 after W15 review applied, open points in section 8), owner L12-W02, task T012. Consumers: axmeta (W09), axpkg (W10), tests (W13).
