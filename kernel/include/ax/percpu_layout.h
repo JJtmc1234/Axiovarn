@@ -30,7 +30,9 @@
 #define AX_PERCPU_SLICE_LEFT     72 /* u64 */
 #define AX_PERCPU_LAST_SWITCHES  80 /* u64 */
 #define AX_PERCPU_TOTAL_SWITCHES 88 /* u64 */
-#define AX_PERCPU_SCHED_SIZE     64 /* the whole line; bytes 96..127 are reserved for L05 */
+#define AX_PERCPU_PENDING_UNLOCK 96 /* ptr  lock handed across ax_ctx_switch; the new context releases it with ax_spin_unlock */
+#define AX_PERCPU_SAVED_IRQ_FLAGS 104 /* u64 saved rflags/irq state for that hand-off */
+#define AX_PERCPU_SCHED_SIZE     64 /* the whole line; bytes 112..127 are reserved for L05 */
 
 /* cache line 2: run queue on its own line (unused while W08 keeps one global queue) */
 #define AX_PERCPU_RQ           128

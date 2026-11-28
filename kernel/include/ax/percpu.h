@@ -81,7 +81,9 @@ struct ax_percpu {
 	uint64_t slice_left;
 	uint64_t last_switches;
 	uint64_t total_switches;
-	uint8_t  sched_reserved[32];
+	void    *pending_unlock;
+	uint64_t saved_irq_flags;
+	uint8_t  sched_reserved[16];
 	/* line 2 */
 	void    *rq_head;
 	void    *rq_tail;
@@ -125,7 +127,9 @@ AX_PERCPU_PIN(tlb_addr, AX_PERCPU_TLB_ADDR);
 AX_PERCPU_PIN(tlb_npages, AX_PERCPU_TLB_NPAGES);
 AX_PERCPU_PIN(tlb_root, AX_PERCPU_TLB_ROOT);
 AX_PERCPU_PIN(reserved1, AX_PERCPU_RESERVED1);
-AX_PERCPU_PIN(sched_reserved, AX_PERCPU_SCHED + 32);
+AX_PERCPU_PIN(pending_unlock, AX_PERCPU_PENDING_UNLOCK);
+AX_PERCPU_PIN(saved_irq_flags, AX_PERCPU_SAVED_IRQ_FLAGS);
+AX_PERCPU_PIN(sched_reserved, AX_PERCPU_SCHED + 48);
 AX_PERCPU_PIN(rq_reserved, AX_PERCPU_RQ + 32);
 _Static_assert(AX_PERCPU_SCHED == AX_PERCPU_IDLE && AX_PERCPU_RQ == AX_PERCPU_RQ_HEAD, "line starts");
 _Static_assert(AX_PERCPU_SCHED_SIZE == 64 && AX_PERCPU_RQ_SIZE == 64 && AX_PERCPU_RQ - AX_PERCPU_SCHED == AX_PERCPU_SCHED_SIZE, "sched/rq lines");
