@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: MIT
+# fp01.expect: expected "V <case> <raw bits>" lines for fp01.c, then "END fp01".
+# Scope: this tests QEMU's TCG and our harness, not any Axiovarn translator.
+# Provenance of the values:
+#  - Ordinary IEEE 754 results (add, sub, mul, div, sqrt, float<->double conversion, rounding to
+#    integral) were computed with the host's own IEEE double arithmetic in Python (x86-64 hardware,
+#    independent of QEMU's softfloat) and, for the float cases, by rounding the double result to
+#    binary32 (exact for + - * / sqrt, since double has more than 2p+2 bits). [computed, host-checked]
+#  - The fused multiply-add case was derived by hand and checked with exact Python Fractions: a=1+2^-52 (0x3FF0000000000001), b=1-2^-53 (0x3FEFFFFFFFFFFFFF, one ulp below 1), c=-1. a*b-1 = 2^-53-2^-105 exactly, which is 0x3C9FFFFFFFFFFFFE when fused; the rounded product is 1 (just below the midpoint 1+2^-53), so mul then add gives 0. (My first hand value, taking b as 1-2^-52, was wrong; QEMU did not supply the corrected value.)
+#  - AArch64-specific behaviour taken from the Arm ARM as recalled, not re-read this session, and
+#    NOT checkable on the x86 host: the default NaN is positive 0x7FF8000000000000 / 0x7FC00000
+#    (x86 produces a negative one); a propagated NaN keeps its payload and a signalling NaN is
+#    quieted; FCVTZS/FCVTZU saturate and map NaN to 0; FMAX propagates a NaN, FMAXNM returns the
+#    number; FMAX/FMIN order -0 below +0; FCMP sets NZCV to LT=8 EQ=6 GT=2 unordered=3. [recalled]
+#  - d_fmax_qnan5_1 and d_fmax_snan5_1 (added after review) use NaNs with payload 5, so a propagated NaN
+#    (payload kept) differs from the default NaN (payload 0). Derivation, Arm ARM FPProcessNaNs as recalled:
+#    with FPCR.DN=0 (reset value) FMAX with one NaN operand returns that NaN; a signalling NaN is quieted
+#    by setting the top fraction bit (0x7FF0..05 -> 0x7FF8..05). Not checkable on the x86 host. [recalled]
+#  - C semantics: every ordered comparison with a NaN is false and != is true.
+# Cross-check: the same source built as a static Linux user-mode binary and run under qemu-aarch64
+# must produce the same lines (run.sh does this). Both use QEMU's TCG/softfloat.
+V d_add_1_2 4008000000000000
+V d_add_0p1_0p2 3fd3333333333334
+V d_sub_1_2 bff0000000000000
+V d_mul_1p5_2 4008000000000000
+V d_mul_0p1_3 3fd3333333333334
+V d_div_1_3 3fd5555555555555
+V d_div_1_0 7ff0000000000000
+V d_div_m1_0 fff0000000000000
+V d_div_0_0 7ff8000000000000
+V d_sub_inf_inf 7ff8000000000000
+V d_add_inf_minf 7ff8000000000000
+V d_mul_0_inf 7ff8000000000000
+V d_add_qnan1_1 7ff8000000000001
+V d_add_snan1_1 7ff8000000000001
+V d_add_m0_p0 0000000000000000
+V d_add_m0_m0 8000000000000000
+V d_mul_max_2 7ff0000000000000
+V d_div_minnorm_2 0008000000000000
+V d_sqrt_2 3ff6a09e667f3bcd
+V d_sqrt_4 4000000000000000
+V d_sqrt_m0 8000000000000000
+V d_sqrt_m1 7ff8000000000000
+V d_sqrt_inf 7ff0000000000000
+V d_fma_exact 3c9ffffffffffffe
+V d_mul_add_rounded 0000000000000000
+V d_fmax_qnan_1 7ff8000000000000
+V d_fmax_qnan5_1 7ff8000000000005
+V d_fmax_snan5_1 7ff8000000000005
+V d_fmaxnm_qnan_1 3ff0000000000000
+V d_fmax_m0_p0 0000000000000000
+V d_fmin_m0_p0 8000000000000000
+V s_add_0p1_0p2 000000003e99999a
+V s_mul_2_3 0000000040c00000
+V s_div_1_3 000000003eaaaaab
+V s_div_1_0 000000007f800000
+V s_sub_inf_inf 000000007fc00000
+V s_sqrt_2 000000003fb504f3
+V d_frintz_2p5 4000000000000000
+V d_frintn_2p5 4000000000000000
+V d_frintn_3p5 4010000000000000
+V d_frinta_2p5 4008000000000000
+V d_frintm_m1p5 c000000000000000
+V d_frintp_m1p5 bff0000000000000
+V cvt_s2d_0p1 3fb99999a0000000
+V cvt_d2s_0p1 000000003dcccccd
+V cvt_d2s_1e300 000000007f800000
+V cvt_d2s_qnan1 000000007fc00000
+V cvt_i2d_m1 bff0000000000000
+V cvt_i2d_min c3e0000000000000
+V cvt_u2d_max 43f0000000000000
+V fcvtzs_3p99 0000000000000003
+V fcvtzs_m3p99 fffffffffffffffd
+V fcvtzs_nan 0000000000000000
+V fcvtzs_inf 7fffffffffffffff
+V fcvtzs_minf 8000000000000000
+V fcvtzs_1e30 7fffffffffffffff
+V fcvtzs_m1e30 8000000000000000
+V fcvtzu_m1p5 0000000000000000
+V fcvtzu_inf ffffffffffffffff
+V fcvtzs_w_3e9 000000007fffffff
+V cmp_1_2 0000000000000008
+V cmp_2_2 0000000000000006
+V cmp_3_2 0000000000000002
+V cmp_nan_1 0000000000000003
+V cmp_inf_inf 0000000000000006
+V cmp_m0_p0 0000000000000006
+V cmp_inf_1 0000000000000002
+V cmp_minf_1 0000000000000008
+V scmp_1_2 0000000000000008
+V scmp_nan_1 0000000000000003
+V scmp_inf_inf 0000000000000006
+V c_nan_eq_nan 0000000000000000
+V c_nan_ne_nan 0000000000000001
+V c_nan_lt_1 0000000000000000
+V c_nan_ge_1 0000000000000000
+V c_1_lt_nan 0000000000000000
+END fp01
