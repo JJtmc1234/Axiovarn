@@ -2,7 +2,20 @@
 /* xhci_port.c - xHCI root port reset and device enumeration up to the device descriptor (T031 B, W07).
  * Steps per port: read PORTSC, reset, read speed, Enable Slot, build input context, Address Device,
  * Get Descriptor (8 bytes, then 18) on the EP0 control ring. No class drivers.
- * Every failure logs exactly one reason line, releases what it took, and moves on to the next port. */
+ * Every failure logs exactly one reason line, releases what it took, and moves on to the next port.
+ *
+ * Stage-1 limits (known, deliberate):
+ *  - One dropped command completion ends enumeration (xhci_enumerate_ports returns -1). A broken device does not
+ *    cause this: the controller completes the command itself with an error code, and that only fails the one port.
+ *    The spec recovery for a command with no completion is the command abort (xHCI 4.6.1.2); it is planned as a
+ *    follow-up and needs a helper in the ring layer.
+ *  - PORTSC speed ids 1..5 are taken to mean FS, LS, HS, SS, SSP. The real mapping comes from the Supported Protocol
+ *    capability (PSI dwords). A port reporting any other speed id is logged and counted as failed.
+ *  - The warm reset (WPR) is chosen from PORTSC speed >= 4 and link state Inactive. Speed can read 0 while the link
+ *    is Inactive, so on hardware this should be decided by the port's protocol (USB 3) instead. Not done yet and
+ *    not covered by a test (the fake has no Inactive start state).
+ *  - A connected device may show CCS only after debounce and link training (tens of ms, USB 3 up to ~100 ms or
+ *    more). The scan waits CCS_SETTLE_MS once before it reads any port; a device slower than that is missed. */
 #include <ax/dma.h>
 #include <ax/log.h>
 #include <ax/xhci.h>
@@ -44,6 +57,20 @@
 #define XFER_TIMEOUT_MS   1000u
 #define POWER_ON_MS       20u
 #define RESET_RECOVERY_US 10000u
+#define CCS_SETTLE_MS     100u
+
+/* Zeroed, 64-byte aligned DMA memory. Below 4 GiB when the controller has no 64-bit addressing (HCCPARAMS1.AC64=0).
+ * *bus receives the address the CONTROLLER must use (ax_phys_to_bus of the physical address). */
+static void *dma_ctrl(const struct ax_xhci *x, size_t size, uint64_t *bus)
+{
+	uint64_t p = 0;
+	void *v = ax_dma_alloc_flags(size, 64, x->ac64 ? 0u : AX_DMA_32BIT, &p);
+
+	if (!v)
+		return NULL;
+	*bus = ax_phys_to_bus(p);
+	return v;
+}
 
 static struct port_rec {
 	struct ax_usb_devinfo info;
@@ -274,10 +301,11 @@ static void release(struct ax_xhci *x, struct port_rec *pr, u8 slot, bool slot_e
 	struct xhci_cmd_result res;
 
 	if (slot_enabled) {
-		x->dcbaa[slot] = 0;
-		/* best effort; the reason for the failure was already logged. A dead controller gets no command. */
+		/* best effort; the reason for the failure was already logged. A dead controller gets no command.
+		 * DCBAA[slot] stays until Disable Slot has completed: the controller may still read it until then. */
 		if (!ctrl_dead(x))
 			(void)xhci_cmd_submit(x, 0, 0, XHCI_TRB_MK(XHCI_CMD_DISABLE_SLOT, TRB_SLOT(slot)), &res, CMD_TIMEOUT_MS);
+		x->dcbaa[slot] = 0;
 	}
 	if (pr->ep0)
 		xhci_ring_free(x, pr->ep0);
@@ -318,9 +346,9 @@ static int enumerate_one(struct ax_xhci *x, int i)
 	slot_enabled = true;
 
 	pr->outctx_size = 32u * cs;
-	pr->outctx = ax_dma_alloc(pr->outctx_size, 64, &pr->outctx_phys);
-	in = ax_dma_alloc(in_size, 64, &in_phys);
-	buf = ax_dma_alloc(64, 64, &buf_phys);
+	pr->outctx = dma_ctrl(x, pr->outctx_size, &pr->outctx_phys);
+	in = dma_ctrl(x, in_size, &in_phys);
+	buf = dma_ctrl(x, 64, &buf_phys);
 	pr->ep0 = xhci_ring_new(x, 64);
 	if (!pr->outctx || !in || !buf || !pr->ep0) {
 		ax_log(AX_LOG_WARN, "xhci: port %d: out of memory for slot %u contexts", port, slot);
@@ -417,6 +445,9 @@ int xhci_enumerate_ports(struct ax_xhci *x)
 	}
 	g_nports = n;
 	g_wedged = false;
+	if (!ctrl_alive(x, "waiting for connections"))
+		return -1;
+	xhci_delay_us(x, CCS_SETTLE_MS * 1000u);   /* let attached devices show CCS (debounce, link training) */
 	for (i = 0; i < n; i++) {
 		if (g_wedged || !ctrl_alive(x, "scanning the port"))
 			return -1;

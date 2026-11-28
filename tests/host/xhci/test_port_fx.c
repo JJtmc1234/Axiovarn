@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* AXSRC: kernel/drivers/usb/xhci_core.c kernel/drivers/usb/xhci_ring.c kernel/drivers/usb/xhci_port.c */
-/* AXFLAGS: -Ikernel/drivers/usb -Wno-unused-parameter */
+/* AXFLAGS: -Ikernel/drivers/usb -Wno-unused-parameter -Wl,--wrap=xhci_cmd_submit */
 /* MOCK: xhci_port.c (W07) running on the real xhci_core.c (W05) and xhci_ring.c (W06) against W08's fake xHCI
  * (fakexhci.c, written from the spec, not from this driver). The fake is software, not hardware.
  * Built by tests/host/xhci/run.sh. Guest memory: host memory with phys == virt below 4 GiB. */
@@ -45,12 +45,13 @@ void *ax_kzalloc(size_t n) { return calloc(1, n); }
 void ax_kfree(void *p) { free(p); }
 
 #define ARENA (8u << 20)
+static int nflag_calls, noflag_calls;   /* allocations seen / without AX_DMA_32BIT (counted by the mock) */
 static uint8_t *arena; static size_t used; static int live, bad_free;
 static struct blk { void *v; size_t sz; int live; } blks[128]; static int nblk;
 void *ax_dma_alloc_flags(size_t size, size_t align, uint32_t flags, uint64_t *phys)
 {
 	size_t off = (used + 65535) & ~(size_t)65535, rounded = (size + 4095) & ~(size_t)4095;
-	(void)align; (void)flags;
+	(void)align; nflag_calls++; if (!(flags & AX_DMA_32BIT)) noflag_calls++;
 	if (off + rounded > ARENA || nblk >= 128) return NULL;
 	used = off + rounded; memset(arena + off, 0, size);
 	blks[nblk++] = (struct blk){ arena + off, size, 1 }; live++;
@@ -373,6 +374,43 @@ static void t_wedged(void)
 	clean(); done(); CHECK_EQ(live, 0); CHECK_EQ(bad_free, 0);
 }
 
+/* P1 and P3 follow W13's review scenarios (agents/L01-W13/T031-W07/w13_port_review.c). */
+static uint64_t (*rd_inner)(void *, uint32_t, uint8_t); static uint32_t hide_ccs_until_us;
+static uint64_t late_read(void *ctx, uint32_t off, uint8_t w)
+{
+	uint64_t v = rd_inner(ctx, off, w);
+	if (hide_ccs_until_us && off >= X.op_off + 0x400 && off < X.op_off + 0x400 + 0x10u * 8 && ((off - X.op_off - 0x400) % 16) == 0 &&
+	    fx_now_us(FX_CUR) < hide_ccs_until_us)
+		v &= ~(uint64_t)(0x1u | 0x2u | (0xFu << 10));      /* no connection yet: CCS, PED and speed read 0 */
+	return v;
+}
+
+static void t_dma32_and_late_ccs(void)
+{
+	uint8_t desc[18]; struct ax_usb_devinfo d; int k;
+	for (k = 0; k < 2; k++) {
+		printf("MOCK TEST AC64=%d: every DMA block of the port code %s AX_DMA_32BIT (fake xHCI model, not hardware)\n", k, k ? "needs no" : "carries");
+		fx_cfg_default(&CFG); CFG.ac64 = k; world(&CFG); desc_for(64, 0, 1, 2, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+		nflag_calls = noflag_calls = 0;
+		CHECK_EQ(bring(), 0); CHECK_EQ(ax_xhci_dev_info(0, &d), 0);
+		CHECK(nflag_calls > 0);
+		if (!k) CHECK_EQ(noflag_calls, 0);   /* AC64=0: the core, the rings and every context block must be below 4 GiB */
+		clean(); done(); CHECK_EQ(live, 0);
+	}
+	{
+		int late[3] = { 80000, 150000, 0 };
+		for (k = 0; k < 3; k++) {
+			printf("MOCK TEST device shows CCS %d ms after controller start (fake xHCI model, not hardware)\n", late[k] / 1000);
+			fx_cfg_default(&CFG); world(&CFG); desc_for(64, 0, 5, 6, desc); fx_port_attach(FX_CUR, 1, FX_SPEED_HIGH, desc);
+			rd_inner = HW.read; HW.read = late_read; hide_ccs_until_us = late[k];
+			CHECK_EQ(bring(), 0);
+			if (late[k] < 100000) CHECK_EQ(ax_xhci_dev_info(0, &d), 0);   /* within the settle time: found */
+			else if (late[k] > 100000) NOINFO(0);                          /* slower than the settle time: documented limit */
+			hide_ccs_until_us = 0; clean(); done(); CHECK_EQ(live, 0);
+		}
+	}
+}
+
 static void t_count(void)
 {
 	uint8_t desc[18]; int k;
@@ -417,6 +455,6 @@ int main(void)
 	arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
 	CHECK(arena != MAP_FAILED);
 	t_no_device(); t_good(0); t_good(1); t_reset(); t_reset_timing_and_speed(); t_cmd_fail(); t_bad_slot_id(); t_short_and_stall(); t_xfer_faults(); t_hse();
-	t_mps_update(); t_count(); t_wedged(); t_multi();
+	t_mps_update(); t_dma32_and_late_ccs(); t_count(); t_wedged(); t_multi();
 	return FBT_END();
 }
