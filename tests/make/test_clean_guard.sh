@@ -24,6 +24,15 @@ accept_cfg() { mk -n distclean CONFIG="$1"
 
 for b in "" "/" "/usr" "$HOME" "." ".." "$SB" "scripts" ".git" ".worktrees" "lnk_usr"; do refuse_build "$b"; done
 for b in "build" "out" "nonexistent_dir"; do accept_build "$b"; done
+# BUILD / CONFIG containing a space or a quote are refused (and the real dir/file with that name survives)
+mkdir -p "$SB/my build" "$SB/a'b"; : > "$SB/my cfg"; : > "$SB/c'fg"
+for b in "my build" "a'b" "build x"; do
+  refuse_build "$b"
+  mk clean BUILD="$b"; assert_rc_nonzero "real clean BUILD='$b' refused" $RC
+done
+[ -d "$SB/my build" ] && [ -d "$SB/a'b" ] && pass "dirs with space/quote in the name survive refused cleans" || fail "a refused clean deleted a directory"
+for c in "my cfg" "c'fg" "cfg x"; do refuse_cfg "$c"; mk distclean CONFIG="$c"; assert_rc_nonzero "real distclean CONFIG='$c' refused" $RC; done
+[ -f "$SB/my cfg" ] && [ -f "$SB/c'fg" ] && pass "files with space/quote in the name survive refused distcleans" || fail "a refused distclean deleted a file"
 # default BUILD (no argument)
 mk -n clean; assert_rc_zero "plain make -n clean accepted" $RC
 # out-of-tree BUILD needs the marker
