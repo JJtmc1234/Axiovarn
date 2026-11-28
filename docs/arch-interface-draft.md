@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- SPDX-License-Identifier: MIT -->
 # Arch interface draft: ax/arch.h text and Makefile ARCH fragment (T013, design only)
 
 Author: L14-W06, for L14. Companion to `docs/arch-leak-survey.md` (rev 2) and W05's

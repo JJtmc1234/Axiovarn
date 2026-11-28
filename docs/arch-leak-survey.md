@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- SPDX-License-Identifier: MIT -->
 # Arch leak survey (T013, design only), revision 2
 
 Author: L14-W06. Revision 2 re-checked against main at 7467771 (merged into agent/L14-W06), 2026-11-28.

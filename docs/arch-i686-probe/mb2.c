@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT */
 #include "common.h"
 __attribute__((section(".mb2"),used,aligned(8)))
 static const unsigned int hdr[] = { 0xe85250d6, 0, 24, (unsigned)-(0xe85250d6u+0u+24u), 0, 8 };

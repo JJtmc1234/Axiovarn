@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- SPDX-License-Identifier: MIT -->
 # AArch64 notes for T013 (architecture isolation layer)
 
 Author: L14-W07. Status: DESIGN ONLY, no kernel code written. Input for W05's isolation-layer design.
