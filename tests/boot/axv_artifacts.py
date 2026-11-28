@@ -14,8 +14,17 @@ CLI:
   axv_artifacts.py meta --run-dir D [--image F] [--accel A] [--cmdline-file F]
   axv_artifacts.py link --run-dir D                  point `latest` at D
 """
-import argparse, datetime, hashlib, json, os, platform, shlex, shutil
-import subprocess, sys
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import platform
+import re
+import shlex
+import shutil
+import subprocess
+import sys
 
 VERSION = 1
 FILES = ("serial.log", "qemu.cmdline", "stderr", "meta.json")
@@ -24,15 +33,18 @@ FILES = ("serial.log", "qemu.cmdline", "stderr", "meta.json")
 def default_base():
     if os.environ.get("AXV_RUN_BASE"):
         return os.environ["AXV_RUN_BASE"]
+    # agreed with L08: <repo>/build/test-runs (build/ must stay out of git)
     here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.join(here, "runs")  # ignored by runs/.gitignore
+    return os.path.join(here, "..", "..", "build", "test-runs")
 
 
 def new_run_dir(base=None, name=None):
     """Create a unique run dir (mkdir is atomic, so parallel runs never collide)."""
-    base = os.path.abspath(base or default_base())
+    base = os.path.abspath(base or default_base())  # normalizes ../..
     os.makedirs(base, exist_ok=True)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
+    if name:
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", name).lstrip(".") or "run"
     prefix = f"{stamp}-{name}" if name else stamp
     for i in range(1000):
         d = os.path.join(base, f"{prefix}-{os.getpid()}" + (f"-{i}" if i else ""))
@@ -143,7 +155,7 @@ def main(argv=None):
     i = sub.add_parser("init"); i.add_argument("--run-dir", **rd)
     m = sub.add_parser("meta"); m.add_argument("--run-dir", **rd)
     m.add_argument("--image"); m.add_argument("--accel"); m.add_argument("--cmdline-file")
-    l = sub.add_parser("link"); l.add_argument("--run-dir", **rd)
+    lk = sub.add_parser("link"); lk.add_argument("--run-dir", **rd)
     a = p.parse_args(argv)
     if a.cmd != "new" and not a.run_dir:
         p.error("--run-dir or $AXV_RUN_DIR required")

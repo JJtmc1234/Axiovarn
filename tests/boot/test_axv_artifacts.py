@@ -1,4 +1,9 @@
-import json, os, tempfile, unittest
+import hashlib
+import json
+import os
+import tempfile
+import threading
+import unittest
 import axv_artifacts as A
 
 
@@ -50,6 +55,44 @@ class T(unittest.TestCase):
         finally:
             del os.environ["AXV_RUN_DIR"]
         self.assertTrue(os.path.exists(os.path.join(d, "meta.json")))
+
+    def test_name_is_sanitized(self):
+        d = A.new_run_dir(self.base, "../../escape")
+        self.assertEqual(os.path.dirname(os.path.realpath(d)), os.path.realpath(self.base))
+        d = A.new_run_dir(self.base, "a/b c")
+        self.assertEqual(os.path.dirname(os.path.realpath(d)), os.path.realpath(self.base))
+
+    def test_meta_contents(self):
+        d = A.new_run_dir(self.base)
+        img = os.path.join(self.base, "img")
+        with open(img, "wb") as f:
+            f.write(os.urandom(3 << 20))
+        with open(img, "rb") as f:
+            want = hashlib.sha256(f.read()).hexdigest()
+        A.write_meta(d, image=img, accel="kvm")
+        with open(os.path.join(d, "meta.json")) as f:
+            m = json.load(f)
+        self.assertEqual(m["image_sha256"], want)
+        self.assertEqual(m["accel"], "kvm")
+        self.assertIn(m["host_accel"], ("kvm", "tcg"))
+        self.assertRegex(m["git_commit"], r"^[0-9a-f]{40}$")
+        self.assertEqual(m["version"], A.VERSION)
+
+    def test_concurrent_unique(self):
+        out, lock = [], threading.Lock()
+
+        def work():
+            for _ in range(25):
+                d = A.new_run_dir(self.base)
+                with lock:
+                    out.append(d)
+        ts = [threading.Thread(target=work) for _ in range(8)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        self.assertEqual(len(out), 200)
+        self.assertEqual(len(set(out)), 200)
 
     def test_no_image(self):
         d = A.new_run_dir(self.base)
