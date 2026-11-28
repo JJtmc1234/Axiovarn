@@ -22,6 +22,9 @@ int ax_arch_copy_from_user(void *d, uint64_t s, size_t n) { copy_calls++; if (!m
 int ax_arch_copy_to_user(uint64_t d, const void *s, size_t n) { copy_calls++; if (!mapped(d, n)) return -14; memcpy(um + (d - UBASE), s, n); return 0; }
 static char serial_out[256]; static size_t serial_len;
 void serial_putc(char c) { if (serial_len < sizeof serial_out) serial_out[serial_len++] = c; }
+#ifdef AX_TEST_BUILD   /* the mutation build (-DAX_TEST_BUILD -DAX_NEG_BOOT_NO_RANDOM) also compiles the test-only shutdown slot */
+int64_t ax_test_shutdown(int how, int status) { (void)how; (void)status; return 0; }
+#endif
 static uint64_t fsb;
 int ax_arch_set_fs_base(uint64_t b) { fsb = b; return 0; }
 uint64_t ax_arch_get_fs_base(void) { return fsb; }
@@ -52,6 +55,9 @@ int main(void)
 	size_t words = sizeof *t / sizeof(uintptr_t), fb = offsetof(ax_syscall_ops_t, fds_bound) / sizeof(uintptr_t), nz = 0, bad = 0;
 	const uintptr_t *w = (const uintptr_t *)t;
 	for (size_t i = 0; i < words; i++) if (i != fb && w[i]) nz++;
+#ifdef AX_TEST_BUILD
+	nz -= t->shutdown != 0;   /* test builds add the test-only shutdown slot; it is not one of the listed boot slots */
+#endif
 	unsigned listed = 0;
 #define X(f) listed += t->f != 0;
 	AX_BOOT_OPS_SLOTS(X)
@@ -66,9 +72,18 @@ int main(void)
 	check("fds_bound_stays_0", t->fds_bound == 0);
 	/* absent backends stay NULL (named explicitly so an accidental wiring shows up by name) */
 	check("absent_proc_fs_mm_tty_slots_null", !t->getpid && !t->fork && !t->execve && !t->exit && !t->wait4 && !t->open && !t->fd_read && !t->fd_write
-	      && !t->brk && !t->mmap && !t->ioctl && !t->console_read && !t->console_winsize && !t->shutdown && !t->fstatat && !t->chdir && !t->getcwd);
+	      && !t->brk && !t->mmap && !t->ioctl && !t->console_read && !t->console_winsize && !t->fstatat && !t->chdir && !t->getcwd);
+#ifndef AX_TEST_BUILD
+	check("shutdown_slot_null_in_normal_build", t->shutdown == 0);
+#else
+	check("shutdown_slot_is_test_only_in_test_build", t->shutdown != 0);
+#endif
 	/* 3. installing it: returns the count and routes getrandom to the real RNG; absent ops are ENOSYS/EBADF */
-	check("boot_init_returns_slot_count", ax_syscall_boot_init() == listed);
+	unsigned expect_n = listed;
+#ifdef AX_TEST_BUILD
+	expect_n += 1;   /* the test-only shutdown slot is counted by ax_syscall_boot_init in test builds */
+#endif
+	check("boot_init_returns_slot_count", ax_syscall_boot_init() == expect_n);
 	rng_init();
 	memset(um, 0, 64);
 	check("getrandom_unseeded_eagain_through_boot_table", call(AX_SYS_getrandom, UBASE, 16, 0) == -AX_EAGAIN && copy_calls == 0);
