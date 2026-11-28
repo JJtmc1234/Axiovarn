@@ -26,9 +26,14 @@ check_obj() {
   clang $KF $kfx -Wall -Wextra -Werror $INC -c "$s" -o "$o" || return 1
   echo "+ clang --analyze $s"
   clang $KF $kfx -Wall -Wextra $INC --analyze -Xclang -analyzer-werror "$s" -o /dev/null || bad=1
-  llvm-nm -u "$o" | awk '$1=="U"{print $2}' | while read -r u; do
-    grep -qx "$u" "$defs" || echo "UNRESOLVED $u"
-  done > "$W/unres.txt"
+  : > "$W/unres.txt"
+  # With a failed full build the defined-symbol set is incomplete, so this comparison would report
+  # false UNRESOLVED lines. LINKFAIL=1 skips it; the failure is reported once, by the link step.
+  if [ "${LINKFAIL:-0}" != 1 ]; then
+    llvm-nm -u "$o" | awk '$1=="U"{print $2}' | while read -r u; do
+      grep -qx "$u" "$defs" || echo "UNRESOLVED $u"
+    done > "$W/unres.txt"
+  fi
   if [ -s "$W/unres.txt" ]; then echo "  FAIL undefined symbols not defined by any kernel object:"; sed 's/^/    /' "$W/unres.txt"; bad=1; fi
   # PLT32/PC32/32S to kernel symbols are normal; GOT/TLS/dynamic are not
   if llvm-objdump -r "$o" | grep -E 'R_X86_64_((REX_|CODE_)?GOT|TLS|DTP|TPOFF|GLOB_DAT|JUMP_SLOT|COPY|RELATIVE|IRELATIVE)'; then echo "  FAIL GOT/TLS/dynamic reloc"; bad=1; fi
@@ -40,7 +45,8 @@ defs_from() { for f in "$@"; do llvm-nm --defined-only "$f" 2>/dev/null; done | 
 # loop_report <file>...: print "file:line: text" for loops with no visible bound. Heuristic, report only.
 # Bounded if the header has a comparison/decrement/timeout-like word; an endless form (for(;;), while(1),
 # while(true)) or a loop whose header has none of those is bounded only if the next 15 lines show a counter
-# or timeout word AND an exit (break/return/goto). Comments are skipped.
+# or timeout word AND an exit (break/return/goto). Comments are skipped. A deliberate endless loop (e.g. the
+# final halt) is silenced by AX_UNBOUNDED_OK in a comment on the loop line or the two lines above it.
 loop_report() {
   for f in "$@"; do
     awk -v F="$f" '
@@ -51,6 +57,7 @@ loop_report() {
           if (t ~ /^(\/\/|\*|\/\*)/) continue
           if (t !~ /(^|[^A-Za-z0-9_])(while|for)[ \t]*\(/) continue
           h=t
+          if (h ~ /AX_UNBOUNDED_OK/ || L[i-1] ~ /AX_UNBOUNDED_OK/ || L[i-2] ~ /AX_UNBOUNDED_OK/) continue
           endless = (h ~ /for[ \t]*\([ \t]*;[ \t]*;[ \t]*\)/ || h ~ /while[ \t]*\([ \t]*(1|true)[ \t]*\)/)
           cmp = (!endless && h ~ /(<|>|--|\+\+|timeout|tries|retr|deadline|budget|MAX|max_|limit|spin)/)
           if (cmp) continue
@@ -96,6 +103,18 @@ if [ "${1:-}" = "--selftest" ]; then
   for t in ok1 ok2 ok3 ok4; do
     if [ -z "$(loop_report "$S/$t.c")" ]; then echo "selftest ok: $t.c no loop report"; else echo "SELFTEST FAIL: $t.c falsely reported"; loop_report "$S/$t.c"; fail=1; fi
   done
+  # a loop marked AX_UNBOUNDED_OK is not reported
+  printf 'extern void hlt(void);\nvoid h2(void){\n\t/* AX_UNBOUNDED_OK: final halt */\n\tfor (;;)\n\t\thlt();\n}\n' > "$S/ok5.c"
+  if [ -z "$(loop_report "$S/ok5.c")" ]; then echo "selftest ok: ok5.c AX_UNBOUNDED_OK silences"; else echo "SELFTEST FAIL: ok5.c marker ignored"; fail=1; fi
+  # failed link: must say "link failed" once and must NOT report per-file UNRESOLVED false positives
+  F=$S/fake; mkdir -p "$F/kernel/power" "$F/kernel/zz"
+  cp "$HERE/kernel/Makefile.inc" "$F/kernel/Makefile.inc"
+  printf 'extern int in_other(void);\nint a(void){ return in_other(); }\n' > "$F/kernel/power/a.c"
+  printf 'int in_other(void){ return +; }\n' > "$F/kernel/zz/other.c"   # does not compile, so in_other is never defined
+  (cd "$F" && git init -q . 2>/dev/null)
+  sh "$0" "$F" > "$S/lf.log" 2>&1; lfrc=$?
+  nl=$(grep -c 'link failed' "$S/lf.log"); nu=$(grep -c UNRESOLVED "$S/lf.log")
+  if [ "$lfrc" = 1 ] && [ "$nl" = 1 ] && [ "$nu" = 0 ] && grep -q 'RESULT kernel/power/a.c: PASS' "$S/lf.log"; then echo "selftest ok: failed link reported once (link failed x1, UNRESOLVED x0, exit 1)"; else echo "SELFTEST FAIL: failed-link case (rc=$lfrc link-failed=$nl UNRESOLVED=$nu)"; cat "$S/lf.log"; fail=1; fi
   # SPDX scan: the report function is shared with the main run
   printf '/* no license */\nint x;\n' > "$S/nospdx.c"; printf '// SPDX-License-Identifier: GPL-3.0-only\nint y;\n' > "$S/spdx.c"
   if ! head -n2 "$S/nospdx.c" | grep -q 'SPDX-License-Identifier:' && head -n2 "$S/spdx.c" | grep -q 'SPDX-License-Identifier:'; then echo "selftest ok: SPDX detector"; else echo "SELFTEST FAIL: SPDX detector"; fail=1; fi
@@ -113,7 +132,10 @@ echo "sources:"; echo "$SRCS" | sed 's/^/  /'; echo "headers:"; echo "$HDRS" | s
 [ -z "$SRCS" ] && echo "NOTE: none of the T031 sources exist yet (kernel/acpi/acpi_fadt*, kernel/power/*, kernel/drivers/usb/xhci_*)"
 
 echo "+ full kernel build (make -f kernel/Makefile.inc kernel; real flags, -Werror is applied to the T031 files only)"
-make -f kernel/Makefile.inc BUILD="$W/full" kernel >"$W/make.log" 2>&1 || { tail -30 "$W/make.log" | cut -c1-200; echo "  FAIL full link"; fail=1; }
+LINKFAIL=0
+# -k: build every object even after one fails, so the symbol set below is as complete as possible
+make -k -f kernel/Makefile.inc BUILD="$W/full" kernel >"$W/make.log" 2>&1 || { LINKFAIL=1; tail -30 "$W/make.log" | cut -c1-200; echo "  FAIL link failed (full kernel build); per-file undefined-symbol checks are skipped"; fail=1; }
+export LINKFAIL
 defs_from $(find "$W/full/kobj" -name '*.o' 2>/dev/null) > "$W/defs.txt"
 nsrc=$(echo "$SRCS" | grep -c .)
 nobj=0; for s in $SRCS; do case $s in kernel/*) [ -f "$W/full/kobj/${s#kernel/}" ] || [ -f "$W/full/kobj/$(echo "${s#kernel/}" | sed 's/\.c$/.o/')" ] && nobj=$((nobj+1));; esac; done
