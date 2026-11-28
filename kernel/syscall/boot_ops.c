@@ -25,9 +25,16 @@ static int64_t boot_console_write(const void *buf, size_t n)
 }
 #endif
 
+#ifdef AX_TEST_BUILD
+extern int64_t ax_test_shutdown(int how, int status);   /* ops_test_shutdown.c: ends the QEMU run via isa-debug-exit */
+#endif
+
 const ax_syscall_ops_t ax_syscall_ops_boot = {
 #ifndef AX_BOOT_NO_CONSOLE
 	.console_write       = boot_console_write,       /* INTERIM polled serial, see above */
+#endif
+#ifdef AX_TEST_BUILD
+	.shutdown            = ax_test_shutdown,         /* TEST BUILDS ONLY: a normal kernel has no shutdown slot */
 #endif
 	.arch_copy_from_user = ax_arch_copy_from_user,   /* W12, kernel/arch/x86_64/usercopy_arch.c, fault-safe */
 	.arch_copy_to_user   = ax_arch_copy_to_user,
@@ -44,6 +51,9 @@ unsigned ax_syscall_boot_init(void)
 #define X(f) n += ax_syscall_ops_boot.f != 0;
 	AX_BOOT_OPS_SLOTS(X)
 #undef X
+#ifdef AX_TEST_BUILD
+	n += ax_syscall_ops_boot.shutdown != 0;   /* test builds count the test-only shutdown slot too */
+#endif
 	ax_syscall_init(&ax_syscall_ops_boot);
 	return n;
 }

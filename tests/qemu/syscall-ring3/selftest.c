@@ -15,6 +15,9 @@
 #ifdef AX_RNG_BOOT_INIT
 #include <ax/random_boot.h>
 #endif
+#ifdef AX_SYSCALL_BOOT
+#include <ax/syscall_boot.h>   /* the REAL boot ops table (kernel/syscall/boot_ops.c) is what ring 3 hits */
+#endif
 #include <ax/random.h>   /* real ax_rng_getrandom (kernel/core/random.c, L16 T020) */
 #ifdef AX_NEG_VERDICT
 #define VERDICT_INSN "\tmovl $1, %r10d\n"   /* mutation: guest reports failure through reboot(2) */
@@ -40,6 +43,71 @@ static uint8_t ustack_page[4096] __attribute__((aligned(4096)));
 static uint8_t kstack[16384] __attribute__((aligned(16)));
 
 
+#ifdef AX_SYSCALL_BOOT
+/* User program for the REAL boot table (no proc/vfs/mm backends, so no fork/exit: it ends through reboot(2) -> the
+ * test-build shutdown slot). Check N failing -> "AXV-TEST FAIL ... check=N" on the console and reboot verdict N (QEMU rc 35). */
+__asm__(
+	".pushsection .rodata\n"
+	".global ax_sc_start\n.global ax_sc_end\n"
+	"ax_sc_start:\n"
+	"	subq $32, %rsp\n"
+	"	movq $0, (%rsp)\n	movq $0, 8(%rsp)\n"
+	"	movl $318, %eax\n"                /* 1: getrandom(buf, 16, GRND_INSECURE) -> 16 (unseeded: NOT secure bytes) */
+	"	movq %rsp, %rdi\n	movl $16, %esi\n	movl $4, %edx\n"
+	"	syscall\n"
+	"	cmpq $16, %rax\n"
+	"	movl $1, %ebx\n	jne fail\n"
+	"	movq (%rsp), %rcx\n	orq 8(%rsp), %rcx\n"   /* 2: not all zero */
+	"	movl $2, %ebx\n	jz fail\n"
+	"	movl $318, %eax\n"                /* 3: GRND_RANDOM|GRND_INSECURE -> -EINVAL */
+	"	movq %rsp, %rdi\n	movl $16, %esi\n	movl $6, %edx\n"
+	"	syscall\n"
+	"	cmpq $-22, %rax\n"
+	"	movl $3, %ebx\n	jne fail\n"
+	"	movl $318, %eax\n"                /* 4: GRND_NONBLOCK -> 16 if seeded, -EAGAIN if not; reported on the console */
+	"	movq %rsp, %rdi\n	movl $16, %esi\n	movl $1, %edx\n"
+	"	syscall\n"
+	"	cmpq $16, %rax\n	je 5f\n"
+	"	cmpq $-11, %rax\n"
+	"	movl $4, %ebx\n	jne fail\n"
+	"	leaq rng_unseeded(%rip), %rsi\n	movl $(rng_unseeded_end - rng_unseeded), %edx\n	jmp 6f\n"
+	"5:	leaq rng_seeded(%rip), %rsi\n	movl $(rng_seeded_end - rng_seeded), %edx\n"
+	"6:	movl $1, %eax\n	movl $1, %edi\n	syscall\n"
+	"	cmpq $-1, %rax\n"                 /* the console write must have succeeded (returns the length, >0) */
+	"	movl $5, %ebx\n	jle fail\n"
+	"	movl $39, %eax\n"                 /* 6: getpid -> -ENOSYS (no process backend in main) */
+	"	syscall\n"
+	"	cmpq $-38, %rax\n"
+	"	movl $6, %ebx\n	jne fail\n"
+	"	movl $1, %eax\n"                  /* 7: write(7, ...) -> -EBADF */
+	"	movl $7, %edi\n	leaq okmsg(%rip), %rsi\n	movl $(okmsg_end - okmsg), %edx\n"
+	"	syscall\n"
+	"	cmpq $-9, %rax\n"
+	"	movl $7, %ebx\n	jne fail\n"
+	"	movl $1, %eax\n"                  /* PASS line on the real console */
+	"	movl $1, %edi\n	leaq okmsg(%rip), %rsi\n	movl $(okmsg_end - okmsg), %edx\n"
+	"	syscall\n"
+	"	xorl %r10d, %r10d\n"
+	"	jmp bye\n"
+	"fail:	movl $1, %eax\n"
+	"	movl $1, %edi\n	leaq badmsg(%rip), %rsi\n	movl $(badmsg_end - badmsg), %edx\n"
+	"	syscall\n"
+	"	movl %ebx, %r10d\n"               /* verdict = number of the failed check */
+	"bye:	movl $169, %eax\n"
+	"	movl $0xfee1dead, %edi\n	movl $672274793, %esi\n	movl $0x4321fedc, %edx\n"
+	"	syscall\n"
+	"	ud2\n"
+	"okmsg:	.ascii \"AXV-TEST PASS syscall.boot_ops_ring3\\n\"\n"
+	"okmsg_end:\n"
+	"badmsg:	.ascii \"AXV-TEST FAIL syscall.boot_ops_ring3 (a check failed: see QEMU rc 35)\\n\"\n"
+	"badmsg_end:\n"
+	"rng_unseeded:	.ascii \"getrandom(NONBLOCK): -EAGAIN, RNG unseeded\\n\"\n"
+	"rng_unseeded_end:\n"
+	"rng_seeded:	.ascii \"getrandom(NONBLOCK): 16 bytes, RNG seeded\\n\"\n"
+	"rng_seeded_end:\n"
+	"ax_sc_end:\n"
+	".popsection\n");
+#else
 /* User program. Exit status 0 = every check passed, N = check N failed. */
 __asm__(
 	".pushsection .rodata\n"
@@ -229,10 +297,11 @@ __asm__(
 	"msg2_end:\n"
 	"ax_sc_end:\n"
 	".popsection\n");
+#endif
 extern const uint8_t ax_sc_start[], ax_sc_end[];
 
 static inline void outb(uint16_t p, uint8_t v) { __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(p)); }
-static void qemu_exit(int ok) { outb(0xf4, ok ? 0x10 : 0x11); for (;;) __asm__ volatile("cli; hlt"); }
+static void __attribute__((unused)) qemu_exit(int ok) { outb(0xf4, ok ? 0x10 : 0x11); for (;;) __asm__ volatile("cli; hlt"); }
 
 static uint64_t hhdm;
 static uint64_t cr3_read(void) { uint64_t v; __asm__ volatile("movq %%cr3, %0" : "=r"(v)); return v; }
@@ -252,6 +321,7 @@ static uint64_t v2p(uint64_t va)
 	return 0;
 }
 
+#ifndef AX_SYSCALL_BOOT
 /* ---- stub backend ---- */
 static int cp_from(void *d, uint64_t s, size_t n) { for (size_t i = 0; i < n; i++) ((char *)d)[i] = ((const char *)(uintptr_t)s)[i]; return 0; }
 static int cp_to(uint64_t d, const void *s, size_t n) { for (size_t i = 0; i < n; i++) ((char *)(uintptr_t)d)[i] = ((const char *)s)[i]; return 0; }
@@ -320,19 +390,23 @@ static long rng_backend(void *b, size_t n, unsigned fl) { (void)fl; char *c = b;
 #define rng_backend ax_rng_getrandom
 #endif
 
+#endif /* !AX_SYSCALL_BOOT */
+
 void ax_syscall_ring3_selftest(void)
 {
+#ifndef AX_SYSCALL_BOOT
 	static const ax_syscall_ops_t ops = {
 		.arch_copy_from_user = cp_from, .arch_copy_to_user = cp_to,
 		.console_write = con_write, .getpid = stub_getpid, .exit = stub_exit,
 		.fork = stub_fork, .wait4 = stub_wait4, .shutdown = stub_shutdown,
 		.random_fill = rng_backend,
 	};
+#endif
 	printk("AXV-TEST BEGIN syscall-ring3\n");
 #ifdef AX_RNG_BOOT_INIT   /* optional: seed the RNG first (EXTRA_CFLAGS=-DAX_RNG_BOOT_INIT); default kmain does not */
 	random_boot_init();
 #endif
-	printk("syscall-ring3: rng_seed_state=%u (0 unseeded, 1 weak, 2 seeded; default kmain does not call random_boot_init)\n", rng_seed_state());
+	printk("syscall-ring3: rng_seed_state=%u (0 unseeded, 1 weak, 2 seeded; random_boot_init only with -DAX_RNG_BOOT_INIT)\n", rng_seed_state());
 	hhdm = limine_hhdm_request.response->offset;
 	uint64_t *cur = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
 	for (int i = 256; i < 512; i++) pml4[i] = cur[i];
@@ -348,7 +422,11 @@ void ax_syscall_ring3_selftest(void)
 	pt[0]   = v2p((uint64_t)(uintptr_t)ucode_page) | PG_P | PG_U;
 	pt[1]   = v2p((uint64_t)(uintptr_t)ustack_page) | PG_P | PG_W | PG_U | nx;
 
+#ifdef AX_SYSCALL_BOOT
+	printk("syscall: boot ops installed, %u slots\n", ax_syscall_boot_init());   /* the real boot table, not a table of this test */
+#else
 	ax_syscall_init(&ops);   /* real tables, real handlers */
+#endif
 	ax_usermode_init((uint64_t)(uintptr_t)(kstack + sizeof kstack));
 	__asm__ volatile("movq %0, %%cr3" : : "r"(v2p((uint64_t)(uintptr_t)pml4)) : "memory");
 	ax_enter_user(UCODE_VA, USTACK_VA + 4096);
