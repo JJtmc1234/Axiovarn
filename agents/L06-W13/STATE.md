@@ -1,5 +1,5 @@
 # L06-W13 STATE
-- Status: STANDBY (prep only). Base T001 is W01-W07's job; I start after it boots.
+- Status: STANDBY. New job (see bottom): boot-time framebuffer check. Base T001 is W01-W07's job.
 - Comms: only lead L06 and L06 siblings. Not Archie.
 - Branch: agent/L06-W13. No code in shared files yet.
 
@@ -23,3 +23,9 @@ Plan:
 - Do NOT touch printk. Hook via ax_log_set_sink() in kernel/include/ax/printk.h (W06's).
 - Font header must state the font is original.
 - HOLD on code until base boots.
+
+## CHANGE OF PLAN (L06): fb plan DROPPED
+- L03 owns the fb console (T007, kernel/include/ax/fb.h and kernel/console/fb.c on agent/L03-W03). I will NOT write or commit fb.c/font8x16.c/fb.h.
+- New job: boot-time check in kernel/core/bootcheck.c: confirm the Limine framebuffer response was present, log `Axiovarn fb: WxH bpp=N` via ax_log. Only if W02 and W06 agree.
+- Step 1: ask W02 which request symbol I can read. Step 2: W06 agreement on ax_log use. Start after base boots / boot request lands.
+- If redundant with L03, tell L06 for reassignment.
