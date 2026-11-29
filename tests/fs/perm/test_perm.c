@@ -85,6 +85,8 @@ int main(void)
 
     /* umask and new-object attrs */
     CHECK(ax_perm_apply_umask(AX_S_IFREG | 0666, 022) == (AX_S_IFREG | 0644));
+    CHECK(ax_perm_apply_umask(AX_S_IFREG | 0777, 0xFFFFFFFFu) == (AX_S_IFREG | 0000));
+    CHECK(ax_perm_apply_umask(AX_S_IFREG | 07777, 0xFFFFFE00u) == (AX_S_IFREG | 07777));
     ax_perm_attr sg = A(AX_S_IFDIR | 02775, 1000, 100), n;
     ax_perm_new_attr(&bob, &sg, AX_S_IFDIR | 0777, 022, &n);
     CHECK(n.uid == 1001 && n.gid == 100 && (n.mode & AX_S_ISGID) && (n.mode & 0777) == 0755);

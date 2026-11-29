@@ -12,7 +12,7 @@ void ax_log(int l, const char *f, ...) { (void)f; if (l <= AX_LOG_WARN) log_warn
 void ax_panic(const char *f, ...)
 {
     va_list a; va_start(a, f); fprintf(stderr, "PANIC: "); vfprintf(stderr, f, a); va_end(a);
-    fputc('\n', stderr); abort();
+    fputc('\n', stderr); exit(1);
 }
 #define EQ(a, b) do { long long _a = (long long)(a), _b = (long long)(b); checks++; \
     if (_a != _b) { failures++; printf("  FAIL line %d: %s == %lld, want %lld\n", __LINE__, #a, _a, _b); } } while (0)
@@ -28,7 +28,8 @@ int ax_wait_until(void *chan, int (*cond)(void *), void *arg)
     return wait_hook(chan);
 }
 static int wakes;
-void ax_wake(void *chan) { (void)chan; wakes++; }
+static void *last_woken;
+void ax_wake(void *chan) { last_woken = chan; wakes++; }
 
 static ax_mount *mnt;
 static ax_super *sb;
@@ -524,12 +525,119 @@ static void t_oom(void)
     EQ(leaked, 0);
 }
 
+/* poll through the VFS dispatcher on real pipe descriptors and FIFOs */
+static void t_poll(void)
+{
+    setup("capacity=8192");
+    ax_fdtable *t = ax_fdtable_new();
+    int fds[2];
+    struct ax_poll_table pt;
+    const unsigned IN = AX_POLLIN | AX_POLLRDNORM, OUT = AX_POLLOUT | AX_POLLWRNORM, both = IN | OUT;
+    char b[8192];
+    memset(b, 'x', sizeof b);
+    EQ(ax_pipefs_pipe2(t, fds, 0), 0);
+    ax_file *r = ax_fd_get(t, fds[0]), *w = ax_fd_get(t, fds[1]);
+
+    /* empty pipe: the writer is ready, the reader is not and is not hung up */
+    EQ(ax_vfs_poll(r, both, NULL), 0);
+    EQ(ax_vfs_poll(w, both, NULL), OUT);
+    /* each end registers the channel the other side wakes */
+    memset(&pt, 0, sizeof pt);
+    ax_vfs_poll(r, IN, &pt);
+    EQ(pt.n, 1);
+    void *rch = pt.chan[0];
+    memset(&pt, 0, sizeof pt);
+    ax_vfs_poll(w, OUT, &pt);
+    EQ(pt.n, 1);
+    void *wch = pt.chan[0];
+    EQ(rch != wch, 1);
+    wakes = 0; last_woken = NULL;
+    EQ(ax_fd_write(t, fds[1], "abc", 3), 3);
+    EQ(last_woken == rch, 1);                                   /* data wakes the reader's channel */
+    EQ(ax_vfs_poll(r, both, NULL), IN);
+    EQ(ax_vfs_poll(r, AX_POLLOUT, NULL), 0);                    /* IN only reported when asked for */
+    EQ(ax_fd_read(t, fds[0], b, 3), 3);
+    last_woken = NULL;
+    EQ(ax_vfs_poll(r, IN, NULL), 0);
+
+    /* writer gone: data plus HUP, then HUP alone (reads give EOF) */
+    EQ(ax_fd_write(t, fds[1], "zz", 2), 2);
+    EQ(ax_fd_close(t, fds[1]), 0);
+    EQ(ax_vfs_poll(r, IN, NULL), IN | AX_POLLHUP);
+    EQ(ax_fd_read(t, fds[0], b, 8), 2);
+    EQ(ax_vfs_poll(r, IN, NULL), AX_POLLHUP);
+    EQ(ax_vfs_poll(r, 0, NULL), AX_POLLHUP);                    /* HUP is reported even if not asked for */
+    EQ(ax_fd_close(t, fds[0]), 0);
+
+    /* reader gone: the writer sees ERR (the next write is EPIPE) and may still be "writable" */
+    EQ(ax_pipefs_pipe2(t, fds, 0), 0);
+    w = ax_fd_get(t, fds[1]);
+    EQ(ax_fd_close(t, fds[0]), 0);
+    EQ(ax_vfs_poll(w, OUT, NULL), OUT | AX_POLLERR);
+    EQ(ax_vfs_poll(w, 0, NULL), AX_POLLERR);
+    EQ(ax_fd_write(t, fds[1], "x", 1), -AX_EPIPE);
+    EQ(ax_fd_close(t, fds[1]), 0);
+
+    /* a named FIFO (ring capacity 8192): full, partial drain, PIPE_BUF rule */
+    ax_dentry *root = ax_vfs_root(), *fifo;
+    EQ(ax_vfs_create(root, "cap", AX_S_IFIFO | 0600, &fifo), 0);
+    {
+        int cr = ax_fd_open(t, fifo, AX_O_RDONLY | AX_O_NONBLOCK), cw = ax_fd_open(t, fifo, AX_O_WRONLY | AX_O_NONBLOCK);
+        EQ(cr >= 0 && cw >= 0, 1);
+        ax_file *fr_ = ax_fd_get(t, cr), *fw_ = ax_fd_get(t, cw);
+        EQ(ax_fd_write(t, cw, b, 8192), 8192);
+        EQ(ax_vfs_poll(fw_, OUT, NULL), 0);                       /* full */
+        EQ(ax_vfs_poll(fr_, IN, NULL), IN);
+        EQ(ax_fd_read(t, cr, b, 4000), 4000);
+        struct ax_poll_table p2;
+        memset(&p2, 0, sizeof p2);
+        EQ(ax_vfs_poll(fw_, OUT, &p2), 0);                        /* 4000 free < PIPE_BUF (4096) */
+        EQ(p2.n, 1);
+        last_woken = NULL;
+        EQ(ax_fd_read(t, cr, b, 96), 96);
+        EQ(last_woken == p2.chan[0], 1);                          /* draining wakes the channel the writer registered */
+        EQ(ax_vfs_poll(fw_, OUT, NULL), OUT);                     /* 4096 free */
+        EQ(ax_fd_read(t, cr, b, 8192), 8192 - 4096);
+        EQ(ax_fd_close(t, cw), 0);
+        EQ(ax_fd_close(t, cr), 0);
+    }
+    ax_dentry_put(fifo);
+    EQ(ax_vfs_unlink(root, "cap"), 0);
+
+    /* a reader opened before any writer is not hung up; after a writer came and went it is */
+    EQ(ax_vfs_create(root, "ff", AX_S_IFIFO | 0600, &fifo), 0);
+    int fr = ax_fd_open(t, fifo, AX_O_RDONLY | AX_O_NONBLOCK);
+    EQ(fr >= 0, 1);
+    EQ(ax_vfs_poll(ax_fd_get(t, fr), IN, NULL), 0);             /* no writer yet: nothing, not HUP */
+    int fw = ax_fd_open(t, fifo, AX_O_WRONLY | AX_O_NONBLOCK);
+    EQ(fw >= 0, 1);
+    EQ(ax_vfs_poll(ax_fd_get(t, fr), IN, NULL), 0);             /* writer present */
+    EQ(ax_vfs_poll(ax_fd_get(t, fw), OUT, NULL), OUT);
+    EQ(ax_fd_write(t, fw, "q", 1), 1);
+    EQ(ax_fd_close(t, fw), 0);
+    EQ(ax_vfs_poll(ax_fd_get(t, fr), IN, NULL), IN | AX_POLLHUP);
+    EQ(ax_fd_read(t, fr, b, 4), 1);
+    EQ(ax_vfs_poll(ax_fd_get(t, fr), IN, NULL), AX_POLLHUP);
+    EQ(ax_fd_close(t, fr), 0);
+    /* O_RDWR end: never hung up, never errored */
+    int rw = ax_fd_open(t, fifo, AX_O_RDWR);
+    EQ(ax_vfs_poll(ax_fd_get(t, rw), both, NULL), OUT);
+    EQ(ax_fd_close(t, rw), 0);
+    ax_dentry_put(fifo);
+    EQ(ax_vfs_unlink(root, "ff"), 0);
+    /* the root directory: default semantics */
+    EQ(ax_vfs_poll(NULL, IN, NULL), AX_POLLNVAL);
+    ax_dentry_put(root);
+    ax_fdtable_free(t);
+    teardown();
+}
+
 int main(void)
 {
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "basic + wraparound", t_basic }, { "EOF and EPIPE", t_eof_epipe },
         { "dup/fork semantics", t_dup_semantics }, { "nonblocking", t_nonblock },
-        { "blocking (hooked)", t_blocking }, { "named FIFOs", t_fifo }, { "FIFO via fd open hook", t_fd_open }, { "pipe2 entry point", t_pipe2 }, { "oom injection", t_oom },
+        { "blocking (hooked)", t_blocking }, { "named FIFOs", t_fifo }, { "FIFO via fd open hook", t_fd_open }, { "pipe2 entry point", t_pipe2 }, { "poll", t_poll }, { "oom injection", t_oom },
     };
     for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {
         int before = failures;

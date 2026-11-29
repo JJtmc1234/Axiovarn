@@ -139,7 +139,14 @@ int ax_sched_block_intr(void);
 
 /* Signal wake: if t is BLOCKED inside block_intr (intr_ok) make it READY, set intr_hit, return 1. Otherwise
  * do nothing and return 0: it never sets wake_pending (a running thread sees sig_pending on its next
- * block_intr). IRQ-safe, no allocation. */
+ * block_intr). IRQ-safe, no allocation.
+ *
+ * The "interrupt arrives after the waiter is linked but before the thread is BLOCKED" case is NOT closed by a
+ * token. On ONE CPU it cannot happen: the waiter code (waitq.c wait_core) runs with IRQs off from the check of
+ * w.result to the switch away, so a waker only ever sees the target BLOCKED. On SMP it is closed by the CALLER
+ * holding the waitq lock across "check w.result + go BLOCKED" (a block-and-release-lock primitive, see
+ * docs/SCHED-BLOCK-UNLOCK.md) while the waker takes the same lock before calling this function.
+ * Do not add a wake_pending token here (tests sched.wake-intr-ready-noop / wake-intr-running-noop pin that). */
 int ax_sched_wake_intr(struct ax_thread *t);
 
 /* Make a BLOCKED thread READY and return 1. If the thread is not BLOCKED (READY or RUNNING) the wake is

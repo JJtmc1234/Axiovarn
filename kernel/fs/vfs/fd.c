@@ -12,6 +12,13 @@ static void close_slot_(const ax_fdtable *t,ax_file *f){
     if(hooks_.close) hooks_.close(hooks_.ctx,t->owner,f,f->refcount==1);
     file_put_(f);
 }
+ax_file *ax_file_get(ax_file *f){ if(f) f->refcount++; return f; }
+void ax_file_put(ax_file *f){
+    if(!f) return;
+    if(f->refcount==0) ax_panic("ax_file_put: refcount underflow");
+    if(f->refcount==1 && hooks_.close) hooks_.close(hooks_.ctx,0,f,1);   /* last reference: the last-close path, no owning process */
+    file_put_(f);
+}
 int ax_vfs_set_file_hooks(const ax_file_hooks *h){ if(h) hooks_=*h; else hooks_=(ax_file_hooks){0}; return 0; }
 void ax_fdtable_set_owner(ax_fdtable *t,uint64_t o){ if(t) t->owner=o; }
 uint64_t ax_fdtable_owner(const ax_fdtable *t){ return t?t->owner:0; }
@@ -32,6 +39,12 @@ ax_fdtable *ax_fdtable_clone(const ax_fdtable *t){
     return n;
 }
 static int lowest_(ax_fdtable *t){ for(int i=0;i<AX_FD_MAX;i++) if(!t->slot[i]) return i; return -AX_EMFILE; }
+
+int ax_fd_install_file(ax_fdtable *t,ax_file *f,int cloexec){
+    int n; if(!t||!f) return -AX_EINVAL;
+    if((n=lowest_(t))<0) return n;
+    f->refcount++; t->slot[n]=f; t->cloexec[n]=cloexec?1:0; return n;
+}
 
 int ax_fd_open(ax_fdtable *t,ax_dentry *d,uint32_t flags){
     ax_file *f; ax_dentry *od; int fd,r; uint32_t acc=flags&AX_VFS_O_ACCMODE;
@@ -78,6 +91,8 @@ int ax_fd_dup2(ax_fdtable *t,int fd,int nfd){
 int64_t ax_fd_read(ax_fdtable *t,int fd,void *b,size_t n){
     ax_file *f=ax_fd_get(t,fd); int64_t r; if(!f) return -AX_EBADF;
     if((f->flags&AX_VFS_O_ACCMODE)==AX_O_WRONLY) return -AX_EBADF;
+    if(f->dentry->inode->sb->ops->fread && !AX_S_ISDIR(f->dentry->inode->mode))
+        return f->dentry->inode->sb->ops->fread(f->dentry->inode,f,b,n);   /* the op advances the offset */
     r=ax_vfs_read(f->dentry->inode,f->offset,b,n);
     if(r>0) f->offset+=(uint64_t)r;
     return r;
@@ -85,13 +100,19 @@ int64_t ax_fd_read(ax_fdtable *t,int fd,void *b,size_t n){
 int64_t ax_fd_write(ax_fdtable *t,int fd,const void *b,size_t n){
     ax_file *f=ax_fd_get(t,fd); int64_t r; if(!f) return -AX_EBADF;
     if((f->flags&AX_VFS_O_ACCMODE)==AX_O_RDONLY) return -AX_EBADF;
+    if(f->dentry->inode->sb->ops->fwrite && !AX_S_ISDIR(f->dentry->inode->mode)){
+        if(ax_sb_rdonly_(f->dentry->inode->sb)) return -AX_EROFS;
+        return f->dentry->inode->sb->ops->fwrite(f->dentry->inode,f,b,n);
+    }
     if(f->flags&AX_O_APPEND) f->offset=f->dentry->inode->size;
     r=ax_vfs_write(f->dentry->inode,f->offset,b,n);
     if(r>0) f->offset+=(uint64_t)r;
     return r;
 }
+ax_file *ax_fd_get_ref(ax_fdtable *t,int fd){ return ax_file_get(ax_fd_get(t,fd)); }
 int64_t ax_fd_seek(ax_fdtable *t,int fd,int64_t off,int wh){
     ax_file *f=ax_fd_get(t,fd); int64_t base,np; if(!f) return -AX_EBADF;
+    { uint32_t ty=f->dentry->inode->mode & AX_S_IFMT; if(ty==AX_S_IFIFO||ty==AX_S_IFSOCK) return -AX_ESPIPE; }
     if(AX_S_ISDIR(f->dentry->inode->mode)){      /* rewinddir only */
         if(wh==AX_SEEK_SET && off==0){ f->offset=0; return 0; }
         return -AX_EINVAL;

@@ -46,3 +46,8 @@ wxaudit (harness not on this branch; stacked trees, KVM and TCG, guest exit 35):
 Real hardware; SMP (BSP only, must run before APs start since there is no TLB shootdown, now noted in `arch_init.c`); 1 GiB leaf
 splitting (code path written, never exercised: this QEMU setup has only 2 MiB and 4 KiB leaves); RAM above 256 MiB; the
 large-page split itself ran once (1 table split, the 2 MiB leaf containing the image) on KVM and TCG.
+
+## Update: 1 GiB split status
+The 1 GiB split path is verified only by the host unit test `tests/host/hhdm_split` (`split()` from `kernel/mm/hhdm_ro.c`, 11 cases plus two mutant
+controls). The boot tests never split a 1 GiB leaf: with KVM `-m 4G` the HHDM does contain 1 GiB leaves, but the kernel image sits under a 2 MiB leaf,
+so F2 does its single 2 MiB split there (60 pages, 1 table split). Real hardware UNVERIFIED.

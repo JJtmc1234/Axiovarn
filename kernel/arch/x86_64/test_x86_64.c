@@ -16,6 +16,7 @@ unsigned ax_arch_selftest(void)
 	f += axv_test_timer();
 	f += axv_test_delay();
 	f += axv_test_ioapic();
+	f += axv_test_ist();
 	return f;
 }
 #endif

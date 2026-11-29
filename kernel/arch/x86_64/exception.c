@@ -17,6 +17,17 @@
 #include <ax/pf.h>
 #include "arch_internal.h"
 #include "panic_fmt.h"
+#include "panic_addr.h"
+
+/* T034/T042 follow-up (L04-W03): hardened panic output. ON only when CONFIG_PANIC_HARDENED (Kconfig: default y when !DEBUG) or
+ * -DAX_PANIC_HARDENED=1, and never in AX_BOOT_TEST builds (tests and the harness read the raw text). OFF = the code below compiles to
+ * exactly the old output; every hardened branch is `if (AX_PANIC_HARD)` on a constant, so the old build is unchanged. */
+#if (defined(AX_PANIC_HARDENED) || defined(CONFIG_PANIC_HARDENED)) && !defined(AX_BOOT_TEST)
+#define AX_PANIC_HARD 1
+#else
+#define AX_PANIC_HARD 0
+#endif
+extern char __kernel_start[], __kernel_end[];
 
 #define COM1 0x3F8
 
@@ -70,6 +81,18 @@ static void put_dec(uint64_t v)
 		panic_putc(buf[--n]);
 }
 
+static void pa_sink(void *ctx, char c)
+{
+	(void)ctx;
+	panic_putc(c);
+}
+
+/* Hardened rendering of one value (see panic_addr.h). Only reached when AX_PANIC_HARD. */
+static void put_pa(uint64_t v, enum ax_pa_kind kind, int with0x)
+{
+	ax_pa_put(pa_sink, 0, v, kind, (uint64_t)(uintptr_t)__kernel_start, (uint64_t)(uintptr_t)__kernel_end, with0x);
+}
+
 /* Minimal printf: grammar and rules in panic_fmt.h. */
 static void panic_vprintf(const char *f, va_list ap)
 {
@@ -96,8 +119,9 @@ const char *ax_exception_name(unsigned vector)
 	return vector < 32 ? exc_names[vector] : "Unknown";
 }
 
+/* kinds: bit i set = value i is address-like (hardened: masked per panic_addr.h); bit 4+i set = physical address. */
 static void reg_line(const char *a, uint64_t va, const char *b, uint64_t vb,
-		     const char *c, uint64_t vc, const char *d, uint64_t vd)
+		     const char *c, uint64_t vc, const char *d, uint64_t vd, unsigned kinds)
 {
 	const char *n[4] = { a, b, c, d };
 	uint64_t v[4] = { va, vb, vc, vd };
@@ -105,7 +129,10 @@ static void reg_line(const char *a, uint64_t va, const char *b, uint64_t vb,
 	for (int i = 0; i < 4; i++) {
 		panic_puts(n[i]);
 		panic_puts("=");
-		put_hex(v[i], 16);
+		if (AX_PANIC_HARD && (kinds & (0x11u << i)))
+			put_pa(v[i], (kinds & (0x10u << i)) ? AX_PA_PHYS : AX_PA_VALUE, 0);
+		else
+			put_hex(v[i], 16);
 		panic_puts(i < 3 ? " " : "\n");
 	}
 }
@@ -119,12 +146,12 @@ void ax_dump_regs(const struct ax_regs *r)
 	__asm__ volatile("mov %%cr3, %0" : "=r"(cr3));
 	__asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
 
-	reg_line("RAX", r->rax, "RBX", r->rbx, "RCX", r->rcx, "RDX", r->rdx);
-	reg_line("RSI", r->rsi, "RDI", r->rdi, "RBP", r->rbp, "RSP", r->rsp);
-	reg_line("R8 ", r->r8,  "R9 ", r->r9,  "R10", r->r10, "R11", r->r11);
-	reg_line("R12", r->r12, "R13", r->r13, "R14", r->r14, "R15", r->r15);
-	reg_line("RIP", r->rip, "RFL", r->rflags, "CS ", r->cs, "SS ", r->ss);
-	reg_line("CR0", cr0, "CR2", cr2, "CR3", cr3, "CR4", cr4);
+	reg_line("RAX", r->rax, "RBX", r->rbx, "RCX", r->rcx, "RDX", r->rdx, 0xF);
+	reg_line("RSI", r->rsi, "RDI", r->rdi, "RBP", r->rbp, "RSP", r->rsp, 0xF);
+	reg_line("R8 ", r->r8,  "R9 ", r->r9,  "R10", r->r10, "R11", r->r11, 0xF);
+	reg_line("R12", r->r12, "R13", r->r13, "R14", r->r14, "R15", r->r15, 0xF);
+	reg_line("RIP", r->rip, "RFL", r->rflags, "CS ", r->cs, "SS ", r->ss, 0x1);
+	reg_line("CR0", cr0, "CR2", cr2, "CR3", cr3, "CR4", cr4, 0x2 | 0x40);
 	panic_puts("VEC=");
 	put_dec(r->vector);
 	panic_puts(" ERR=0x");
@@ -138,8 +165,13 @@ static void dump_pf(const struct ax_regs *r)
 	uint64_t e = r->error_code;
 
 	__asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
-	panic_puts("page fault at 0x");
-	put_hex(cr2, 16);
+	if (AX_PANIC_HARD) {
+		panic_puts("page fault at ");
+		put_pa(cr2, AX_PA_VALUE, 1);
+	} else {
+		panic_puts("page fault at 0x");
+		put_hex(cr2, 16);
+	}
 	panic_puts((e & 1) ? " (protection violation)" : " (page not present)");
 	panic_puts((e & 2) ? ", write" : ", read");
 	panic_puts((e & 4) ? ", user" : ", supervisor");
@@ -174,9 +206,16 @@ static void dump_stack(const struct ax_regs *r)
 	const uint64_t *sp = (const uint64_t *)r->rsp;
 	for (int i = 0; i < 8; i++) {
 		panic_puts("  ");
-		put_hex((uint64_t)(uintptr_t)(sp + i), 16);
-		panic_puts(": ");
-		put_hex(sp[i], 16);
+		if (AX_PANIC_HARD) {
+			panic_puts("sp+0x");
+			put_hex((uint64_t)i * 8, 2);
+			panic_puts(": ");
+			put_pa(sp[i], AX_PA_VALUE, 0);
+		} else {
+			put_hex((uint64_t)(uintptr_t)(sp + i), 16);
+			panic_puts(": ");
+			put_hex(sp[i], 16);
+		}
 		panic_puts("\n");
 	}
 }
@@ -216,6 +255,12 @@ __attribute__((noreturn)) void ax_exception_panic(const struct ax_regs *r,
 	panic_puts("\n");
 	ax_dump_regs(r);
 	dump_stack(r);
+	if (AX_PANIC_HARD) {
+		char rb[24];
+
+		ax_pa_render(rb, sizeof rb, r->rip, AX_PA_VALUE, (uint64_t)(uintptr_t)__kernel_start, (uint64_t)(uintptr_t)__kernel_end, 1);
+		ax_panic("unrecoverable CPU exception %u (%s) at rip=%s", v, ax_exception_name(v), rb);
+	}
 	ax_panic("unrecoverable CPU exception %u (%s) at rip=%p", v,
 		 ax_exception_name(v), (void *)r->rip);
 }
@@ -244,8 +289,13 @@ void ax_exception_dispatch(struct ax_regs *r)
 
 	switch (v) {
 	case 3: /* #BP: report and resume after the int3. */
-		panic_puts("[exception] #BP at rip=0x");
-		put_hex(r->rip, 16);
+		if (AX_PANIC_HARD) {
+			panic_puts("[exception] #BP at rip=");
+			put_pa(r->rip, AX_PA_VALUE, 1);
+		} else {
+			panic_puts("[exception] #BP at rip=0x");
+			put_hex(r->rip, 16);
+		}
 		panic_puts("\n");
 		return;
 	case 14:
@@ -256,6 +306,12 @@ void ax_exception_dispatch(struct ax_regs *r)
 		dump_pf(r);
 		ax_dump_regs(r);
 		dump_stack(r);
+		if (AX_PANIC_HARD) {
+			char rb[24];
+
+			ax_pa_render(rb, sizeof rb, r->rip, AX_PA_VALUE, (uint64_t)(uintptr_t)__kernel_start, (uint64_t)(uintptr_t)__kernel_end, 1);
+			ax_panic("unrecoverable #PF at rip=%s", rb);
+		}
 		ax_panic("unrecoverable #PF at rip=%p", (void *)r->rip);
 	case 13:
 	case 10:
@@ -268,6 +324,12 @@ void ax_exception_dispatch(struct ax_regs *r)
 		dump_selector_error(r);
 		ax_dump_regs(r);
 		dump_stack(r);
+		if (AX_PANIC_HARD) {
+			char rb[24];
+
+			ax_pa_render(rb, sizeof rb, r->rip, AX_PA_VALUE, (uint64_t)(uintptr_t)__kernel_start, (uint64_t)(uintptr_t)__kernel_end, 1);
+			ax_panic("unrecoverable %s at rip=%s", exc_names[v], rb);
+		}
 		ax_panic("unrecoverable %s at rip=%p", exc_names[v],
 			 (void *)r->rip);
 	default:

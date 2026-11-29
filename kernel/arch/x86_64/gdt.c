@@ -24,6 +24,8 @@ static uint64_t gdt[GDT_SLOTS] __attribute__((aligned(16)));
 static struct ax_tss tss __attribute__((aligned(16)));
 static uint8_t ist_stack_df[AX_IST_STACK_SIZE] __attribute__((aligned(16)));
 static uint8_t ist_stack_nmi[AX_IST_STACK_SIZE] __attribute__((aligned(16)));
+/* IST3 (#MC). KNOWN LIMIT: like IST1/IST2 these BSP stacks are static BSS with no guard page. */
+static uint8_t ist_stack_mc[AX_IST_STACK_SIZE] __attribute__((aligned(16)));
 
 struct gdtr { uint16_t limit; uint64_t base; } __attribute__((packed));
 
@@ -59,6 +61,7 @@ void ax_gdt_init(void)
 		((volatile uint8_t *)&tss)[i] = 0;
 	tss.ist[AX_IST_DF - 1]  = (uint64_t)(uintptr_t)(ist_stack_df + AX_IST_STACK_SIZE);
 	tss.ist[AX_IST_NMI - 1] = (uint64_t)(uintptr_t)(ist_stack_nmi + AX_IST_STACK_SIZE);
+	tss.ist[AX_IST_MC - 1]  = (uint64_t)(uintptr_t)(ist_stack_mc + AX_IST_STACK_SIZE);
 	tss.iomap_base = sizeof(tss);   /* no I/O bitmap: ring 3 port access faults */
 
 	ax_gdt_tss_desc(&gdt[AX_SEL_TSS / 8], (uint64_t)(uintptr_t)&tss, sizeof(tss) - 1);
@@ -143,7 +146,10 @@ int ax_gdt_ap_prepare(struct ax_percpu *p)
 	struct ap_gdt *b = (struct ap_gdt *)(((uintptr_t)raw + 15) & ~(uintptr_t)15);
 	void *df = ax_kstack_alloc(IST_PAGES);
 	void *nmi = df ? ax_kstack_alloc(IST_PAGES) : NULL;
-	if (!df || !nmi) {
+	void *mc = nmi ? ax_kstack_alloc(IST_PAGES) : NULL;
+	if (!df || !nmi || !mc) {
+		if (nmi)
+			ax_kstack_free(nmi, IST_PAGES);
 		if (df)
 			ax_kstack_free(df, IST_PAGES);
 		ax_free(raw);
@@ -153,6 +159,7 @@ int ax_gdt_ap_prepare(struct ax_percpu *p)
 		((volatile uint8_t *)&b->tss)[i] = 0;
 	b->tss.ist[AX_IST_DF - 1]  = (uint64_t)(uintptr_t)df + AX_IST_STACK_SIZE;
 	b->tss.ist[AX_IST_NMI - 1] = (uint64_t)(uintptr_t)nmi + AX_IST_STACK_SIZE;
+	b->tss.ist[AX_IST_MC - 1]  = (uint64_t)(uintptr_t)mc + AX_IST_STACK_SIZE;
 	b->tss.iomap_base = sizeof(b->tss);
 	ap_gdt_fill(b->gdt, &b->tss);
 	p->tss = &b->tss;

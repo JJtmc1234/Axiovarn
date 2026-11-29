@@ -13,6 +13,11 @@
  *  - Timestamps come from ax_time_now(): create sets all three, data changes set mtime+ctime,
  *    link/unlink/rename/chmod/chown set ctime, directory changes set the directory mtime+ctime.
  *  - Space accounting counts file data pages only, not metadata.
+ *  - statfs (tmpfs_vfs.c): with a size= limit the block count is the limit and free = limit - used
+ *    pages (enforced: writes and fallocate return ENOSPC). WITHOUT a size= limit nothing is
+ *    enforced; the reported numbers are used pages plus a fixed 1 TiB of free blocks and 1 Mi free
+ *    inodes. (With nr_inodes=N the inode count IS enforced: -ENOSPC past N.) That "free" space is REPORTED, NOT ENFORCED: it exists only so df and friends print
+ *    sane figures, and a write can still fail with ENOMEM when real memory runs out.
  */
 #ifndef AXFS_TMPFS_H
 #define AXFS_TMPFS_H
@@ -99,6 +104,10 @@ int tmpfs_rename(tmpfs_node *olddir, const char *oldname, tmpfs_node *newdir, co
 int64_t tmpfs_read(tmpfs_node *n, uint64_t off, void *buf, size_t len);
 int64_t tmpfs_write(tmpfs_node *n, uint64_t off, const void *buf, size_t len);
 int tmpfs_truncate(tmpfs_node *n, uint64_t size);
+/* Allocate (zero filled) the pages covering [off, off+len); grows the size to off+len unless
+ * keep_size.  All or nothing: -TMPFS_ENOSPC against the size= limit, -TMPFS_ENOMEM, -TMPFS_EINVAL
+ * for len == 0, -TMPFS_EFBIG, -TMPFS_EISDIR style errors as for write. */
+int tmpfs_fallocate(tmpfs_node *n, int keep_size, uint64_t off, uint64_t len);
 
 /* readdir: *cookie starts at 0. Returns 1 and fills *out, or 0 at end, or negative error.
  * Yields "." and ".." first. Cookies stay valid across unlink/rename of other entries. */
@@ -118,5 +127,12 @@ void tmpfs_node_set_vnode(tmpfs_node *n, void *vnode);
 /* Counters for tests: live node count and used data pages. */
 uint64_t tmpfs_node_count(tmpfs_fs *fs);
 uint64_t tmpfs_used_pages(tmpfs_fs *fs);
+uint64_t tmpfs_max_pages(tmpfs_fs *fs);   /* 0 = unlimited */
+uint64_t tmpfs_max_inodes(tmpfs_fs *fs);  /* 0 = unlimited */
+/* Like tmpfs_create_fs with an inode limit (nr_inodes=): creating a node past it is -TMPFS_ENOSPC. The root
+ * and unlinked-but-still-open nodes count. */
+int tmpfs_create_fs_ex(uint64_t max_bytes, uint64_t max_inodes, tmpfs_fs **out);
+/* Remount: change limits of a live fs; -TMPFS_EINVAL (and no change at all) if a nonzero limit is below the use. */
+int tmpfs_set_limits(tmpfs_fs *fs, int set_size, uint64_t max_bytes, int set_inodes, uint64_t max_inodes);
 
 #endif

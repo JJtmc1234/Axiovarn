@@ -39,11 +39,7 @@ struct ax_regs *ax_isr_common(struct ax_regs *r)
 void ax_idt_init(void)
 {
 	for (int v = 0; v < 256; v++) {
-		uint8_t ist = 0;
-		if (v == 8)
-			ist = AX_IST_DF;
-		else if (v == 2)
-			ist = AX_IST_NMI;
+		uint8_t ist = ax_gdt_ist_for_vector((unsigned)v);   /* #DF 1, NMI 2, #MC 3, else 0 */
 		/* Interrupt gates, DPL 0. int3 (3) and into (4) get DPL 3
 		 * later when userspace exists. */
 		ax_idt_set_gate(&ax_idt[v], ax_isr_stub_table[v], AX_SEL_KCODE,
