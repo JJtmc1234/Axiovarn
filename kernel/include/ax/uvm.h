@@ -17,6 +17,10 @@
  *    W+X is rejected here with -AX_EINVAL (map.c rejects it too; this is defence in depth, host testable).
  *    PROT_NONE is NOT supported in v1 (the map layer cannot express an unreadable present page): -AX_EINVAL.
  *    If the CPU has no NX the mapping still succeeds but user data is then executable: ONE ax_log line at first use.
+ *  - CALLER OBLIGATIONS: ax_uvm_fork only after ax_aspace_clone SUCCEEDED; ax_uvm_init for a new image only after exec succeeded
+ *    (a failed exec destroys the new space). A FAILED ax_unmap_user (walker corruption only) leaves regions[] unchanged for
+ *    that region and returns -AX_EINVAL; a failed brk shrink returns the unchanged break and may leave the pages partly
+ *    unmapped (later unmaps skip holes, so this is safe).
  *  - v1 LIMITS: PROT_NONE refused (T048b); munmap over a hole larger than AX_UVM_HOLE_SCAN_MAX pages (256 MiB) -> -AX_EINVAL (Linux: 0)
  *    and FIXED over such a range -> -AX_ENOMEM; the mmap cursor never reuses freed space above it; brk growth considers only
  *    regions above the brk area.
