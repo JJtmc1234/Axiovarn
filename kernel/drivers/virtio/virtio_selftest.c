@@ -4,16 +4,19 @@
  * STATUS: UNRUN in QEMU. Compile-checked (freestanding, -Wall -Wextra) against ax/virtio.h v0.2 (L11-W01
  * 2c4033df) and ax/virtio_net.h (L11-W06 ed5309b6); virtio_pci.c / virtqueue.c are not in this tree yet,
  * so it has never been linked into a kernel or run. Whole file is compiled out unless
- * -DAX_VIRTIO_SELFTEST=1, so it cannot break a normal build. Drives the driver through ax_vnet_*.
+ * -DAX_VIRTIO_SELFTEST=1 or -DAX_VIRTIO_SELFTEST_HOOK=1, so it cannot break a normal build. Drives the driver through ax_vnet_*.
  *
  * What it does (suite "virtio-net", AXV-TEST marker format):
  *   probe the first virtio-net PCI device (1af4:1041), read the MAC from device config, set up
  *   the rx (0) and tx (1) queues, send an ARP request for the QEMU user-net gateway 10.0.2.2 and
  *   require an ARP reply from it within a bound. No device => FAIL "probe ENODEV" (never a pass).
- * Enable without touching main.c: tests/qemu/virtio-net.sh builds with CFLAGS=-DAX_VIRTIO_SELFTEST=1
- * LDFLAGS=--wrap=kmain. The kmain hook proper is L06's (T043). Never combine with
- * -DAX_DMA_SELFTEST (both define __wrap_kmain). Exit: isa-debug-exit 0x10 pass (QEMU 33), 0x11 fail (35). */
-#if defined(AX_VIRTIO_SELFTEST) && AX_VIRTIO_SELFTEST
+ * Two ways in:
+ *  (a) wrap: tests/qemu/virtio-net.sh builds with CFLAGS=-DAX_VIRTIO_SELFTEST=1 LDFLAGS=--wrap=kmain; this file
+ *      defines __wrap_kmain, does the mm bring-up and ax_pci_init, and exits via isa-debug-exit 0x10 pass (QEMU 33)
+ *      or 0x11 fail (35). Never combine with -DAX_DMA_SELFTEST (both define __wrap_kmain).
+ *  (b) hook: -DAX_VIRTIO_SELFTEST_HOOK=1, no wrap. No __wrap_kmain here; L06's kmain (T043) calls virtio_selftest()
+ *      (ax/virtio_selftest.h) after ax_pci_init(), gets the failure count and decides about exit. */
+#if (defined(AX_VIRTIO_SELFTEST) && AX_VIRTIO_SELFTEST) || (defined(AX_VIRTIO_SELFTEST_HOOK) && AX_VIRTIO_SELFTEST_HOOK)
 
 #include <stddef.h>
 #include <stdint.h>
@@ -33,6 +36,7 @@
 #include <ax/syscall.h>
 #include <ax/virtio.h>
 #include <ax/virtio_net.h>
+#include <ax/virtio_selftest.h>
 
 #define SUITE "virtio-net"
 #define VIRTIO_VENDOR      0x1af4
@@ -146,8 +150,12 @@ static bool wait_for_arp_reply(const uint8_t mac[6], uint32_t total_us, uint32_t
 	return false;
 }
 
+/* The corruption knob (ax_vnet_selftest_inject) is compiled into virtio_net.c under AX_VIRTIO_SELFTEST or
+ * AX_VIRTIO_SELFTEST_HOOK (W06 70c1cb7b). The #else below is only for a virtio_net.c without it: the inject cases report SKIP (honest, never a pass)
+ * if virtio_net.c/.h ever stop honouring the hook flag. */
+#if defined(AX_VIRTIO_SELFTEST) || defined(AX_VIRTIO_SELFTEST_HOOK)
 /* Send one ARP request, set the knob, and require the first completion to be refused with `want_rc`
- * and the matching counter to rise. Uses ax_vnet_selftest_inject (needs -DAX_VIRTIO_SELFTEST). */
+ * and the matching counter to rise. Uses ax_vnet_selftest_inject (needs -DAX_VIRTIO_SELFTEST or -DAX_VIRTIO_SELFTEST_HOOK). */
 static void test_inject(const char *name, u32 kind, int want_rc, const uint8_t mac[6])
 {
 	static uint8_t frame[64], rxb[AX_VNET_MAX_FRAME];
@@ -165,6 +173,15 @@ static void test_inject(const char *name, u32 kind, int want_rc, const uint8_t m
 	                                             : b.rx_bad_len == a.rx_bad_len + 1;
 	result(name, got && w.rc == want_rc && counted, "corrupted completion not refused/counted as expected");
 }
+
+#else
+static void test_inject(const char *name, u32 kind, int want_rc, const uint8_t mac[6])
+{
+	(void)kind; (void)want_rc; (void)mac;
+	printk("AXV-TEST SKIP %s.%s ax_vnet_selftest_inject not compiled in (virtio_net.c lacks the knob for this build)\n", SUITE, name);
+	nskip++;
+}
+#endif
 
 static void test_net(void)
 {
@@ -216,13 +233,31 @@ static void test_net(void)
 	       "rx error counters non-zero");
 	/* Driver-side corruption controls (W06 knob, one shot): a completion whose length or cookie is
 	 * corrupted must be refused, counted and never delivered. */
+#if defined(AX_VIRTIO_SELFTEST) || defined(AX_VIRTIO_SELFTEST_HOOK)
 	test_inject("inject.big-len", AX_VNET_INJECT_BIG_LEN, -AX_EPROTO, mac);
 	test_inject("inject.short-len", AX_VNET_INJECT_SHORT_LEN, -AX_EPROTO, mac);
 	test_inject("inject.bad-id", AX_VNET_INJECT_BAD_ID, -AX_EPROTO, mac);   /* W06 78bd3354: bad cookie is -EPROTO */
+#else
+	test_inject("inject.big-len", 0, 0, mac);
+	test_inject("inject.short-len", 0, 0, mac);
+	test_inject("inject.bad-id", 0, 0, mac);
+#endif
 	ax_vnet_teardown(&vnet);
 	result("teardown", ax_vnet_mac(&vnet) == NULL, "device still up after teardown");
 }
 
+int virtio_selftest(void)
+{
+	begin();
+	test_arp_parser(WANT_MAC);
+	test_net();
+	return end();
+}
+
+#ifndef AX_VIRTIO_SELFTEST_HOOK
+/* ---- wrap path (tests/qemu/virtio-net.sh: -DAX_VIRTIO_SELFTEST=1, --wrap=kmain) ----
+ * Replaces kmain, so it does the bring-up and the debug-exit itself. With -DAX_VIRTIO_SELFTEST_HOOK=1 none of
+ * this exists: kmain (L06) brings mm and PCI up, calls virtio_selftest() and decides what to do with the result. */
 #ifndef AX_VIRTIO_SELFTEST_NO_BRINGUP
 /* Same bring-up order as kernel/mm/dma_selftest.c: this path replaces kmain, so it must do it itself. */
 static bool mm_bringup(void)
@@ -238,14 +273,6 @@ static bool mm_bringup(void)
 }
 #define BRINGUP_ENABLED 1
 #endif
-
-int virtio_selftest(void)
-{
-	begin();
-	test_arp_parser(WANT_MAC);
-	test_net();
-	return end();
-}
 
 void __wrap_kmain(void)
 {
@@ -263,4 +290,6 @@ void __wrap_kmain(void)
 	ax_debug_exit(virtio_selftest() ? AX_EXIT_FAIL : AX_EXIT_PASS);
 }
 
-#endif /* AX_VIRTIO_SELFTEST */
+#endif /* !AX_VIRTIO_SELFTEST_HOOK */
+
+#endif /* AX_VIRTIO_SELFTEST || AX_VIRTIO_SELFTEST_HOOK */

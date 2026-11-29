@@ -19,7 +19,7 @@
 #define VNET_RXQ          0u
 #define VNET_TXQ          1u
 
-#ifdef AX_VIRTIO_SELFTEST
+#if defined(AX_VIRTIO_SELFTEST) || defined(AX_VIRTIO_SELFTEST_HOOK)
 /* Negative-control knob (selftest builds only): one-shot corruption of the NEXT rx completion
  * as seen by the driver, applied after ax_vq_get, so the rx validation must reject it. */
 u32 ax_vnet_selftest_inject;
@@ -272,7 +272,7 @@ int ax_vnet_rx(struct ax_vnet *v, void *buf, u32 cap, u32 *len)
 		return gr; /* -EPROTO / -EIO: the layer poisoned the queue, nothing to repost */
 	}
 
-#ifdef AX_VIRTIO_SELFTEST
+#if defined(AX_VIRTIO_SELFTEST) || defined(AX_VIRTIO_SELFTEST_HOOK)
 	switch (ax_vnet_selftest_inject) {
 	case AX_VNET_INJECT_BIG_LEN:   wl = AX_VNET_BUF_LEN + 1; break;
 	case AX_VNET_INJECT_SHORT_LEN: wl = AX_VNET_HDR_LEN + AX_VNET_MIN_FRAME - 1; break;

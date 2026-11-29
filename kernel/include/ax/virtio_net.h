@@ -94,7 +94,7 @@ int ax_vnet_rx(struct ax_vnet *v, void *buf, u32 cap, u32 *len);
 /* Copy the counters out. 0, or -AX_EINVAL on NULL. */
 int ax_vnet_stats_get(const struct ax_vnet *v, struct ax_vnet_stats *out);
 
-#ifdef AX_VIRTIO_SELFTEST
+#if defined(AX_VIRTIO_SELFTEST) || defined(AX_VIRTIO_SELFTEST_HOOK)
 /* Negative control, selftest builds only. Set ax_vnet_selftest_inject to one of the values below;
  * the next ax_vnet_rx() corrupts what it got from the queue and must reject it (BIG_LEN and
  * SHORT_LEN: -AX_EPROTO, rx_bad_len++; BAD_ID: -AX_EPROTO, rx_bad_cookie++), then the knob resets to
