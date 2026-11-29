@@ -486,5 +486,55 @@ class Cli(Base):
         self.assertEqual(self.run_cli(*argv, env={'AXV_RUN_DIR': run}).returncode, 0)
 
 
+
+class Endpoints(Base):
+    """Monitors, serial ports and NICs must not open host ports or let a process reach the monitor
+    (finding S2-6 from L13-W04): only none, absolute unix:/file: paths or chardev:ID, no hostfwd."""
+    Q = ['qemu-system-x86_64', '-display', 'none']
+
+    def ok(self, *a):
+        self.assertEqual(guard.check(self.Q + list(a)), [], a)
+
+    def bad(self, *a):
+        self.assertTrue(guard.check(self.Q + list(a)), a)
+
+    def test_accepted(self):
+        self.ok('-monitor', 'none')
+        self.ok('-nic', 'none')
+        self.ok('-nic', 'user')
+        self.ok('-qmp', 'unix:/run/user/1000/axv.x/qmp.sock,server=on,wait=off')
+        self.ok('-serial', 'file:/home/u/.cache/axiovarn/s.log')
+        self.ok('-serial', 'chardev:axvser')
+
+    def test_open_monitor_and_qmp_rejected(self):
+        for v in ('tcp:0.0.0.0:4444,server,nowait', 'telnet:127.0.0.1:1,server', 'stdio', 'pty', 'mon:stdio',
+                  'unix:relative.sock,server'):
+            with self.subTest(v=v):
+                self.bad('-monitor', v)
+                self.bad('-qmp', v)
+        self.bad('-mon', 'chardev=x')
+
+    def test_serial_and_friends_rejected(self):
+        for opt in ('-serial', '-debugcon', '-parallel'):
+            for v in ('stdio', 'pty', 'tcp::1234,server', 'udp::1234', 'telnet::1,server', 'file:relative.log'):
+                with self.subTest(opt=opt, v=v):
+                    self.bad(opt, v)
+
+    def test_network_exposure_rejected(self):
+        self.bad('-netdev', 'user,id=n,hostfwd=tcp::2222-:22')
+        self.bad('-nic', 'user,hostfwd=tcp::1-:2')
+        self.bad('-nic', 'user,guestfwd=tcp:10.0.2.100:1-cmd:cat')
+        self.bad('-nic', 'user,smb=/home')
+        self.bad('-nic', 'user,tftp=/srv')
+        for v in ('tap', 'tap,id=n', 'bridge', 'socket,listen=:1'):
+            self.bad('-nic', v)
+            self.bad('-netdev', v)
+        self.bad('-net', 'user')
+
+    def test_debug_and_migration_ports_rejected(self):
+        self.bad('-gdb', 'tcp::1234')
+        self.bad('-s')
+        self.bad('-incoming', 'tcp:0:4444')
+
 if __name__ == '__main__':
     unittest.main()

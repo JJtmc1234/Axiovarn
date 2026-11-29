@@ -34,6 +34,10 @@ Policy (deny by default, conservative on anything it cannot prove safe):
   4. Headless only (JJ/Archie rule: agents never open GUI windows): argv must
      contain "-display none" or -nographic; any other -display value and
      -vnc/-spice/-sdl/-curses/-gtk are rejected.
+  4b. Endpoints: -serial/-monitor/-qmp/-debugcon/-parallel must be none, /dev/null, file:/abs, unix:/abs or
+     chardev:ID (no tcp/telnet/stdio/pty/udp/mon:); -chardev only a unix server socket; -netdev/-nic only none
+     or user without hostfwd/guestfwd/smb/tftp; -gdb, -s, -incoming and -mon rejected. An open monitor lets
+     blockdev-add reach a real disk at runtime; a forward opens a host port.
   5. Ambiguous option text (duplicate/contradictory readonly or snapshot
      keys, missing option values) is rejected.
 
@@ -310,6 +314,69 @@ def _check_chardev(value, out):
         out.append('-chardev abstract sockets not allowed: %r' % value)
 
 
+# Guest-visible or host-visible endpoints. An open monitor/QMP (TCP, telnet, stdio, pty) lets any local
+# process, or the guest via a socket, run blockdev-add on a real disk at runtime, which defeats the
+# command-line checks above; hostfwd/guestfwd/smb/tftp open host ports or expose host files.
+ENDPOINT_OPTS = ('serial', 'monitor', 'qmp', 'debugcon', 'parallel')
+ENDPOINT_OK_WORDS = {'none', 'null'}
+
+
+def _endpoint_problem(opt, val):
+    """None if `-opt val` is a safe character-device spec, else a reason."""
+    v = val.strip()
+    low = v.lower()
+    if low in ENDPOINT_OK_WORDS or v in ('/dev/null', 'file:/dev/null'):
+        return None            # /dev/null itself is vetted by _scan_token (real 1:3 node)
+    if low.startswith('chardev:') and len(v) > 8:
+        return None            # a -chardev defined elsewhere on the line (that one is checked separately)
+    if low.startswith('file:'):
+        path = v[5:].split(',')[0]
+        return None if path.startswith('/') else '-%s %s: file path must be absolute' % (opt, val)
+    if low.startswith('unix:'):
+        path = v[5:].split(',')[0]
+        if not path.startswith('/'):
+            return '-%s %s: unix socket path must be absolute' % (opt, val)
+        return None
+    return ('-%s %s: only none, an absolute unix:/file: path or chardev:ID is allowed '
+            '(no tcp/telnet/stdio/pty/udp/mon: specs)' % (opt, val))
+
+
+def _check_endpoints(argv, out):
+    for i, tok in enumerate(argv):
+        name = _opt_name(tok)
+        if name is None:
+            continue
+        val = argv[i + 1] if i + 1 < len(argv) else None
+        if name in ENDPOINT_OPTS:
+            if val is None:
+                out.append('-%s is missing its value' % name)
+            else:
+                why = _endpoint_problem(name, val)
+                if why:
+                    out.append(why)
+        elif name == 'mon':
+            out.append('-mon not allowed: use -monitor none or an absolute unix socket')
+        elif name in ('gdb', 's', 'incoming', 'S'):
+            if name != 'S':
+                out.append('-%s not allowed (opens a debug/migration port)' % name)
+        elif name in ('net', 'nic', 'netdev'):
+            if val is None:
+                out.append('-%s is missing its value' % name)
+                continue
+            items = parse_opts(val)
+            kind = items[0][0] if items else ''
+            keys = {k for k, _ in items}
+            if name == 'netdev' and items and items[0][1] is not None:
+                kind = (dict(items).get('type') or '').lower()
+            if kind not in ('none', 'user'):
+                out.append('-%s %s: only none or user (without forwards) is allowed' % (name, val))
+            if name == 'net' and kind != 'none':
+                out.append('-net %s: use -nic none or -nic user' % val)
+            bad = keys & {'hostfwd', 'guestfwd', 'smb', 'tftp'}
+            if bad:
+                out.append('-%s %s: %s exposes a host port or host files' % (name, val, ','.join(sorted(bad))))
+
+
 def _check_headless(argv, out):
     """Agents never open GUI windows: require -display none or -nographic and
     reject every other display/remote-display option."""
@@ -366,6 +433,7 @@ def check(argv, rw_dirs=(), cwd=None):
             else:
                 _check_drive(name, argv[i + 1], snap_global, rw, cwd, out)
     _check_headless(argv, out)
+    _check_endpoints(argv, out)
     seen, res = set(), []
     for m in out:
         if m not in seen:
