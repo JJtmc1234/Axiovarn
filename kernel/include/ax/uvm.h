@@ -17,6 +17,11 @@
  *    W+X is rejected here with -AX_EINVAL (map.c rejects it too; this is defence in depth, host testable).
  *    PROT_NONE is NOT supported in v1 (the map layer cannot express an unreadable present page): -AX_EINVAL.
  *    If the CPU has no NX the mapping still succeeds but user data is then executable: ONE ax_log line at first use.
+ *  - Check order in mmap, first failing wins: flags (need PRIVATE|ANONYMOUS) -> prot (any bit outside R|W|X tested on the full
+ *    64-bit value, W+X, PROT_NONE; W+X is -AX_EINVAL deliberately, Linux says EACCES) -> len 0 -> len bound (before rounding)
+ *    -> FIXED alignment (EINVAL) -> FIXED below MIN (EPERM) -> FIXED range (ENOMEM) -> overlap / placement.
+ *    A FIXED range longer than AX_UVM_HOLE_SCAN_MAX pages (cannot verify there is no loader mapping) -> -AX_ENOMEM.
+ *    map.c's -ENODEV (NX present but EFER.NXE off) is returned as -AX_ENOMEM (cannot happen after ax_mm_cpu_init).
  *  - brk_start = page aligned end of the highest PT_LOAD (bss included), set by ax_uvm_init exactly, no guard added.
  *    An unaligned or out of range brk_start makes every later brk() fail with the unchanged break.
  *    brk grows page granular, zero filled RW NX; the break value itself is kept exact (not rounded).
@@ -30,13 +35,18 @@
  *    (-AX_ENOMEM). It may replace uvm regions (cut then map; if the map then fails the old pages stay unmapped, as on
  *    Linux) but never the brk area or a loader mapping (-AX_ENOMEM). FIXED_NOREPLACE: any overlap -> -AX_EEXIST.
  *    Replace needs nregions + 2 <= AX_UVM_MAX_REGIONS (conservative). Adjacent regions are NOT merged: the cap counts mappings.
- *    mmap is atomic: ax_map_alloc rolls back its own pages; state is updated only after it succeeded.
+ *    mmap is atomic for non-FIXED: ax_map_alloc rolls back its own pages; state is updated only after it succeeded.
+ *    FIXED over uvm regions cuts first: if the map then fails the state records the hole (regions[] and PTEs agree).
+ *    brk shrink unmaps whole pages above the rounded new break (frames freed), so regrowth is zero filled.
+ *    v1 LIMIT: freed holes are not reused and the cursor only moves down, so mmap/munmap loops exhaust the window
+ *    (1 GiB below the top minus the brk gap). Reuse is T048b/c. The only global in uvm.c is the log-once flag for no-NX.
  *  - munmap: addr page aligned, len > 0 (else -AX_EINVAL), whole range inside the user range. Holes are fine (0, Linux).
  *    A range that touches the brk area or a loader mapping (a mapped page that uvm does not own) -> -AX_EINVAL and NOTHING
  *    is unmapped. Sub-ranges split a region; a split needs a free slot (-AX_ENOMEM, nothing done). Holes larger than
  *    AX_UVM_HOLE_SCAN_MAX pages cannot be verified -> -AX_EINVAL. ax_unmap is only ever called on ranges inside uvm regions.
  *  - Region cap AX_UVM_MAX_REGIONS (64): the 65th mapping -> -AX_ENOMEM.
- *  - mprotect: later (T048b). Do not use ax_protect for rollback.
+ *  - mprotect: later (T048b). TODO(T048b): musl mallocng/pthread may use mmap(PROT_NONE)+mprotect(RW); decide on the evidence of the real dash/toybox syscall trace, not before.
+ *    Do not use ax_protect for rollback (its second pass is not all-or-nothing).
  */
 #ifndef AX_UVM_H
 #define AX_UVM_H
