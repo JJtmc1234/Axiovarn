@@ -9,7 +9,7 @@ INFRA_DIR ?= .
 OUT ?= .
 INFRA_SRC := $(wildcard $(INFRA_DIR)/fake_phys.c $(INFRA_DIR)/fake_memmap.c $(INFRA_DIR)/fake_ptalloc.c)
 INC := -I$(KSRC)/include -I$(INFRA_DIR) -idirafter ../stubs
-BIN := $(OUT)/mm-heap-tests $(OUT)/mm-pmm-tests $(OUT)/mm-walk-tests $(OUT)/mm-map-tests
+BIN := $(OUT)/mm-heap-tests $(OUT)/mm-pmm-tests $(OUT)/mm-walk-tests $(OUT)/mm-map-tests $(OUT)/mm-umap-tests
 .PHONY: test clean
 test: $(BIN)
 	@rc=0; for b in $(BIN); do $$b || rc=1; done; exit $$rc
@@ -27,5 +27,7 @@ $(OUT)/mm-walk-tests: main.c test_mm_walk.c $(WALK_HAVE) $(INFRA_SRC)
 MAP_HAVE := $(wildcard $(KSRC)/mm/map.c)
 $(OUT)/mm-map-tests: main.c test_mm_map.c $(MAP_HAVE) $(PMM_HAVE) $(WALK_HAVE) $(INFRA_SRC)
 	$(CC) $(CFLAGS) -DRUN_MAP $(if $(and $(MAP_HAVE),$(PMM_HAVE),$(WALK_HAVE),$(INFRA_SRC)),-DHAVE_MAP) $(INC) -o $@ main.c test_mm_map.c $(MAP_HAVE) $(PMM_HAVE) $(WALK_HAVE) $(INFRA_SRC)
+$(OUT)/mm-umap-tests: test_mm_umap.c $(MAP_HAVE) $(PMM_HAVE) $(WALK_HAVE) $(INFRA_SRC)
+	$(CC) $(CFLAGS) $(INC) -o $@ test_mm_umap.c $(MAP_HAVE) $(PMM_HAVE) $(WALK_HAVE) $(INFRA_SRC)
 clean:
 	rm -f $(BIN) $(OUT)/*.o

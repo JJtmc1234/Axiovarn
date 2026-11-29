@@ -89,6 +89,13 @@ int ax_unmap(struct ax_aspace *as, uint64_t virt, size_t len);
 /* Change flags on an existing range; -ENOENT if any page is unmapped. */
 int ax_protect(struct ax_aspace *as, uint64_t virt, size_t len, uint32_t flags);
 
+/* Range-checked variants for user-facing code (munmap/mprotect, uvm). The whole range must lie in
+ * [AX_USER_RANGE_MIN, AX_USER_RANGE_MAX) (<ax/user_range.h>), page aligned, len > 0, else -EINVAL
+ * and nothing is touched. ax_protect_user requires AX_MAP_USER in flags and is all-or-nothing
+ * (-ENOENT if any page is unmapped, -EINVAL on a huge leaf or W+X, before any PTE changes). */
+int ax_unmap_user(struct ax_aspace *as, uint64_t virt, size_t len);
+int ax_protect_user(struct ax_aspace *as, uint64_t virt, size_t len, uint32_t flags);
+
 /* Translate. Returns 0 and fills *phys (and *flags if non-NULL), else -ENOENT. */
 int ax_translate(struct ax_aspace *as, uint64_t virt, uint64_t *phys, uint32_t *flags);
 
