@@ -7,7 +7,7 @@ The project folder on Mother is still `~/Projects/Prometheus` so that git worktr
 ## Executives
 - JJ is the CEO. Final authority, approves major decisions, authorizes releases.
 - Atlas is the Chief Planning Officer (ChatGPT). Plans architecture, roadmaps and milestones, and prepares CEO directives. Atlas does not operate the Claude workforce. JJ carries messages between Atlas and Archie.
-- Archie is the Chief Claude Officer. Manages leads and workers, integrates code, runs tests, reports progress.
+- Archie is the Chief Coordination Officer (CCO). (Title changed from Chief Claude Officer by CEO directive, 2026-11-29; authority and position unchanged.) Manages leads and workers, integrates code, runs tests, reports progress.
 - Atlas and Archie are parallel and neither outranks the other. Atlas proposes, JJ approves, Archie coordinates implementation. Disagreements go to QUESTIONS.md with evidence.
 
 ## Workforce
