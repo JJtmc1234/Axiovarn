@@ -37,6 +37,7 @@ block). Syscall-exit delivery is separate and not affected.
 | Binder on QEMU: `ax_wait_until` woken by `ax_wake` from a self-IPI, `-AX_EINTR` from an ISR, `ax_wait_until_ms` vs `ax_tty_now_ms` | QEMU-TESTED **only on a scratch tree with L07's header added** (37 pass, `noproducer` rc 35); on this branch alone it prints SKIP: L07's `axfs/wait.h` is not in main |
 | Ring-0 tick with a pending signal does not call the user-return hook | QEMU-TESTED |
 | User-return hook called ONCE for a real ring-3 frame of a user thread with `sig_pending` set (not called with it clear), in-place frame edit, same frame pointer, handler redirect and resume with all user registers intact (`tests/qemu/preempt-user.sh`) | QEMU-TESTED (KVM, x2APIC; **in-place edit contract only**, limits below); negatives `nohook`, `corrupt`, `nogate` each rc 35 |
+| A ring-3 WRITE to the user-read-only page (W12's `ax_testlib_add_ro_page`) takes a #PF: CR2, error code P\|W\|U, user cs/ss, rip = the store, page unchanged, program resumed (`preempt-user.sh`) | QEMU-TESTED (KVM, x2APIC); negative `writeok` (store aimed at a writable page) rc 35 by `ro-write-faults`. Only the read-only bit of one test page is shown, not a general user-fault path |
 | User-return hook runs AFTER the yield when the tick yields from a ring-3 frame; hook returning a DIFFERENT frame | HOST-TESTED (synthetic frame) only; **NOT QEMU-TESTED** |
 | xAPIC mode, TCG, SMP | NOT TESTED (the IRQ cases print SKIP in xAPIC mode) |
 | `ax_thread_exit` panic when a thread dies still linked | NOT TESTED (it aborts; never triggered on purpose) |
@@ -53,7 +54,7 @@ later.
 
 - Host: `sh tests/host/preempt/run.sh` (also picked up by `tests/host/run-all.sh`). Writes only under `$AX_TMP`.
 - QEMU (needs KVM): `sh tests/qemu/preempt.sh`, negatives `... nohook` and `... noproducer`.
-- QEMU, ring-3 user-return hook (needs KVM `-cpu host`, x2APIC): `sh tests/qemu/preempt-user.sh`, negatives `nohook`, `corrupt`, `nogate` (all rc 35; `nogate` edits `preempt.c` in the build, refuses a dirty tree, restores by trap).
+- QEMU, ring-3 user-return hook (needs KVM `-cpu host`, x2APIC): `sh tests/qemu/preempt-user.sh`, negatives `nohook`, `corrupt`, `writeok`, `nogate` (all rc 35; `nogate` edits `preempt.c` in the build, refuses a dirty tree, restores by trap).
   The phases are driven by a ring-3 tick counter, so a normal run has exactly 30 ring-3 ticks on any host speed.
 - `tests/host/run-all.sh` is host only: no QEMU test (neither of the two runners above) is part of it.
 
