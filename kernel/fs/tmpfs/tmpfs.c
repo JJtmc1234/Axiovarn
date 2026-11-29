@@ -44,6 +44,7 @@ struct tmpfs_fs {
     uint64_t next_ino;
     uint64_t used_pages;
     uint64_t max_pages;              /* 0 = unlimited */
+    uint64_t max_inodes;             /* 0 = unlimited; counts every live node including the root and unlinked-but-open ones */
 };
 
 /* ---- small helpers (no libc) ---- */
@@ -164,10 +165,16 @@ void tmpfs_release(tmpfs_node *n)
 
 int tmpfs_create_fs(uint64_t max_bytes, tmpfs_fs **out)
 {
+    return tmpfs_create_fs_ex(max_bytes, 0, out);
+}
+
+int tmpfs_create_fs_ex(uint64_t max_bytes, uint64_t max_inodes, tmpfs_fs **out)
+{
     tmpfs_fs *fs = zalloc(sizeof *fs);
     if (!fs) return -TMPFS_ENOMEM;
     fs->next_ino = 1;
     fs->max_pages = (max_bytes + TMPFS_PAGE_SIZE - 1) / TMPFS_PAGE_SIZE;
+    fs->max_inodes = max_inodes;
     fs->root = node_new(fs, TMPFS_S_IFDIR, 0755);
     if (!fs->root) {
         ax_free(fs);
@@ -253,6 +260,12 @@ static int prepare_new(tmpfs_node *dir, const char *name, size_t *len)
     return 0;
 }
 
+/* Creators only (link and rename need no new node): the nr_inodes= limit. */
+static int inode_room(tmpfs_fs *fs)
+{
+    return fs->max_inodes && fs->node_count >= fs->max_inodes ? -TMPFS_ENOSPC : 0;
+}
+
 /* Back half: attach a fresh node (refs == 1, nlink == 0) under dir. Frees node on failure. */
 static int attach_new(tmpfs_node *dir, const char *name, size_t len, tmpfs_node *n, tmpfs_node **out)
 {
@@ -300,6 +313,7 @@ int tmpfs_create(tmpfs_node *dir, const char *name, uint32_t perm, tmpfs_node **
     size_t len;
     int r = prepare_new(dir, name, &len);
     if (r) return r;
+    if ((r = inode_room(dir->fs)) != 0) return r;
     tmpfs_node *n = node_new(dir->fs, TMPFS_S_IFREG, perm);
     if (!n) return -TMPFS_ENOMEM;
     return attach_new(dir, name, len, n, out);
@@ -310,6 +324,7 @@ int tmpfs_mkdir(tmpfs_node *dir, const char *name, uint32_t perm, tmpfs_node **o
     size_t len;
     int r = prepare_new(dir, name, &len);
     if (r) return r;
+    if ((r = inode_room(dir->fs)) != 0) return r;
     if (dir->nlink >= TMPFS_LINK_MAX) return -TMPFS_EMLINK;
     tmpfs_node *n = node_new(dir->fs, TMPFS_S_IFDIR, perm);
     if (!n) return -TMPFS_ENOMEM;
@@ -326,6 +341,7 @@ int tmpfs_mknod(tmpfs_node *dir, const char *name, uint32_t mode, uint64_t rdev,
     size_t len;
     int r = prepare_new(dir, name, &len);
     if (r) return r;
+    if ((r = inode_room(dir->fs)) != 0) return r;
     tmpfs_node *n = node_new(dir->fs, type, mode & 07777u);
     if (!n) return -TMPFS_ENOMEM;
     n->rdev = (type == TMPFS_S_IFCHR || type == TMPFS_S_IFBLK) ? rdev : 0;
@@ -337,6 +353,7 @@ int tmpfs_symlink(tmpfs_node *dir, const char *name, const char *target, tmpfs_n
     size_t len;
     int r = prepare_new(dir, name, &len);
     if (r) return r;
+    if ((r = inode_room(dir->fs)) != 0) return r;
     if (!target || !*target) return -TMPFS_ENOENT;
     size_t tl = tm_strlen(target);
     if (tl > TMPFS_SYMLINK_MAX) return -TMPFS_ENAMETOOLONG;
@@ -588,6 +605,73 @@ int tmpfs_truncate(tmpfs_node *n, uint64_t size)
     }
     n->size = size;
     touch_mc(n);
+    return 0;
+}
+
+/* Preallocate the pages covering [off, off+len) with zero pages. All or nothing: new pages are
+ * staged on a list threaded through their own first 16 bytes and installed only when every one was
+ * obtained, so a failure (ENOSPC against the size= limit, ENOMEM) leaves the file untouched.
+ * Without KEEP_SIZE the file size grows to off+len. */
+int tmpfs_fallocate(tmpfs_node *n, int keep_size, uint64_t off, uint64_t len)
+{
+    int r = data_check(n);
+    if (r) return r;
+    if (len == 0) return -TMPFS_EINVAL;
+    if (off > MAX_FILE_SIZE || len > MAX_FILE_SIZE - off) return -TMPFS_EFBIG;
+    tmpfs_fs *fs = n->fs;
+    size_t first = (size_t)(off / TMPFS_PAGE_SIZE), last = (size_t)((off + len - 1) / TMPFS_PAGE_SIZE);
+    if ((r = pages_reserve(n, last + 1)) != 0) return r;
+    uint8_t *staged = NULL;
+    uint64_t nstaged = 0;
+    for (size_t i = first; i <= last && !r; i++) {
+        if (n->pages[i]) continue;
+        if (fs->max_pages && fs->used_pages + nstaged >= fs->max_pages) {
+            r = -TMPFS_ENOSPC;
+            break;
+        }
+        uint8_t *pg = zalloc(TMPFS_PAGE_SIZE);
+        if (!pg) {
+            r = -TMPFS_ENOMEM;
+            break;
+        }
+        uint64_t idx = i;
+        tm_memcpy(pg, &idx, sizeof idx);
+        tm_memcpy(pg + sizeof idx, &staged, sizeof staged);
+        staged = pg;
+        nstaged++;
+    }
+    while (staged) { /* install on success, free on failure; either way unthread the list */
+        uint8_t *pg = staged;
+        uint64_t idx;
+        tm_memcpy(&idx, pg, sizeof idx);
+        tm_memcpy(&staged, pg + sizeof idx, sizeof staged);
+        if (r) {
+            ax_free(pg);
+        } else {
+            tm_memset(pg, 0, sizeof idx + sizeof staged);
+            n->pages[idx] = pg;
+        }
+    }
+    if (r) return r;
+    n->pages_used += nstaged;
+    fs->used_pages += nstaged;
+    if (!keep_size && off + len > n->size) n->size = off + len;
+    touch_mc(n);
+    return 0;
+}
+
+uint64_t tmpfs_max_pages(tmpfs_fs *fs) { return fs->max_pages; }
+uint64_t tmpfs_max_inodes(tmpfs_fs *fs) { return fs->max_inodes; }
+
+/* Change the limits of a live filesystem (remount). Nothing changes unless both succeed. A limit may not be
+ * set below what is already in use: -EINVAL (Linux: "Cannot retroactively limit size"). 0 = unlimited. */
+int tmpfs_set_limits(tmpfs_fs *fs, int set_size, uint64_t max_bytes, int set_inodes, uint64_t max_inodes)
+{
+    uint64_t pages = (max_bytes + TMPFS_PAGE_SIZE - 1) / TMPFS_PAGE_SIZE;
+    if (set_size && max_bytes && pages < fs->used_pages) return -TMPFS_EINVAL;
+    if (set_inodes && max_inodes && max_inodes < fs->node_count) return -TMPFS_EINVAL;
+    if (set_size) fs->max_pages = max_bytes ? pages : 0;
+    if (set_inodes) fs->max_inodes = max_inodes;
     return 0;
 }
 
