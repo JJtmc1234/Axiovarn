@@ -1,0 +1,187 @@
+preserve-drop-PP|||regs|||0x0E00C3E0u|||0x0E00C1E0u
+@@
+preserve-drop-PIC|||regs|||0x0E00C3E0u|||0x0E0003E0u
+@@
+preserve-drop-WCE|||regs|||0x0E00C3E0u|||0x0C00C3E0u
+@@
+preserve-drop-WOE|||regs|||0x0E00C3E0u|||0x0600C3E0u
+@@
+preserve-drop-PLS|||regs|||0x0E00C3E0u|||0x0E00C200u
+@@
+preserve-add-PED|||regs|||0x0E00C3E0u|||0x0E00C3E2u
+@@
+preserve-add-LWS|||regs|||0x0E00C3E0u|||0x0E01C3E0u
+@@
+preserve-add-PR|||regs|||0x0E00C3E0u|||0x0E00C3F0u
+@@
+preserve-add-WPR|||regs|||0x0E00C3E0u|||0x8E00C3E0u
+@@
+portsc-ack-no-mask|||core|||(ack_w1c & XHCI_PORTSC_CHANGE)|||ack_w1c
+@@
+hcs2-swap|||regs|||((((v) >> 21) & 0x1Fu) << 5) | (((v) >> 27) & 0x1Fu)|||((((v) >> 27) & 0x1Fu) << 5) | (((v) >> 21) & 0x1Fu)
+@@
+hcs2-hi-shift4|||regs|||<< 5) | (((v) >> 27)|||<< 4) | (((v) >> 27)
+@@
+hcs1-intrs-mask|||regs|||(((v) >> 8) & 0x7FFu)|||(((v) >> 8) & 0xFFu)
+@@
+hcs1-ports-shift|||regs|||(((v) >> 24) & 0xFFu)|||(((v) >> 23) & 0xFFu)
+@@
+xecp-shift|||regs|||(((v) >> 16) & 0xFFFFu)|||(((v) >> 16) & 0xFFu)
+@@
+legsup-bios-bit|||regs|||(1u << 16)   /* HC BIOS|||(1u << 17)   /* HC BIOS
+@@
+legsup-os-bit|||regs|||(1u << 24)   /* HC OS|||(1u << 25)   /* HC OS
+@@
+legctl-keep-all|||regs|||((0x3u << 1) | (0xFFu << 5) | (0x7u << 17))|||0xFFFFFFFFu
+@@
+legctl-keep-none|||regs|||((0x3u << 1) | (0xFFu << 5) | (0x7u << 17))|||0u
+@@
+legctl-events-none|||regs|||(0x7u << 29)|||0u
+@@
+legctl-events-bit31-only|||regs|||(0x7u << 29)|||(0x1u << 31)
+@@
+dboff-mask|||core|||XHCI_CAP_DBOFF) & ~3u|||XHCI_CAP_DBOFF)
+@@
+rtsoff-mask|||core|||XHCI_CAP_RTSOFF) & ~0x1Fu|||XHCI_CAP_RTSOFF)
+@@
+ac64-flip|||core|||u32 flags = x->ac64 ? 0u : AX_DMA_32BIT;|||u32 flags = x->ac64 ? AX_DMA_32BIT : 0u;
+@@
+flags-always0|||core|||u32 flags = x->ac64 ? 0u : AX_DMA_32BIT;|||u32 flags = 0u;
+@@
+dcbaa-align1|||core|||x->dcbaa_size, 64, flags|||x->dcbaa_size, 1, flags
+@@
+scratcharr-align1|||core|||x->scratch_arr_size, 64, flags|||x->scratch_arr_size, 1, flags
+@@
+scratchbufs-align64|||core|||x->scratch_bufs_size, x->page_size, flags|||x->scratch_bufs_size, 64, flags
+@@
+dcbaa-size-noplus1|||core|||((size_t)x->max_slots_en + 1u) * 8u|||((size_t)x->max_slots_en) * 8u
+@@
+scratch-stride|||core|||bufs_phys + i * x->page_size|||bufs_phys + i * 2048
+@@
+scratch-no-dcbaa0|||core|||x->dcbaa[0] = ax_phys_to_bus(arr_phys);|||(void)0;
+@@
+scratch-dcbaa0-bufs|||core|||x->dcbaa[0] = ax_phys_to_bus(arr_phys);|||x->dcbaa[0] = ax_phys_to_bus(bufs_phys);
+@@
+scratch-arr-no-bus|||core|||x->scratch_arr[i] = ax_phys_to_bus(bufs_phys + i * x->page_size);|||x->scratch_arr[i] = bufs_phys + i * x->page_size;
+@@
+bufs-size-lt|||core|||(size_t)x->scratch_count * x->page_size|||(size_t)x->scratch_count * 2048
+@@
+maxslots-en-low|||core|||x->max_slots_en = x->max_slots;|||x->max_slots_en = x->max_slots > 1 ? x->max_slots - 1 : 1;
+@@
+config-keep-no-mask|||core|||(cfg & ~0xFFu) | x->max_slots_en|||x->max_slots_en
+@@
+config-skip-readback|||core|||!= x->max_slots_en) {|||!= x->max_slots_en && 0) {
+@@
+dcbaap-before-config|||core|||xhci_wr64(x, x->op_off + XHCI_OP_DCBAAP, ax_phys_to_bus(x->dcbaa_phys));|||xhci_wr64(x, x->op_off + XHCI_OP_DCBAAP, x->dcbaa_phys + 64);
+@@
+dcbaap-no-bus-check|||core|||if (!x->ac64 && (bus >> 32)) {|||if (0) {
+@@
+dcbaa-align-check-off|||core|||if ((phys & 63u) || ((phys & 4095u) + x->dcbaa_size) > 4096u) {|||if (0) {
+@@
+dcbaa-page-cross-off|||core|||(phys & 63u) || ((phys & 4095u) + x->dcbaa_size) > 4096u|||(phys & 63u)
+@@
+scratch-align-check-off|||core|||if ((arr_phys & 63u) || (bufs_phys & (x->page_size - 1u))) {|||if (0) {
+@@
+scratch-bufs-align-check-off|||core|||(arr_phys & 63u) || (bufs_phys & (x->page_size - 1u))|||(arr_phys & 63u)
+@@
+scratch-max|||core|||x->scratch_count > XHCI_MAX_SCRATCH|||x->scratch_count > 4000
+@@
+handoff-no-os-set|||core|||xhci_wr32(x, off, hdr | XHCI_LEGSUP_OS);|||(void)0;
+@@
+handoff-no-wait|||core|||if (!xhci_wait32(x, off, XHCI_LEGSUP_BIOS, 0, XHCI_T_HANDOFF_US)) {|||if (0) {
+@@
+handoff-no-force|||core|||xhci_wr32(x, off, (xhci_rd32(x, off) & ~XHCI_LEGSUP_BIOS) | XHCI_LEGSUP_OS);|||(void)0;
+@@
+handoff-force-no-os|||core|||(xhci_rd32(x, off) & ~XHCI_LEGSUP_BIOS) | XHCI_LEGSUP_OS);|||(xhci_rd32(x, off) & ~XHCI_LEGSUP_BIOS));
+@@
+handoff-no-smi-clear|||core|||xhci_wr32(x, off + 4, (xhci_rd32(x, off + 4) & XHCI_LEGCTL_KEEP) | XHCI_LEGCTL_EVENTS);|||(void)0;
+@@
+handoff-smi-off+8|||core|||xhci_wr32(x, off + 4, (xhci_rd32(x, off + 4) & XHCI_LEGCTL_KEEP)|||xhci_wr32(x, off + 8, (xhci_rd32(x, off + 8) & XHCI_LEGCTL_KEEP)
+@@
+handoff-unconditional-os|||core|||if (hdr & XHCI_LEGSUP_BIOS) {|||if (1) {
+@@
+xecp-loop-unbounded|||core|||steps < XHCI_XECP_MAX_STEPS|||steps < 0xFFFFFFFFu
+@@
+xecp-range-off|||core|||if (!in_range(x, off, 8)) {|||if (0) {
+@@
+xecp-next-bytes|||core|||off += next * 4u;|||off += next;
+@@
+xecp-off-bytes|||core|||u32 off = XHCI_HCC1_XECP(hcc1) * 4u, steps;|||u32 off = XHCI_HCC1_XECP(hcc1), steps;
+@@
+xecp-no-allones|||core|||if (hdr == 0xFFFFFFFFu) {|||if (0) {
+@@
+xecp-no-next0|||core|||if (next == 0)\n            return;|||if (0)\n            return;
+@@
+reset-no-cnr-pre|||core|||if (!xhci_wait32(x, sts, XHCI_STS_CNR, 0, XHCI_T_CNR_US)) {\n        printk("xhci: controller not ready before reset|||if (0) {\n        printk("xhci: controller not ready before reset
+@@
+reset-no-halt|||core|||if (xhci_halt(x) != 0)\n        return -1;\n    xhci_wr32(x, cmd, XHCI_CMD_HCRST);|||xhci_wr32(x, cmd, XHCI_CMD_HCRST);
+@@
+reset-no-hcrst-wait|||core|||if (!xhci_wait32(x, cmd, XHCI_CMD_HCRST, 0, XHCI_T_RESET_US)) {|||if (0) {
+@@
+reset-no-cnr-post|||core|||if (!xhci_wait32(x, sts, XHCI_STS_CNR, 0, XHCI_T_CNR_US)) {\n        printk("xhci: controller not ready after reset|||if (0) {\n        printk("xhci: controller not ready after reset
+@@
+reset-no-hch-post|||core|||if (!xhci_wait32(x, sts, XHCI_STS_HCH, XHCI_STS_HCH, XHCI_T_HALT_US)) {\n        printk("xhci: controller not halted after reset|||if (0) {\n        printk("xhci: controller not halted after reset
+@@
+wait-unbounded|||core|||u32 n = timeout_us / XHCI_WAIT_STEP_US + 1u, i;|||u32 n = 0xFFFFFFFFu, i;
+@@
+wait-no-allones|||core|||if (v == 0xFFFFFFFFu)\n            return false;                 /* device gone */|||
+@@
+wait-step-0|||core|||XHCI_WAIT_STEP_US);\n    }\n    return false;|||0);\n    }\n    return false;
+@@
+halt-no-clear-rs|||core|||xhci_wr32(x, x->op_off + XHCI_OP_USBCMD, cmd & ~XHCI_CMD_RS);|||(void)0;
+@@
+halt-clear-all|||core|||xhci_wr32(x, x->op_off + XHCI_OP_USBCMD, cmd & ~XHCI_CMD_RS);|||xhci_wr32(x, x->op_off + XHCI_OP_USBCMD, 0);
+@@
+halt-no-wait|||core|||if (!xhci_wait32(x, x->op_off + XHCI_OP_USBSTS, XHCI_STS_HCH, XHCI_STS_HCH, XHCI_T_HALT_US)) {\n        printk("xhci: controller did not halt|||if (0) {\n        printk("xhci: controller did not halt
+@@
+teardown-no-unmap|||core|||ax_mmio_unmap((void *)(uintptr_t)x->mmio, x->mmio_len);|||(void)0;
+@@
+teardown-no-free-bufs|||core|||ax_dma_free(x->scratch_bufs, x->scratch_bufs_size);|||(void)0;
+@@
+teardown-no-free-arr|||core|||ax_dma_free(x->scratch_arr, x->scratch_arr_size);|||(void)0;
+@@
+teardown-no-free-dcbaa|||core|||ax_dma_free(x->dcbaa, x->dcbaa_size);|||(void)0;
+@@
+teardown-no-dcbaap-clear|||core|||xhci_wr64(x, x->op_off + XHCI_OP_DCBAAP, 0);   /* the controller must not point at freed memory */|||(void)0;
+@@
+teardown-halt-always|||core|||if (x->state != XHCI_ST_NONE && x->state != XHCI_ST_FAILED) {|||if (0) {
+@@
+teardown-free-even-if-running|||core|||if (xhci_halt(x) == 0) {|||if (1) { xhci_halt(x);
+@@
+start-no-wait|||core|||if (!xhci_wait32(x, sts, XHCI_STS_HCH, 0, XHCI_T_RUN_US)) {|||if (0) {
+@@
+start-no-err-check|||core|||(XHCI_STS_HSE | XHCI_STS_HCE)) {|||(XHCI_STS_HSE)) {
+@@
+start-no-hce-only|||core|||(XHCI_STS_HSE | XHCI_STS_HCE)) {|||(XHCI_STS_HCE)) {
+@@
+bringup-no-rings-free|||core|||(void)xhci_halt(x);\n        xhci_rings_free(x);|||(void)xhci_halt(x);
+@@
+caplen-align|||core|||(cap_len & 3u) || |||
+@@
+caplen-min|||core|||cap_len < XHCI_CAP_MIN_LEN|||0
+@@
+ports-range-off|||core|||if (!in_range(x, (u64)x->op_off + XHCI_OP_PORTSC_BASE + (u64)XHCI_OP_PORT_STRIDE * x->max_ports, 0)) {|||if (0) {
+@@
+db-range-off-by-one|||core|||4u * ((u64)x->max_slots + 1u)|||4u * ((u64)x->max_slots)
+@@
+rt-range-small|||core|||XHCI_RT_IR0 + XHCI_IR_SIZE)|||4)
+@@
+pagesize-check-off|||core|||if (!(ps & 1u)) {|||if (0) {
+@@
+zero-w-check|||core|||if (w == 0xFFFFFFFFu || w == 0) {|||if (w == 0xFFFFFFFFu) {
+@@
+find-no-enable|||core|||if (ax_pci_enable(d, AX_PCI_CMD_MEM | AX_PCI_CMD_MASTER) != 0) {|||if (0) {
+@@
+find-enable-no-master|||core|||AX_PCI_CMD_MEM | AX_PCI_CMD_MASTER|||AX_PCI_CMD_MEM
+@@
+find-bar-size-max|||core|||b->size > XHCI_MAX_BAR_BYTES|||0
+@@
+find-mmio-len-trunc|||core|||x->mmio_len = (u32)b->size;|||x->mmio_len = 0x10000;
+@@
+init-no-teardown|||core|||    if (r != 0) {\n        xhci_core_teardown(x);\n        x->state = XHCI_ST_FAILED;\n        return r;|||    if (r != 0) {\n        x->state = XHCI_ST_FAILED;\n        return r;
+@@
+setup-fail-alloc-no-teardown|||core|||    if (alloc_memory(x) != 0) {\n        xhci_core_teardown(x);|||    if (alloc_memory(x) != 0) {
+@@
+wr64-high-first|||hdr|||xhci_wr32(x, off, (u32)v);\n    xhci_wr32(x, off + 4, (u32)(v >> 32));|||xhci_wr32(x, off + 4, (u32)(v >> 32));\n    xhci_wr32(x, off, (u32)v);
+@@
+wr64-no-high|||hdr|||xhci_wr32(x, off + 4, (u32)(v >> 32));|||(void)0;
