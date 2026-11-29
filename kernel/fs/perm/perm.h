@@ -75,8 +75,9 @@ int  ax_perm_may_chmod(const ax_cred *c, const ax_perm_attr *a);
 /* new_uid/new_gid of (uint32_t)-1 mean "unchanged". */
 int  ax_perm_may_chown(const ax_cred *c, const ax_perm_attr *a, uint32_t new_uid, uint32_t new_gid);
 
-/* Mode a new object gets: (req & ~umask), setgid dir inheritance is handled by
- * ax_perm_new_attr. */
+/* Mode a new object gets: (req & ~(umask & 0777)), only type + 07777 kept; setgid dir inheritance is handled by
+ * ax_perm_new_attr. ax_perm_create/ax_perm_mkdir take the mode before the umask and sanitise it
+ * (see perm_vfs.c create_common: type bits above 07777 ignored, mkdir drops setuid/setgid). */
 uint32_t ax_perm_apply_umask(uint32_t req_mode, uint32_t umask);
 void ax_perm_new_attr(const ax_cred *c, const ax_perm_attr *parent, uint32_t req_mode,
                       uint32_t umask, ax_perm_attr *out);

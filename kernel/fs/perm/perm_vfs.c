@@ -40,7 +40,13 @@ static int create_common(const ax_cred *c, ax_dentry *dir, const char *name, uin
     ax_perm_attr_of(dir->inode, &d);
     r = ax_perm_may_create(c, &d);
     if (r) return r;
-    mode = (mode & AX_S_PERMMASK) | (is_dir ? AX_S_IFDIR : AX_S_IFREG);
+    /* The caller's mode is taken BEFORE the umask. Only the low 12 bits count (type bits above 07777 never
+     * reach the inode: the type comes from which call this is), the umask only its low 9 bits.
+     * Like Linux: mkdir ignores setuid/setgid in the request (setgid comes only from the parent directory),
+     * regular files keep setuid/setgid/sticky as asked (the sticky bit on a file has no effect). */
+    mode &= AX_S_PERMMASK;
+    if (is_dir) mode &= ~(AX_S_ISUID | AX_S_ISGID);
+    mode |= is_dir ? AX_S_IFDIR : AX_S_IFREG;
     ax_perm_new_attr(c, &d, mode, umask, &n);
     r = is_dir ? ax_vfs_mkdir(dir, name, n.mode & AX_S_PERMMASK, &nd)
                : ax_vfs_create(dir, name, n.mode, &nd);
