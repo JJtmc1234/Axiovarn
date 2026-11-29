@@ -503,7 +503,7 @@ class Endpoints(Base):
         self.ok('-nic', 'none')
         self.ok('-nic', 'user')
         self.ok('-qmp', 'unix:/run/user/1000/axv.x/qmp.sock,server=on,wait=off')
-        self.ok('-serial', 'file:/home/u/.cache/axiovarn/s.log')
+        self.ok('-serial', 'file:/home/example/.cache/axiovarn/s.log')
         self.ok('-serial', 'chardev:axvser')
 
     def test_open_monitor_and_qmp_rejected(self):

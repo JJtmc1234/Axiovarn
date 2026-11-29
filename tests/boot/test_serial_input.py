@@ -52,7 +52,7 @@ class Guard(unittest.TestCase):
     Q = ["qemu-system-x86_64", "-display", "none"]
 
     def test_private_socket_allowed(self):
-        ch = "socket,id=s,path=/home/u/.cache/axiovarn/a/ser.sock,server=on,wait=off,logfile=/home/u/.cache/axiovarn/r/serial.log"
+        ch = "socket,id=s,path=/home/example/.cache/axiovarn/a/ser.sock,server=on,wait=off,logfile=/home/example/.cache/axiovarn/r/serial.log"
         self.assertEqual(guard.check(self.Q + ["-chardev", ch, "-serial", "chardev:s"]), [])
 
     def test_rejects(self):
