@@ -248,7 +248,7 @@ int64_t ax_uvm_mmap(struct ax_uvm_state *s, struct ax_aspace *as, uint64_t hint,
 			s->mmap_cursor = addr;
 			return (int64_t)addr;
 		}
-		if (rc == -12 /* ENOMEM */ || rc == -19 /* ENODEV: NXE not on yet */)
+		if (rc != -AX_EEXIST)   /* ENOMEM, ENODEV (NXE not on yet) or anything unexpected: give up, do not retry */
 			return -AX_ENOMEM;
 		top = addr;   /* occupied by a mapping we do not own (loader): skip below it */
 	}

@@ -103,6 +103,8 @@ static struct ax_aspace *fake_clone(struct ax_aspace *p, struct ax_aspace *c)
 	return c;
 }
 
+/* NOTE: `frames` counts LEAF frames only. The real kernel keeps empty page-table pages linked after a failed map or an
+ * unmap (walk.h), so a QEMU pmm free-count comparison returns to baseline only after ax_aspace_destroy. */
 /* ---------- harness ---------- */
 static int fails_total, cur_fail;
 #define CK(c) do { if (!(c)) { cur_fail++; printf("  check failed line %d: %s\n", __LINE__, #c); } } while (0)
@@ -483,8 +485,9 @@ T(mmap_fixed_huge_unverifiable)
 }
 T(mmap_nxe_off_enodev)
 {
-	force_rc = -19;
+	force_rc = -19;   /* the same path for an unexpected -22: one map call, no retries */
 	CK(mm(4096, RW, ANON, 0) == -AX_ENOMEM);
+	CK(map_calls == 1);   /* no retry loop on a non-EEXIST error */
 	CK(mm(4096, RW, ANON | AX_MAP_FIXED, 0x700000) == -AX_ENOMEM);
 	CK(ax_uvm_brk(&S, &A, BRK0 + 4096) == BRK0);
 	CK(S.nregions == 0 && log_calls == 0);
