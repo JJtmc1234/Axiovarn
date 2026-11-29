@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # klog clock wiring (T011 follow-up, proposal)
 
-Author: L14-W01. Status: **proposal for L04 and L06, nothing here is applied to kernel code on this branch.**
+Author: L14-W01. Status: **proposal; nothing here is applied to kernel code on this branch.** L06 has no objection to P1 (prepared separately on `agent/L14-W01-p1`). L04 accepted P2 and its W09 owns it (section 3).
 Base: main d860b5c4. Design context: `docs/klog-design.md`.
 
 ## 0. Summary
@@ -63,8 +63,8 @@ Requirements on any function given to `klog_set_clock`:
 Risks, all from reading `tsc.c`, not provoked:
 
 - **Double `ax_clock_init` (observed, section 4).** `ax_clock_init` always re-runs and sets `ns_offset = soft_ns` and `tsc_base = rdtsc`. With `AX_ARCH_ENABLE_INTERRUPTS=1` it runs twice (`arch_irq_init`, then `ax_timer_init`). Real time restarts from the old synthetic value, so `ts` goes backwards (QEMU: 9539 then 9459) and the first calibration's time is lost. The header says "Idempotent"; the code is not. Fix P2.
-- **Torn update window.** In `ax_clock_init`, `tsc_freq` is stored a few instructions before `ns_offset`/`tsc_base`. A panic or NMI landing in that window would compute `rdtsc - old tsc_base` and print a huge `ts` once. IF is 0 there in the current order, so only NMI/MCE or a panic could hit it. Optional hardening for L04: store `tsc_freq` last. Not needed for correctness of the proposal.
-- **SMP (the tsc.c comment: "Not SMP-safe (BSP boot code only)").** Applies to the synthetic path: `soft_ns += 1000` is a plain read-modify-write, so two CPUs can lose an update and produce duplicate or even backward `ts`. klog's own lock serialises klog's callers, but other callers of `ax_refclk_ns` and `ax_refclk_delay_us` (poll loops, delays) do not take it. The calibrated path only reads shared state, so it is fine across CPUs provided the TSCs are synchronised (not checked anywhere in the tree). Requirement for whoever starts the APs: `ax_clock_init` has succeeded first, or `soft_ns` is made atomic (`__atomic_add_fetch`). Not needed while only the BSP runs.
+- **Torn update window.** In `ax_clock_init`, `tsc_freq` is stored a few instructions before `ns_offset`/`tsc_base`. A panic or NMI landing in that window would compute `rdtsc - old tsc_base` and print a huge `ts` once. IF is 0 there in the current order, so only NMI/MCE or a panic could hit it. L04's P2 stores `tsc_freq` last; once it has landed, a read from NMI or panic context sees either the synthetic state or a fully set up calibrated state, so such reads are safe.
+- **SMP (the tsc.c comment: "Not SMP-safe (BSP boot code only)").** Applies to the synthetic path: `soft_ns += 1000` is a plain read-modify-write, so two CPUs can lose an update and produce duplicate or even backward `ts`. klog's own lock serialises klog's callers, but other callers of `ax_refclk_ns` and `ax_refclk_delay_us` (poll loops, delays) do not take it. Rule from L04's `docs/smp-bringup.md` (as relayed by L04): `ax_clock_init` must have succeeded before any AP runs code that calls `ax_log`, `ax_refclk_ns` or `ax_clock_us`, or `soft_ns` must become an `__atomic` add (P2 does this). The calibrated path only reads shared state and is fine across CPUs **provided the TSCs are synchronised across CPUs, and nothing in the tree checks that**. Until a TSC sync check exists, `ts` from different CPUs may be skewed even when each CPU's stream is fine. Not an issue while only the BSP runs.
 - **Side effect:** each stored record advances the synthetic clock by 1 us, which also moves the timeouts of any `ax_clock_us()` based wait that runs before calibration. Each log call is one extra tick in such a wait; negligible, but it is a coupling.
 
 ## 3. Patch sketch (NOT applied; diffs are against main d860b5c4)
@@ -99,7 +99,9 @@ The comment on `klog_set_clock` in `klog.h` ("Until then ts is 0") should become
 
 If L06 prefers an explicit call in `kmain` instead of the default inside `klog_init`, the same wrapper can be exported as `klog_use_refclk()` and called right after `klog_init()`. Either way it runs after `klog_init` and does not need `ax_clock_init` to have run.
 
-### P2, `kernel/arch/x86_64/tsc.c` (L04) , make `ax_clock_init` idempotent as documented
+### P2, `kernel/arch/x86_64/tsc.c` (L04, owner: L04-W09): make `ax_clock_init` idempotent as documented
+
+L04 accepted this. W09 lands it, and L04's version is the authority; the sketch below is only the minimal form I tested.
 
 ```diff
  int ax_clock_init(void)
@@ -109,7 +111,7 @@ If L06 prefers an explicit call in `kmain` instead of the default inside `klog_i
  	uint32_t a, b, c, d, maxleaf;
 ```
 
-A failed first call leaves `tsc_freq == 0`, so a retry still runs. L04 owns the decision; tests/host for refclk should get a "call twice, ns does not decrease" case.
+W09's version also (a) stores `tsc_freq` last, closing the torn window of section 2, (b) makes `soft_ns` an atomic add, and (c) adds a host test (call twice, ns does not decrease). A failed first call leaves `tsc_freq == 0`, so a retry still runs. Run D below was done with the one-line sketch only and must be reproduced on W09's commit before it counts for the real P2.
 
 ### What changes for the existing test hook
 
@@ -150,7 +152,9 @@ Not run or not proven:
 
 Suggested acceptance once P1 and P2 land: runs B and D must pass, and A (before P1) and C (before P2) are the documented reds, so keep them out of CI as expected failures or run them only with the patch removed.
 
-## 5. Decision needed
+## 5. Open items
 
-- L06: agree to P1 living in klog_init (nothing in your files) or ask for the explicit `klog_use_refclk()` call in `kmain`.
-- L04: P2, and say whether you want `tsc_freq` stored last. Also tell klog if the default boot will ever call `ax_clock_init`/`ax_timer_init`; then `ts` becomes real time in the default kernel with no klog change.
+- L06: no objection to P1. Choice between the default inside `klog_init` (what is prepared) and an explicit `klog_use_refclk()` call in `kmain` is theirs; the default needs no change in their files.
+- L04: P2 accepted, owned by W09. klog side: reproduce run D on top of W09's commit, then send P1.
+- Whoever starts the APs: the `ax_clock_init` before AP rule in section 2, and a TSC sync check if `ts` is to be comparable across CPUs.
+- If the default boot ever calls `ax_clock_init`/`ax_timer_init`, `ts` becomes real time in the default kernel with no klog change.
