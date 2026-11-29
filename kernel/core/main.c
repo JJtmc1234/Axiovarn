@@ -13,6 +13,7 @@
 #include <ax/klog.h>
 #include <ax/pci.h>
 #include <ax/power.h>
+#include <ax/xhci.h>
 #include <ax/boot.h>
 #include <ax/boot_requests.h>
 #include <ax/fb.h>
@@ -113,6 +114,7 @@ void kmain(void)
 	bootcheck_run();
 #ifdef AX_BOOT_TEST
 	(void)ax_pci_selftest();        /* prints AXV-TEST pci suite; failures show in its END line */
+	(void)ax_xhci_selftest();       /* T031 slice B (L01): AXV-TEST xhci suite; 'xhci: none' + pass when no controller; never panics */
 #ifdef AXV_SELFTEST
 	{ extern unsigned axv_test_mmio_pci(void); (void)axv_test_mmio_pci(); }   /* L04-W06: high BAR via PCI */
 #endif
