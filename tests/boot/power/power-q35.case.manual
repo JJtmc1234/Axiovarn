@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# T031 slice A, ACPI power on QEMU q35. NOT a tests/boot/cases/*.case (the harness cannot yet pass extra QEMU
+# args, and these runs need no isa-debug-exit: QEMU's own exit status is the evidence). Run with
+#   tests/boot/power-q35-run.sh MODE [ISO]       MODE = shutdown | shutdown-control | reboot | reboot-counter |
+#                                                       button | button-control
+# ISO: $AXV_ISO or build/test/axiovarn.iso (`make test-iso`) built with the power selftest in MODE
+# (contract in the runner header). Move to tests/boot/cases/ when L08's extra-args key exists.
+name=power-q35
+image=${AXV_ISO:-../../../build/test/axiovarn.iso}
+timeout=90
+firmware=uefi
+memory=512M
+smp=1

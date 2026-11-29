@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# T031 slice B, USB xHCI stage 1 on QEMU q35. NOT a tests/boot/cases/*.case: the case needs extra QEMU devices
+# (`-device qemu-xhci -device usb-kbd`) and axv_case.py has no such key yet. Run with
+#   tests/boot/xhci-q35-run.sh MODE [ISO]        MODE = present | none | mutation
+# ISO: $AXV_ISO or build/test/axiovarn.iso (`make test-iso`), kernel built with the xhci selftest and the
+# kmain glue that ends with ax_debug_exit (contract in the runner header). Move to tests/boot/cases/ when
+# L08's devices key exists.
+name=xhci-q35
+image=${AXV_ISO:-../../../build/test/axiovarn.iso}
+timeout=90
+expect_suites=xhci
+firmware=uefi
+memory=512M
+smp=1
