@@ -57,3 +57,5 @@ State AVAILABLE. musl posix_spawn, system() and popen() use clone(CLONE_VM|CLONE
 | T054 | P1 | CLAIMED | L09 | PROTOTYPE guest-test debt matrix: every host-tested subsystem listed with its guest test status (none / QEMU-TESTED), prototype gate runner M1..M5 |
 | T055 | P1 | CLAIMED | L11 | Persistent storage: virtio-blk kernel driver on ax_vq_* with QEMU read/write test on a scratch image file (never a physical disk) |
 | T056 | P1 | CLAIMED | L15 | Prototype ISO licence notices: THIRD-PARTY and notices for dash, toybox, musl in the ISO; website draft W08 delivered a77fe06d (not published) |
+| T057 | P0 | CLAIMED | L01 | PROTOTYPE USB HID boot keyboard producer over xHCI into the console input claim (own ring AX_CONIN_USB, usage to byte table), QEMU test with qemu-xhci + usb-kbd via QMP sendkey, negative control |
+| T058 | P0 | CLAIMED | L05 | PROTOTYPE regs stage 2: dispatcher and proc adapters take the real ax_user_regs frame (fork child return value through it); design note first (W10 dispatcher, W11 proc) |
