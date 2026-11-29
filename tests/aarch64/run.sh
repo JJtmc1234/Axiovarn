@@ -4,17 +4,21 @@
 # boots it under qemu-system-aarch64 -M virt (TCG) with -kernel (flat arm64 Image, x0 = DTB, no firmware).
 # Claim when it passes: "boots to a DTB-derived banner under TCG" and nothing more.
 #
-#   tests/aarch64/run.sh [--build-only | --dry-run | --judge LOG] [--case=boot|el2] [--negative=n1|n2|n3] [--mem=MB]
+#   tests/aarch64/run.sh [--build-only | --dry-run | --judge LOG] [--case=boot|el2|fault] [--negative=n1|n2|n3|nofault] [--mem=MB]
 #   --build-only  build only (make aarch64). --dry-run  print the one-line QEMU argv, run it through guard.py, start nothing (70 if refused).
 #   --judge LOG   judge a serial log without QEMU: 0 only if AXV-TEST BEGIN, then PASS, then END appear in that order and no FAIL.
 #
 # Exit: 0 pass (or negative control behaved), 1 test failed, 64 usage, 70 harness error (including a
 #   rejection by tests/boot/guard.py), 77 qemu-system-aarch64 missing (skip). QEMU rc must be 0 (PSCI SYSTEM_OFF).
 # Verdict = serial AXV-TEST markers AND rc 0. Timeout (124), kill or any other rc is FAIL.
+# Case fault (aarch64-fault): a test-only build (-DAX_A64_CASE_FAULT -DAX_A64_TEST_FAULT, default OFF) executes `brk #0` once;
+#   the vector handler prints AXV-FAULT vec=... esr/elr/far on the DTB-derived PL011 and PSCI-offs. PASS only if vec=sync_cur_spx,
+#   EC=0x3c and ELR == the brk site. Inside the guest, so no host signal and no host core dump.
 # Case el2 (aarch64-el2-drop) is SEPARATE and non-blocking: -M virt,virtualization=on, entered at EL2, drops to EL1.
 # Negative controls (each must make the verdict FAIL, and print NEGATIVE CONTROL OK):
 #   n1  DTB with the pl011 base changed to 0x0a000000: banner must NOT appear on the real UART
 #       (proves the address comes from the DTB). Needs QEMU to honour -dtb with -kernel (checked at run time).
+#   nofault (with --case=fault) kernel built WITHOUT the fault trigger: no fault banner, no PASS, verdict FAIL.
 #   (n1b, a DTB with broken magic, was tried and dropped: QEMU itself rejects it with rc 1 before the kernel runs.)
 #   n2  kernel built with AX_A64_TEST_NO_BANNER: no PASS line.
 #   n3  kernel built with AX_A64_TEST_HANG: runs into the timeout.
@@ -34,24 +38,29 @@ for a in "$@"; do
     --build-only) BUILD_ONLY=1 ;;
     --dry-run) DRY=1 ;;
     --judge) WANT_JUDGE=1 ;;
-    --case=boot|--case=el2) CASE=${a#--case=} ;;
-    --negative=n1|--negative=n2|--negative=n3) NEG=${a#--negative=} ;;
+    --case=boot|--case=el2|--case=fault) CASE=${a#--case=} ;;
+    --negative=n1|--negative=n2|--negative=n3|--negative=nofault) NEG=${a#--negative=} ;;
     --mem=*) MEM=${a#--mem=}; case "$MEM" in ''|*[!0-9]*) usage ;; esac ;;
     *) usage ;;
   esac
 done
 [ "$WANT_JUDGE" = 1 ] && usage
-[ "$CASE" = el2 ] && [ -n "$NEG" ] && usage
+[ "$CASE" != boot ] && [ -n "$NEG" ] && [ "$NEG" != nofault ] && usage
+[ "$NEG" = nofault ] && [ "$CASE" != fault ] && usage
 CN=aarch64-boot; PASSN=aarch64.uart-from-dtb
 [ "$CASE" = el2 ] && { CN=aarch64-el2-drop; PASSN=aarch64-el2-drop.uart-from-dtb; }
+[ "$CASE" = fault ] && { CN=aarch64-fault; PASSN=aarch64-fault.fault-banner; }
 # judge_log LOG [EXPECTED_BASE]: BEGIN, then PASS, then END in order; no FAIL. 0 = complete pass.
 judge_log() {
   [ -r "$1" ] || return 1
-  sed 's/\r//' "$1" | awk -v cn="$CN" -v pn="$PASSN" -v base="${2:-}" '
+  # fault case: a banner line AXV-FAULT vec=sync_cur_spx esr=0x...f2000000 (EC 0x3c, BRK) elr=0x<16 hex> far=0x<16 hex>
+  # must sit between BEGIN and PASS.
+  sed 's/\r//' "$1" | awk -v cn="$CN" -v pn="$PASSN" -v base="${2:-}" -v fault="$([ "$CASE" = fault ] && echo 1 || echo 0)" '
     /AXV-TEST FAIL/ { bad = 1 }
+    st == 1 && fault == 1 && $0 ~ /^AXV-FAULT vec=sync_cur_spx esr=0x00000000f2000000 elr=0x[0-9a-f]{16} far=0x[0-9a-f]{16}$/ { fl = 1; next }
     $0 == "AXV-TEST BEGIN " cn && st == 0 { st = 1; next }
     st == 1 && index($0, "AXV-TEST PASS " pn " base=") == 1 {
-      if (base == "" || $0 == "AXV-TEST PASS " pn " base=" base) { st = 2 } ; next }
+      if ((base == "" || $0 == "AXV-TEST PASS " pn " base=" base) && (fault == 0 || fl == 1)) { st = 2 } ; next }
     st == 2 && $0 == "AXV-TEST END " cn { st = 3 }
     END { exit (st == 3 && !bad) ? 0 : 1 }'
 }
@@ -89,10 +98,12 @@ build() {
 }
 
 DEFS=(); NAME=boot
+[ "$CASE" = fault ] && { DEFS=(-DAX_A64_CASE_FAULT -DAX_A64_TEST_FAULT); NAME=fault; }
 [ "$CASE" = el2 ] && { DEFS=(-DAX_A64_CASE_EL2); NAME=el2; }
 case "$NEG" in
   n2) DEFS=(-DAX_A64_TEST_NO_BANNER); NAME=neg-n2 ;;
   n3) DEFS=(-DAX_A64_TEST_HANG); NAME=neg-n3 ;;
+  nofault) DEFS=(-DAX_A64_CASE_FAULT); NAME=neg-nofault ;;   # case fault, trigger OFF: no fault, no PASS
 esac
 if [ "$DRY" = 0 ]; then
   build "$NAME" "${DEFS[@]}"
@@ -132,7 +143,7 @@ esac
 
 LOG=$d/serial.log; : >"$LOG"
 qrun "$LOG" "${EXTRA[@]}"
-sed 's/\r//' "$LOG" | grep -a 'AXV-TEST' || true
+sed 's/\r//' "$LOG" | grep -a 'AXV-' || true
 echo "qemu exit code: $RC (0 = PSCI off; 124 = timeout), DTB uart base expected: $EXPECT, case=$CASE neg=${NEG:-none} mem=${MEM}M (TCG)"
 
 verdict_ok() { [ "$RC" = 0 ] && judge_log "$LOG" "$EXPECT"; }
