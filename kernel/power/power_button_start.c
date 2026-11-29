@@ -8,11 +8,21 @@
 #include "../acpi/acpi_fadt.h"
 #include "power_button_fadt.h"
 
-/* IRQ context, IF=0: one console line, nothing else. The core has already counted the press
- * (ax_power_button_pending/take); shutdown is policy for thread context and is never started from here. */
+#define BTN_LOG_LIMIT 3u   /* presses logged; a stuck source must not flood the console from IRQ context */
+static unsigned logged;    /* IF=0 and a single SCI vector: no lock needed; stops counting past the limit */
+
+/* IRQ context, IF=0: at most BTN_LOG_LIMIT + 1 console lines in total, nothing else. The core has already
+ * counted the press (ax_power_button_pending/take, they keep counting); shutdown is policy for thread context and
+ * is never started from here. */
 static void on_button(void)
 {
-	printk("power: button event\n");
+	if (logged < BTN_LOG_LIMIT) {
+		logged++;
+		printk("power: button event\n");
+	} else if (logged == BTN_LOG_LIMIT) {
+		logged++;
+		printk("power: button event (further presses not logged)\n");
+	}
 }
 
 int ax_power_button_start(void)
@@ -26,6 +36,7 @@ int ax_power_button_start(void)
 		return rc;
 	}
 	ax_pwrbtn_cfg_from_fadt(&info, &cfg);
+	logged = 0;
 	/* the handler goes in first: the SCI can fire the moment init unmasks the pin */
 	ax_power_button_set_handler(on_button);
 	rc = ax_power_button_init(&cfg);

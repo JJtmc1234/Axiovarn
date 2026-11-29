@@ -98,6 +98,18 @@ int main(void)
 	CHECK(count_lines("power: button event\n") == 1);
 	CHECK(off_calls == 0);
 
+	/* log rate limit: 2 presses -> 2 lines; 3 -> 3; 4 -> 3 + one notice; 1000 -> still 4 lines */
+	static const struct { int presses, ev, notice; } rl[] = { {1,1,0}, {2,2,0}, {3,3,0}, {4,3,1}, {1000,3,1} };
+	for (unsigned k = 0; k < sizeof rl / sizeof rl[0]; k++) {
+		reset(); CHECK(ax_power_button_start() == 0);
+		int base = nlines;
+		for (int i = 0; i < rl[k].presses; i++) handler();
+		CHECK(nlines - base == rl[k].ev + rl[k].notice);
+		CHECK(count_lines("power: button event\n") == rl[k].ev);
+		CHECK(count_lines("power: button event (further presses not logged)\n") == rl[k].notice);
+		CHECK(off_calls == 0);
+	}
+
 	/* FADT flags reach the config */
 	reset(); fadt_val.flags |= AX_FADT_PWR_BUTTON; fadt_val.hw_reduced = 1;
 	CHECK(ax_power_button_start() == 0);
