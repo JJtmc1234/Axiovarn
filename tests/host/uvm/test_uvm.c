@@ -24,6 +24,7 @@ void ax_log(int level, const char *fmt, ...) { (void)fmt; log_level = level; log
 static struct ent { struct ax_aspace *as; uint64_t vpn; int st; int foreign; uint32_t flags; int dirty; } ht[HN];
 static int force_rc;
 static long frames, frame_cap, inject_at, alloc_counter;
+static long w03_fail_at = -1, unmap_page_counter;   /* W03: fail the Nth page unmapped (one shot) */
 static int unmap_calls, unmap_violations, foreign_unmapped, map_wx, map_calls;
 static uint32_t last_flags;
 
@@ -79,6 +80,7 @@ int ax_unmap_user(struct ax_aspace *as, uint64_t virt, size_t len)
 		unmap_violations++; return -22;
 	}
 	for (uint64_t i = 0; i < len / 4096; i++) {
+		if (w03_fail_at >= 0 && unmap_page_counter++ == w03_fail_at) { w03_fail_at = -1; return -5; }   /* earlier pages of this call stay unmapped, like the real walker */
 		struct ent *e = find(as, virt / 4096 + i);
 		if (e) { if (e->foreign) foreign_unmapped++; del(e); }
 	}
@@ -120,7 +122,7 @@ static struct ax_uvm_state S;
 static void reset(void)
 {
 	memset(ht, 0, sizeof ht);
-	unmap_fail_at = -1; log_level = -1; force_rc = 0; frames = 0; frame_cap = 20000; inject_at = -1; alloc_counter = 0;
+	w03_fail_at = -1; unmap_page_counter = 0; unmap_fail_at = -1; log_level = -1; force_rc = 0; frames = 0; frame_cap = 20000; inject_at = -1; alloc_counter = 0;
 	unmap_calls = unmap_violations = foreign_unmapped = map_wx = map_calls = log_calls = 0;
 	ax_mm_cpu_nx_enabled = true;
 	ax_uvm_init(&S, BRK0);
@@ -733,6 +735,77 @@ T(destroy_frees_each_uvm_frame_once)
 	ax_uvm_init(&S, BRK0);
 }
 
+/* ---------- W03: ax_unmap failure injection (T048 review F1, F2) ---------- */
+static int cur_pos;
+#define CKP(c) do { if (!(c)) { cur_fail++; printf("  check failed line %d (fail_at=%d): %s\n", __LINE__, cur_pos, #c); } } while (0)
+/* After a failed op: no orphan page (mapped in A but covered by neither the brk area nor a tracked region).
+ * A tracked page that is no longer mapped is tolerated here (a fix may keep the region and let the user fault);
+ * the bug under test is the orphan, which leaks the frame and which a later mmap would silently skip. */
+static void consistent_after_failure(void)
+{
+	long orphans = 0;
+	uint64_t hi = (S.brk_cur + 4095) & ~4095ull;
+	for (int i = 0; i < HN; i++) {
+		if (ht[i].st != 1 || ht[i].as != &A) continue;
+		uint64_t v = ht[i].vpn * 4096; int ok = 0;
+		if (S.brk_start && v >= S.brk_start && v < hi) ok = 1;
+		for (uint32_t r = 0; r < S.nregions; r++)
+			if (v >= S.regions[r].start && v < S.regions[r].start + S.regions[r].len) ok = 1;
+		if (!ok) orphans++;
+	}
+	CKP(orphans == 0);
+	CKP(unmap_violations == 0 && foreign_unmapped == 0);
+}
+/* Set up two 8-page regions at 0x900000 and 0x920000, then run op() with ax_unmap failing at page `pos` of n. */
+typedef int64_t (*opfn)(void);
+static void inject_matrix(opfn op, long n, int expect_fail)
+{
+	long pos[3] = { 0, n / 2, n - 1 };
+	for (int k = 0; k < 3; k++) {
+		reset();
+		cur_pos = (int)pos[k];
+		CKP(mm(8 * 4096, RW, ANON | AX_MAP_FIXED, 0x900000) == 0x900000);
+		CKP(mm(8 * 4096, RW, ANON | AX_MAP_FIXED, 0x920000) == 0x920000);
+		w03_fail_at = pos[k]; unmap_page_counter = 0;
+		int64_t rc = op();
+		w03_fail_at = -1;
+		if (expect_fail) CKP(rc < 0);
+		consistent_after_failure();
+	}
+	fake_destroy(&A); ax_uvm_init(&S, BRK0);   /* run() ends with inv(): drop the partly unmapped state first */
+}
+static int64_t op_fixed_whole(void)  { return mm(8 * 4096, RW, ANON | AX_MAP_FIXED, 0x900000); }
+static int64_t op_fixed_middle(void) { return mm(4 * 4096, RW, ANON | AX_MAP_FIXED, 0x901000); }
+static int64_t op_munmap_whole(void) { return ax_uvm_munmap(&S, &A, 0x900000, 8 * 4096); }
+static int64_t op_munmap_mid(void)   { return ax_uvm_munmap(&S, &A, 0x901000, 4 * 4096); }
+T(w03_unmapfail_fixed_whole)  { inject_matrix(op_fixed_whole, 8, 1); }
+T(w03_unmapfail_fixed_middle) { inject_matrix(op_fixed_middle, 4, 1); }
+T(w03_unmapfail_munmap_whole) { inject_matrix(op_munmap_whole, 8, 1); }
+T(w03_unmapfail_munmap_mid)   { inject_matrix(op_munmap_mid, 4, 1); }
+/* munmap across both regions (and the hole between): the second region's unmap is the one that fails */
+static int64_t op_munmap_two_regions(void) { return ax_uvm_munmap(&S, &A, 0x900000, 0x28000); }
+T(w03_unmapfail_munmap_two_regions) { inject_matrix(op_munmap_two_regions, 16, 1); }
+
+/* F2: brk shrink with ax_unmap failing at the first, middle and last page. The break must stay put (documented
+ * contract), nothing may be mapped above the break area, and a retry with a healthy unmap must free everything. */
+T(w03_unmapfail_brk_shrink)
+{
+	long pos[3] = { 0, 5, 9 };
+	for (int k = 0; k < 3; k++) {
+		reset();
+		cur_pos = (int)pos[k];
+		CKP(ax_uvm_brk(&S, &A, BRK0 + 10 * 4096) == BRK0 + 10 * 4096);
+		w03_fail_at = pos[k]; unmap_page_counter = 0;
+		CKP(ax_uvm_brk(&S, &A, BRK0) == BRK0 + 10 * 4096);   /* unchanged break on failure */
+		w03_fail_at = -1;
+		CKP(pages_in(&A) <= 10);
+		CKP(ax_uvm_brk(&S, &A, BRK0) == BRK0);               /* retry succeeds */
+		CKP(pages_in(&A) == 0 && frames == 0);
+		CKP(ax_uvm_brk(&S, &A, BRK0 + 10 * 4096) == BRK0 + 10 * 4096 && pages_in(&A) == 10);   /* regrow works */
+	}
+	fake_destroy(&A); ax_uvm_init(&S, BRK0);
+}
+
 int main(void)
 {
 	R(brk_query); R(brk_grow_exact_and_flags); R(brk_grow_unaligned_pages_roundup); R(brk_shrink_frees);
@@ -754,6 +827,8 @@ int main(void)
 	R(munmap_null_page); R(munmap_wrap_and_top); R(munmap_huge_hole_unverifiable); R(munmap_split_needs_slot);
 	R(munmap_frees_frames_exactly);
 	R(fork_independent); R(fork_array_is_a_copy); R(fork_clone_destroy_baseline); R(destroy_frees_each_uvm_frame_once);
+	R(w03_unmapfail_fixed_whole); R(w03_unmapfail_fixed_middle); R(w03_unmapfail_munmap_whole); R(w03_unmapfail_munmap_mid);
+	R(w03_unmapfail_munmap_two_regions); R(w03_unmapfail_brk_shrink);
 	printf("uvm host tests: %d failed\n", fails_total);
 	return fails_total ? 1 : 0;
 }

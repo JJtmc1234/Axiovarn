@@ -1,0 +1,11 @@
+--- tests/host/uvm/test_uvm.c
++++ tests/host/uvm/test_uvm.c
+@@ -117,7 +119,7 @@ static struct ax_uvm_state S;
+ static void reset(void)
+ {
+ 	memset(ht, 0, sizeof ht);
+-	force_rc = 0; frames = 0; frame_cap = 20000; inject_at = -1; alloc_counter = 0;
++	w03_fail_at = -1; unmap_page_counter = 0; force_rc = 0; frames = 0; frame_cap = 20000; inject_at = -1; alloc_counter = 0;
+ 	unmap_calls = unmap_violations = foreign_unmapped = map_wx = map_calls = log_calls = 0;
+ 	ax_mm_cpu_nx_enabled = true;
+ 	ax_uvm_init(&S, BRK0);
