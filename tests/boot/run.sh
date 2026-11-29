@@ -23,6 +23,11 @@
 #                     feed FILE (bytes) to the guest's COM1 once MARKER shows on serial (see serial_feed.py).
 #                     COM1 becomes a private unix chardev socket (server, in the 0700 qmp dir, never /tmp,
 #                     logfile= still writes $AXV_SERIAL_LOG). Status: $AXV_RUN_DIR/input.status. --input-after is required.
+#                     --input-key-ms N (env AXV_INPUT_KEY_MS): one byte per write, N ms apart (default 0 = whole lines).
+#   --serial-socket   COM1 as the private unix chardev socket with no feeder (for an external driver: expect
+#                     sessions, typed input). Path recorded in $AXV_RUN_DIR/serial.path; logfile= still writes
+#                     $AXV_SERIAL_LOG (BUFFERED by QEMU: read guest output from the socket, judge the log after exit).
+#                     Env AXV_SERIAL_SOCKET=1. Connect early: output before a client connects is dropped on the socket.
 #   --dry-run         print the command line, do not start QEMU
 # env (all optional if flags given; flags override env):
 #   AXV_IMAGE         image path; *.iso cdrom, *.img --disk, otherwise -kernel
@@ -44,7 +49,7 @@ set -euo pipefail
 
 die() { echo "run.sh: $*" >&2; exit 125; }
 
-iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} cpu=${AXV_CPU:-} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} irqchip=${AXV_IRQCHIP:-split} dry=0 devices=() sinput=${AXV_SERIAL_INPUT:-} iafter=${AXV_INPUT_AFTER:-} idelay=${AXV_INPUT_DELAY_MS:-200} sinput_text=${AXV_SERIAL_INPUT_TEXT-__unset__}
+iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} cpu=${AXV_CPU:-} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} irqchip=${AXV_IRQCHIP:-split} dry=0 devices=() sinput=${AXV_SERIAL_INPUT:-} iafter=${AXV_INPUT_AFTER:-} idelay=${AXV_INPUT_DELAY_MS:-200} ikey=${AXV_INPUT_KEY_MS:-0} sinput_text=${AXV_SERIAL_INPUT_TEXT-__unset__} sersock=${AXV_SERIAL_SOCKET:-0}
 ALLOWED_DEVICES='virtio-blk'
 # AXV_IMAGE (env-only mode, used by axv-test): *.iso -> cdrom, anything else -> -kernel
 if [ -n "${AXV_IMAGE:-}" ]; then
@@ -62,13 +67,15 @@ while [ $# -gt 0 ]; do
     --memory) mem=${2:?}; shift 2 ;;
     --smp) smp=${2:?}; shift 2 ;;
     --device) devices+=("${2:?}"); shift 2 ;;
+    --serial-socket) sersock=1; shift ;;
     --serial-input) sinput=${2:?}; shift 2 ;;
     --input-after) iafter=${2:?}; shift 2 ;;
+    --input-key-ms) ikey=${2:?}; shift 2 ;;
     --input-delay-ms) idelay=${2:?}; shift 2 ;;
     --debug-exit) dbgexit=1; shift ;;
     --dry-run) dry=1; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '3,46p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,51p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -111,7 +118,7 @@ if [ -z "${AXV_RUN_DIR:-}" ]; then
 fi
 mkdir -p -- "$AXV_RUN_DIR"
 AXV_SERIAL_LOG=${AXV_SERIAL_LOG:-$AXV_RUN_DIR/serial.log}
-if [ -n "$sinput" ]; then
+if [ -n "$sinput" ] || [ "$sersock" = 1 ]; then
   case $AXV_SERIAL_LOG in *,*) die "serial log path must not contain a comma with --serial-input: $AXV_SERIAL_LOG" ;; esac
   if [ "$sinput" = __text__ ]; then
     printf '%s' "$sinput_text" > "$AXV_RUN_DIR/input.txt"
@@ -145,6 +152,7 @@ qmpdir=$(mktemp -d "$qmpbase/axv.XXXXXX")
 chmod 700 "$qmpdir"
 [ "${#qmpdir}" -lt 90 ] || { rm -rf -- "$qmpdir"; die "QMP socket dir path too long (${#qmpdir} bytes): $qmpdir (set XDG_RUNTIME_DIR or XDG_CACHE_HOME shorter)"; }
 [ "$dry" = 1 ] || printf '%s\n' "$qmpdir/qmp.sock" > "$AXV_RUN_DIR/qmp.path"
+{ [ -n "$sinput" ] || [ "$sersock" = 1 ]; } && [ "$dry" != 1 ] && printf '%s\n' "$qmpdir/ser.sock" > "$AXV_RUN_DIR/serial.path"
 
 # --- assemble
 qemu=${AXV_QEMU:-qemu-system-x86_64}
@@ -160,7 +168,7 @@ if [ "$fwtype" = uefi ]; then
   cmd+=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$code"
         -drive "if=pflash,format=raw,unit=1,file=$vars")
 fi
-if [ -n "$sinput" ]; then
+if [ -n "$sinput" ] || [ "$sersock" = 1 ]; then
   # COM1 = private unix server socket; logfile= keeps the usual serial log (same bytes as -serial file:)
   serial_args=(-chardev "socket,id=axvser,path=$qmpdir/ser.sock,server=on,wait=off,logfile=$AXV_SERIAL_LOG" -serial chardev:axvser)
 else
@@ -220,7 +228,7 @@ trap 'fwd HUP' HUP
 qpid=$!
 if [ -n "$sinput" ]; then
   python3 -I "$here/serial_feed.py" --sock "$qmpdir/ser.sock" --log "$AXV_SERIAL_LOG" --after "$iafter" \
-    --input "$sinput" --status "$AXV_RUN_DIR/input.status" --delay-ms "$idelay" --connect-timeout "${AXV_INPUT_CONNECT_TIMEOUT:-30}" &
+    --input "$sinput" --status "$AXV_RUN_DIR/input.status" --delay-ms "$idelay" --per-key-ms "$ikey" --connect-timeout "${AXV_INPUT_CONNECT_TIMEOUT:-30}" &
   fpid=$!
 fi
 rc=0

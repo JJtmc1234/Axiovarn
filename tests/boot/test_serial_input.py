@@ -41,6 +41,7 @@ class Keys(unittest.TestCase):
         self.bad("input_delay_ms=5\n", "needs serial_input")
         self.bad("serial_input=/dev/null\ninput_after=x\n", "device")
         self.bad("serial_input_text=a\\q\ninput_after=x\n", "bad escape")
+        self.bad(IN + "serial_input_key_ms=5000\n", "out of range")
         self.bad(IN + "input_control=\n", "empty")
         self.bad("input_control=x\n", "needs serial_input")
         self.bad(IN + "input_control=x\nexpect_result=fail\nfail_marker=f\n", "mutually exclusive")
@@ -95,6 +96,10 @@ class E2E(unittest.TestCase):
     def case(self, banner="AXV-INPUT GOT hi", extra="", timeout=8):
         return ("name=c\nimage=/a/k.bin\nfirmware=bios\ntimeout=%d\nexpect_banner=%s\nexpect_exit=debug\n"
                 "serial_input_text=hi\\nquit\ninput_after=AXV-INPUT READY\ninput_delay_ms=50\n%s" % (timeout, banner, extra))
+
+    def test_per_key_typing_passes(self):
+        rc, r = self.run_case("echo", self.case(extra="serial_input_key_ms=20\n"))
+        self.assertEqual((rc, r["outcome"]), (0, "pass"), r)
 
     def test_echo_passes(self):
         rc, r = self.run_case("echo", self.case())

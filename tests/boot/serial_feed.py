@@ -15,7 +15,7 @@ A run that ends while the state is not "sent" means the input was never sent: th
 case ("input never sent: marker not seen"), it is never a pass or a skip.
 
 usage: serial_feed.py --sock PATH --log PATH --after MARKER --input FILE --status FILE
-                      [--delay-ms 200] [--connect-timeout 30]
+                      [--delay-ms 200] [--per-key-ms 0] [--connect-timeout 30]
 Exit: 0 sent, 3 error (socket never appeared / unreadable input), 143 killed while waiting.
 """
 import argparse
@@ -55,6 +55,7 @@ def main(argv=None):
     ap.add_argument("--input", required=True)
     ap.add_argument("--status", required=True)
     ap.add_argument("--delay-ms", type=int, default=200)
+    ap.add_argument("--per-key-ms", type=int, default=0, help="0 (default): a line is one write; N>0: one byte per write, N ms apart")
     ap.add_argument("--connect-timeout", type=float, default=30.0)
     a = ap.parse_args(argv)
     if not a.after:
@@ -100,7 +101,12 @@ def main(argv=None):
                 seen = True
                 write_status(a.status, "sending")
                 for i, l in enumerate(lines):
-                    s.sendall(l)
+                    if a.per_key_ms > 0:
+                        for b in range(len(l)):
+                            s.sendall(l[b:b + 1])
+                            time.sleep(a.per_key_ms / 1000.0)
+                    else:
+                        s.sendall(l)
                     sent = i + 1
                     write_status(a.status, "sending", sent)
                     end = time.monotonic() + a.delay_ms / 1000.0

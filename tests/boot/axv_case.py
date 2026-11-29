@@ -34,6 +34,7 @@ Blank lines and lines starting with '#' are ignored. Keys:
   input_after   text (rest of line) that must appear on serial before any input is sent. Required with
                 serial_input*. If it never appears the case FAILS ("input never sent"), it never passes.
   input_delay_ms  pause between input lines, 0..10000, default 200.
+  serial_input_key_ms  0..1000, default 0 = each line is one write; N>0 types one byte per write, N ms apart.
   input_control text that MUST appear on serial after the input is sent, while expect_banner must NOT
                 (negative control for the input path: proves a missing echo fails). Needs serial_input*,
                 expect_banner and expect_exit=debug; passes only on a real guest exit 33.
@@ -61,7 +62,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 SUITE_RE = re.compile(r"^\S+$")
 KEYS = {"name", "image", "timeout", "expect_suites", "expect_banner", "accel", "firmware", "memory", "smp", "devices",
         "expect_exit", "expect_result", "fail_marker",
-        "serial_input", "serial_input_text", "input_after", "input_delay_ms", "input_control"}
+        "serial_input", "serial_input_text", "input_after", "input_delay_ms", "input_control", "serial_input_key_ms"}
 DEVICES = ("virtio-blk",)   # closed vocabulary of run.sh --device presets; never free-form QEMU args
 VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 REQUIRED = {"name", "image"}
@@ -90,6 +91,7 @@ class Case:
     serial_input_text: object = None   # decoded str or None
     input_after: object = None     # str or None
     input_delay_ms: int = 200
+    serial_input_key_ms: int = 0
     input_control: object = None   # str or None
     path: str = ""
     unresolved: list = field(default_factory=list)   # env vars unset in image
@@ -233,7 +235,7 @@ def parse_case(text, source="<string>", base_dir=None):
             raise CaseError("serial_input needs input_after (input is never sent blindly)")
         if after is not None and sin is None and sit is None:
             raise CaseError("input_after needs serial_input or serial_input_text")
-        if "input_delay_ms" in raw and sin is None and sit is None:
+        if ("input_delay_ms" in raw or "serial_input_key_ms" in raw) and sin is None and sit is None:
             raise CaseError("input_delay_ms needs serial_input or serial_input_text")
         sin_abs = None
         if sin is not None:
@@ -266,6 +268,7 @@ def parse_case(text, source="<string>", base_dir=None):
             expect_exit=expect_exit, expect_result=expect_result, fail_marker=fail_marker,
             devices=devices,
             serial_input=sin_abs, serial_input_text=text, input_after=after, input_control=ctl,
+            serial_input_key_ms=_int("serial_input_key_ms", raw["serial_input_key_ms"], 0, 1000) if "serial_input_key_ms" in raw else 0,
             input_delay_ms=_int("input_delay_ms", raw["input_delay_ms"], 0, 10000) if "input_delay_ms" in raw else 200,
             name=raw["name"], image=image,
             timeout=float(_int("timeout", raw["timeout"], 1, 3600)) if "timeout" in raw else 60.0,
