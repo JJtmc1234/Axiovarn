@@ -48,6 +48,8 @@ def main(argv):
             line, buf = buf[:i], buf[i + 1:]
             if line == b"quit":
                 log.write(b"AXV-INPUT DONE\n")
+                conn.close()      # real QEMU closes the socket at exit: the feeder is gone before run.sh cleans up
+                time.sleep(0.5)
                 os._exit(33)
             if mode == "echo":
                 log.write(b"AXV-INPUT GOT " + line + b"\n")

@@ -205,7 +205,12 @@ printf '%q ' "${cmd[@]}" > "$AXV_RUN_DIR/qemu.cmdline"; echo >> "$AXV_RUN_DIR/qe
 # Not exec: we must remove $qmpdir afterwards. Signals are forwarded to qemu, and the
 # exit status is qemu's.
 qpid='' fpid=''
-cleanup() { [ -n "$fpid" ] && kill "$fpid" 2>/dev/null; rm -rf -- "$qmpdir"; }
+# NB: under set -e a failing command in an EXIT trap replaces the exit status (kill of an already
+# exited feeder returns 1 and turned QEMU's 33 into 1): keep every command here from failing.
+cleanup() {
+  if [ -n "$fpid" ]; then kill "$fpid" 2>/dev/null || :; fi  # axv-lint: allow feeder may already have exited
+  rm -rf -- "$qmpdir"
+}
 fwd() { [ -n "$qpid" ] && kill -"$1" "$qpid" 2>/dev/null; }
 trap cleanup EXIT
 trap 'fwd TERM' TERM

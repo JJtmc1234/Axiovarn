@@ -100,6 +100,7 @@ class E2E(unittest.TestCase):
         rc, r = self.run_case("echo", self.case())
         self.assertEqual((rc, r["outcome"]), (0, "pass"), r)
         self.assertEqual(r["input"]["state"], "sent")
+        self.assertEqual(r["child_exit"], 33)   # run.sh must keep QEMU's status even if the feeder already exited
 
     def test_marker_never_appears_fails_closed(self):
         rc, r = self.run_case("silent", self.case(timeout=3))

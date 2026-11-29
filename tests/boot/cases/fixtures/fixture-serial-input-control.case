@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Needs L06's guest hook: make test-iso TEST_CFLAGS="-DAX_BOOT_TEST=1 -DAX_SERIAL_INPUT_TEST=1"; AXV_ISO points at that ISO.
+name=fixture-serial-input-control
+image=${AXV_ISO:-/nonexistent/axiovarn.iso}
+timeout=60
+expect_exit=debug
+expect_banner=AXV-INPUT GOT echo NOT-SENT
+input_control=AXV-INPUT DONE
+serial_input_text=echo hi\nls\nquit
+input_after=AXV-INPUT READY
