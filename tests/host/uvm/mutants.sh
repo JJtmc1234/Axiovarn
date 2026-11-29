@@ -38,7 +38,7 @@ try overlap_undetected 'return a < b + blen && b < a + alen;' 'return 0;'
 try loader_undetected 'if (ax_translate(as, p, &phys, 0) == 0)' 'if (0 && ax_translate(as, p, &phys, 0) == 0)'
 try fork_array_not_copied '	for (i = 0; i < AX_UVM_MAX_REGIONS; i++)
 		child->regions[i] = parent->regions[i];' ''
-try munmap_leaks_frames 'if (ax_unmap(as, ua, ue - ua) != 0)' 'if (0)'
+try munmap_leaks_frames 'if (ax_unmap_user(as, ua, ue - ua) != 0) {' 'if (0) {'
 try munmap_range_unchecked '	if (!ax_user_range_valid(addr, plen))
 		return -AX_EINVAL;
 	if (classify' '	if (classify'
@@ -55,4 +55,10 @@ try brk_grow_bookkeeping_first '		if (ax_map_alloc(as, old_top, new_top - old_to
 			return cur;' '		s->brk_cur = addr;
 		if (ax_map_alloc(as, old_top, new_top - old_top, AX_MAP_USER | AX_MAP_WRITE) != 0)
 			return cur;'
+try brk_limit_uses_regions0 '	for (uint32_t i = 0; i < s->nregions; i++)
+		if (s->regions[i].start >= top && s->regions[i].start < lo) {' '	for (uint32_t i = 0; i < s->nregions && s->nregions; i++)
+		if (s->regions[i].start < lo) {'
+try nx_log_level_info 'ax_log(AX_LOG_WARN, ' 'ax_log(AX_LOG_INFO, '
+try cut_rewrites_on_unmap_failure 'bad = 1; tmp[n++] = r; continue;' 'bad = 1;'
+try shared_private_accepted ' || (flags & AX_MAP_SHARED))' ' || 0)'
 exit $rc

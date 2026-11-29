@@ -17,7 +17,8 @@
 struct ax_aspace { int id; };
 bool ax_mm_cpu_nx_enabled = true;
 static int log_calls;
-void ax_log(int level, const char *fmt, ...) { (void)level; (void)fmt; log_calls++; }
+static int log_level = -1;
+void ax_log(int level, const char *fmt, ...) { (void)fmt; log_level = level; log_calls++; }
 
 #define HN 32768
 static struct ent { struct ax_aspace *as; uint64_t vpn; int st; int foreign; uint32_t flags; int dirty; } ht[HN];
@@ -69,9 +70,11 @@ int ax_map_alloc(struct ax_aspace *as, uint64_t virt, size_t len, uint32_t flags
 	last_flags = flags;
 	return 0;
 }
-int ax_unmap(struct ax_aspace *as, uint64_t virt, size_t len)
+static int unmap_fail_at = -1;
+int ax_unmap_user(struct ax_aspace *as, uint64_t virt, size_t len)
 {
-	unmap_calls++;
+	if (unmap_fail_at >= 0 && unmap_calls++ == unmap_fail_at) return -22;   /* injected, nothing unmapped */
+	if (unmap_fail_at < 0) unmap_calls++;
 	if ((virt & 0xFFF) || (len & 0xFFF) || len == 0 || virt < AX_USER_RANGE_MIN || virt + len < virt || virt + len > AX_USER_RANGE_MAX) {
 		unmap_violations++; return -22;
 	}
@@ -117,7 +120,7 @@ static struct ax_uvm_state S;
 static void reset(void)
 {
 	memset(ht, 0, sizeof ht);
-	force_rc = 0; frames = 0; frame_cap = 20000; inject_at = -1; alloc_counter = 0;
+	unmap_fail_at = -1; log_level = -1; force_rc = 0; frames = 0; frame_cap = 20000; inject_at = -1; alloc_counter = 0;
 	unmap_calls = unmap_violations = foreign_unmapped = map_wx = map_calls = log_calls = 0;
 	ax_mm_cpu_nx_enabled = true;
 	ax_uvm_init(&S, BRK0);
@@ -293,6 +296,21 @@ T(mmap_hint_ignored)
 	int64_t d = mm(4096, RW, ANON, 0xFFFF800000000000ull);
 	CK(d > 0 && (uint64_t)d < AX_USER_RANGE_MAX);
 }
+T(w01_prot_matrix)
+{
+	for (uint64_t pr = 0; pr < 16; pr++) {
+		int w = !!(pr & AX_PROT_WRITE), x = !!(pr & AX_PROT_EXEC);
+		int rr = !!(pr & 8);
+		reset();
+		int64_t r = mm(4096, pr, ANON, 0);
+		if (rr || pr == 0 || (w && x)) { CK(r == -AX_EINVAL); CK(map_calls == 0); continue; }
+		CK(r > 0);
+		CK(last_flags == (uint32_t)(AX_MAP_USER | (w ? AX_MAP_WRITE : 0) | (x ? AX_MAP_EXEC : 0)));
+		CK(!((last_flags & AX_MAP_WRITE) && (last_flags & AX_MAP_EXEC)));
+		CK(!(last_flags & (AX_MAP_GLOBAL | AX_MAP_UNCACHED | AX_MAP_WC | AX_MAP_HUGE)));
+		CK(S.regions[S.nregions-1].prot == (uint32_t)pr);
+	}
+}
 T(mmap_prot_wx_rejected)
 {
 	CK(mm(4096, AX_PROT_WRITE | AX_PROT_EXEC, ANON, 0) == -AX_EINVAL);
@@ -435,6 +453,38 @@ T(mmap_exhaustion_error_not_wrap)
 	S.mmap_cursor = 4096;
 	CK(mm(4096, RW, ANON, 0) == -AX_ENOMEM);
 }
+T(brk_after_low_fixed_mmap)   /* W15 D1 */
+{
+	CK(mm(4096, RW, ANON | AX_MAP_FIXED, 0x200000) == 0x200000);
+	CK(ax_uvm_brk(&S, &A, BRK0 + 4096) == BRK0 + 4096);
+	CK(mm(4096, RW, ANON | AX_MAP_FIXED, 0x10000) == 0x10000);
+	CK(ax_uvm_brk(&S, &A, BRK0 + 8192) == BRK0 + 8192);
+	/* a FIXED region above the brk area still limits it */
+	CK(mm(4096, RW, ANON | AX_MAP_FIXED, BRK0 + AX_UVM_BRK_GAP + 64 * 4096) > 0);
+	CK(ax_uvm_brk(&S, &A, BRK0 + AX_UVM_BRK_GAP + 64 * 4096) == BRK0 + 8192);
+}
+T(mmap_shared_private_rejected)
+{
+	CK(mm(4096, RW, ANON | AX_MAP_SHARED, 0) == -AX_EINVAL);
+	CK(mm(4096, RW, AX_MAP_SHARED | AX_MAP_ANONYMOUS, 0) == -AX_EINVAL);
+	CK(map_calls == 0);
+}
+T(munmap_unmap_failure_keeps_state)
+{
+	int64_t a = mm(8 * 4096, RW, ANON, 0); uint64_t u = (uint64_t)a;
+	struct ax_uvm_state before = S; long f = frames;
+	unmap_fail_at = unmap_calls;
+	CK(ax_uvm_munmap(&S, &A, u + 2 * 4096, 2 * 4096) == -AX_EINVAL);
+	CK(memcmp(&before, &S, sizeof S) == 0 && frames == f);
+	unmap_fail_at = -1;
+	CK(ax_uvm_munmap(&S, &A, u + 2 * 4096, 2 * 4096) == 0 && S.nregions == 2);
+}
+T(brk_shrink_unmap_failure_unchanged)
+{
+	ax_uvm_brk(&S, &A, BRK0 + 4 * 4096);
+	unmap_fail_at = unmap_calls;
+	CK(ax_uvm_brk(&S, &A, BRK0) == BRK0 + 4 * 4096 && pages_in(&A) == 4);
+}
 T(nx_absent_logs_once)
 {
 	ax_mm_cpu_nx_enabled = false;
@@ -442,7 +492,7 @@ T(nx_absent_logs_once)
 	CK(mm(4096, RW, ANON, 0) > 0);
 	CK(ax_uvm_brk(&S, &A, BRK0 + 4096) == BRK0 + 4096);
 	CK(mm(4096, RW, ANON | AX_MAP_FIXED, 0x700000) == 0x700000);
-	CK(log_calls == 1);
+	CK(log_calls == 1 && log_level == 1 /* AX_LOG_WARN */);
 }
 static int nx_once_done;
 T(nx_present_never_logs)
@@ -645,7 +695,8 @@ T(fork_independent)
 	CK(mm(4096, RW, ANON, 0) > 0 || 1);
 	CK(ax_uvm_brk(&child, &B, BRK0) == BRK0);
 	/* parent unchanged except by its own mm above */
-	CK(parent_before.nregions == 1 && have_region((uint64_t)a, 4 * 4096) == 1 + 0 || S.nregions == 2);
+	CK(parent_before.nregions == 1);
+	CK(have_region((uint64_t)a, 4 * 4096) == 1 || S.nregions == 2);
 	CK(child.nregions == 0 && child.brk_cur == BRK0);
 	CK(S.brk_cur == BRK0 + 3 * 4096);
 	CK(pages_in(&B) == 0);
@@ -688,12 +739,14 @@ int main(void)
 	R(brk_below_start); R(brk_bad_init); R(brk_into_mmap_gap); R(brk_oom_unchanged); R(brk_into_loader_mapping);
 	R(brk_huge_and_wrap); R(brk_cannot_reach_stack_reserve); R(brk_cursor_below_gap_no_underflow);
 	R(mmap_zero_len); R(mmap_len_overflow); R(mmap_len_round_up); R(mmap_topdown_no_overlap); R(mmap_adjacent_topdown);
-	R(mmap_hint_ignored); R(mmap_prot_wx_rejected); R(mmap_prot_none_and_bad_bits); R(mmap_flags_need_private_anon);
+	R(mmap_hint_ignored); R(mmap_prot_wx_rejected); R(w01_prot_matrix); R(mmap_prot_none_and_bad_bits); R(mmap_flags_need_private_anon);
 	R(mmap_page_flags); R(mmap_fixed_free); R(mmap_fixed_bad_addr); R(mmap_fixed_top_edge); R(mmap_fixed_over_loader);
 	R(mmap_fixed_over_brk); R(mmap_fixed_replace); R(mmap_noreplace); R(mmap_region_cap); R(mmap_atomic_failure);
 	R(mmap_oom_whole); R(mmap_skips_loader_mapping); R(mmap_skips_fixed_region_above); R(mmap_exhaustion_error_not_wrap);
 	R(mmap_len_wrap_from_dispatcher); R(mmap_prot_high_bits_before_narrowing); R(mmap_check_order); R(mmap_fixed_huge_unverifiable); R(mmap_nxe_off_enodev);
 	R(mmap_fixed_replace_map_fails); R(brk_regrow_zero_filled);
+	R(brk_after_low_fixed_mmap); R(mmap_shared_private_rejected); R(munmap_unmap_failure_keeps_state);
+	R(brk_shrink_unmap_failure_unchanged);
 	R(nx_absent_logs_once); R(nx_present_never_logs);
 	R(munmap_whole); R(munmap_middle_splits); R(munmap_head_and_tail); R(munmap_len_rounds_up); R(munmap_hole_ok);
 	R(munmap_spans_regions_and_hole); R(munmap_adjacent_after_region_intact); R(munmap_misaligned_and_zero);

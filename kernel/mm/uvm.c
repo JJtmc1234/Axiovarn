@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* uvm.c - user brk / anonymous mmap / munmap bookkeeping (T048). Policy: see ax/uvm.h. UNVERIFIED until run in QEMU.
- * Memory only via ax_map_alloc (OWNED frames, zeroed); ax_unmap only on ranges that lie inside our own regions
+ * Memory only via ax_map_alloc (OWNED frames, zeroed); ax_unmap_user only on ranges that lie inside our own regions
  * or the brk area; ax_translate is read only. No locks, no allocation, never sleeps. */
 #include <ax/uvm.h>
 #include <ax/paging.h>
@@ -18,7 +18,7 @@ static int nx_logged;
 static void nx_note(void)
 {
 	if (!ax_mm_cpu_nx() && !__atomic_exchange_n(&nx_logged, 1, __ATOMIC_RELAXED)) {
-		ax_log(2, "uvm: CPU has no NX: W^X is NOT enforced on this CPU, user data pages are executable");
+		ax_log(AX_LOG_WARN, "uvm: CPU has no NX: W^X is NOT enforced on this CPU, user data pages are executable");
 	}
 }
 
@@ -64,11 +64,16 @@ void ax_uvm_fork(struct ax_uvm_state *child, const struct ax_uvm_state *parent)
 		child->regions[i] = parent->regions[i];
 }
 
+/* Lowest limit brk growth must stay below: the mmap cursor, or the lowest region that lies ABOVE the brk area
+ * (a FIXED mmap below brk_start must not block brk forever). */
 static uint64_t lowest_mapped(const struct ax_uvm_state *s)
 {
-	uint64_t lo = s->mmap_cursor;
-	if (s->nregions && s->regions[0].start < lo)
-		lo = s->regions[0].start;
+	uint64_t lo = s->mmap_cursor, top = brk_hi(s);
+	for (uint32_t i = 0; i < s->nregions; i++)
+		if (s->regions[i].start >= top && s->regions[i].start < lo) {
+			lo = s->regions[i].start;
+			break;   /* sorted: the first one at or above the brk top is the lowest */
+		}
 	return lo;
 }
 
@@ -88,7 +93,7 @@ uint64_t ax_uvm_brk(struct ax_uvm_state *s, struct ax_aspace *as, uint64_t addr)
 			return cur;
 		nx_note();   /* first successful user mapping */
 	} else if (new_top < old_top) {
-		if (ax_unmap(as, new_top, old_top - new_top) != 0)
+		if (ax_unmap_user(as, new_top, old_top - new_top) != 0)
 			return cur;   /* internal error; nothing is promised about partly unmapped pages */
 	}
 	s->brk_cur = addr;
@@ -150,10 +155,13 @@ static int cut(struct ax_uvm_state *s, struct ax_aspace *as, uint64_t a, uint64_
 	for (i = 0; i < s->nregions; i++) {
 		struct ax_uvm_region r = s->regions[i];
 		uint64_t re = r.start + r.len;
-		if (!overlaps(a, e - a, r.start, r.len)) { tmp[n++] = r; continue; }
+		if (bad || !overlaps(a, e - a, r.start, r.len)) { tmp[n++] = r; continue; }
 		uint64_t ua = a > r.start ? a : r.start, ue = e < re ? e : re;
-		if (ax_unmap(as, ua, ue - ua) != 0)
-			bad = 1;
+		if (ax_unmap_user(as, ua, ue - ua) != 0) {
+			/* Unmap failed (walker corruption, e.g. a huge leaf). Keep this region and the rest as they were so
+			 * regions[] never claims pages are gone that may still be mapped; earlier cuts already happened. */
+			bad = 1; tmp[n++] = r; continue;
+		}
 		if (r.start < a) {
 			struct ax_uvm_region l = r; l.len = a - r.start; tmp[n++] = l;
 		}
@@ -183,8 +191,8 @@ int64_t ax_uvm_mmap(struct ax_uvm_state *s, struct ax_aspace *as, uint64_t hint,
 {
 	(void)hint;   /* v1: a non-FIXED hint is ignored */
 	/* order (L04 B5): flags, prot (64-bit, before narrowing), len 0, len bound, FIXED checks, placement */
-	if ((flags & (AX_MAP_PRIVATE | AX_MAP_ANONYMOUS)) != (AX_MAP_PRIVATE | AX_MAP_ANONYMOUS))
-		return -AX_EINVAL;
+	if ((flags & (AX_MAP_PRIVATE | AX_MAP_ANONYMOUS)) != (AX_MAP_PRIVATE | AX_MAP_ANONYMOUS) || (flags & AX_MAP_SHARED))
+		return -AX_EINVAL;   /* SHARED|PRIVATE together: Linux rejects too */
 	if (prot & ~(uint64_t)(AX_PROT_READ | AX_PROT_WRITE | AX_PROT_EXEC))
 		return -AX_EINVAL;
 	if ((prot & AX_PROT_WRITE) && (prot & AX_PROT_EXEC))

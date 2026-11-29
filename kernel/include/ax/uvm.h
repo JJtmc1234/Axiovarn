@@ -17,7 +17,11 @@
  *    W+X is rejected here with -AX_EINVAL (map.c rejects it too; this is defence in depth, host testable).
  *    PROT_NONE is NOT supported in v1 (the map layer cannot express an unreadable present page): -AX_EINVAL.
  *    If the CPU has no NX the mapping still succeeds but user data is then executable: ONE ax_log line at first use.
- *  - Check order in mmap, first failing wins: flags (need PRIVATE|ANONYMOUS) -> prot (any bit outside R|W|X tested on the full
+ *  - v1 LIMITS: PROT_NONE refused (T048b); munmap over a hole larger than AX_UVM_HOLE_SCAN_MAX pages (256 MiB) -> -AX_EINVAL (Linux: 0)
+ *    and FIXED over such a range -> -AX_ENOMEM; the mmap cursor never reuses freed space above it; brk growth considers only
+ *    regions above the brk area.
+ *  - Check order in mmap (uvm-internal: the dispatcher already rejects len 0 and FIXED misalignment/below-MIN/out of range first,
+ *    same errno families), first failing wins: flags (need PRIVATE|ANONYMOUS) -> prot (any bit outside R|W|X tested on the full
  *    64-bit value, W+X, PROT_NONE; W+X is -AX_EINVAL deliberately, Linux says EACCES) -> len 0 -> len bound (before rounding)
  *    -> FIXED alignment (EINVAL) -> FIXED below MIN (EPERM) -> FIXED range (ENOMEM) -> overlap / placement.
  *    A FIXED range longer than AX_UVM_HOLE_SCAN_MAX pages (cannot verify there is no loader mapping) -> -AX_ENOMEM.
