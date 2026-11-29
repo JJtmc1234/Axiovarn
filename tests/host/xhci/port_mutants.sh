@@ -54,15 +54,20 @@ no reclaim of EP0 ring|s/^\txhci_ring_reclaim(ring);.*$/\t(void)ring;/
 no health check before each command|s/^\tif (!ctrl_alive(x, what))$/\tif (0)/
 no health check before the EP0 doorbell|s/^\tif (!ctrl_alive(x, "ringing the EP0 doorbell"))$/\tif (0)/
 no health check before each port|s/^\t\tif (g_wedged || !ctrl_alive(x, "scanning the port"))$/\t\tif (g_wedged)/
-Disable Slot sent to a dead controller|s/^\t\tif (!ctrl_dead(x))$/\t\tif (1)/
+Disable Slot sent to a dead controller|s/^\t\tif (!ctrl_dead(x) \&\&$/\t\tif (1 \&\&/
 failed device not counted|s/failed += enumerate_one(x, i);/(void)enumerate_one(x, i);/
 empty port counted as failure|s/return rc > 0 ? 0 : 1;/return 1;/
+command abort skipped after a timeout|s/^\t\tab = abort_pending(x, port);$/\t\tab = 0;/
+command counted as completed after an abort|s/^\t\tab = abort_pending(x, port);$/\t\tab = abort_pending(x, port); return 0;/
+no log line for the possible slot leak|s/^\t\t\t\tax_log(AX_LOG_WARN,$/\t\t\t\tif (0) ax_log(AX_LOG_WARN,/
+completed-at-abort result ignored (port failed)|s/if (ab == XHCI_ABORT_COMPLETED \&\& xhci_cmd_late_result/if (0 \&\& xhci_cmd_late_result/
+error completion at abort counted as success|s/^\t\t\tif (res->cc == XHCI_CC_SUCCESS)$/\t\t\tif (1)/
+scan continues after a failed abort|s/^\tg_wedged = true;$/\t(void)0;/
 scan continues after a wedged ring|s/if (g_wedged || !ctrl_alive(x, "scanning the port"))/if (!ctrl_alive(x, "scanning the port"))/
-scan continues after a command timeout|s/\t\tg_wedged = true;   \/\* per W06/\t\t\/* per W06/
 contexts allocated without AX_DMA_32BIT|s/x->ac64 ? 0u : AX_DMA_32BIT/0u/
 no CCS settle wait|s/^\txhci_delay_us(x, CCS_SETTLE_MS \* 1000u);.*$/\t(void)0;/
 CCS settle too short|s/#define CCS_SETTLE_MS     100u/#define CCS_SETTLE_MS     50u/
-DCBAA cleared before Disable Slot|s/^\t\tif (!ctrl_dead(x))$/\t\tx->dcbaa[slot] = 0; if (!ctrl_dead(x))/
+DCBAA cleared before Disable Slot|s/^\t\tif (!ctrl_dead(x) \&\&$/\t\tx->dcbaa[slot] = 0; if (!ctrl_dead(x) \&\&/
 dev_info returns -2 for no device|s/!out || !g_port\[n\].info.valid)/!out) return -1; if (!g_port[n].info.valid) return -2; if (0)/
 LIST
 echo "mutants: killed=$killed killed_by_crash=$crashed survived_known=$known missed=$missed bad=$bad"

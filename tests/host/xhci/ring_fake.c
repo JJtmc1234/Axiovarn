@@ -69,6 +69,25 @@ static void complete(struct rf *f, uint64_t trb_addr, const struct xhci_trb *c)
 	rf_post(f, e);
 }
 
+/* the controller stops the ring: CRR=0, then the events */
+static void rf_stop(struct rf *f, uint32_t v)
+{
+	f->crr = 0; f->stuck = 0;
+	uint64_t at = f->stuck_at;
+	if (f->ca_mode >= 4) {                                    /* the command finished just as CA arrived: CA is ignored */
+		f->n_ca_idle++;
+		rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 1u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) | (7u << 24) });
+		if (f->ca_mode == 5)                                  /* ...and a cc 24 trails it */
+			rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 24u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
+		return;
+	}
+	f->n_aborts++;
+	if (f->ca_mode == 2) return;
+	if ((v & 4u) && f->ca_mode == 0)
+		rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 25u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
+	rf_post(f, (struct xhci_trb){ (uint32_t)at, (uint32_t)(at >> 32), 24u << 24, XHCI_TRB_MK(XHCI_EV_CMD_COMPLETE, 0) });
+}
+
 static void run_cmd_ring(struct rf *f)
 {
 	if (!f->cmd_armed) return;
@@ -77,6 +96,7 @@ static void run_cmd_ring(struct rf *f)
 		if (!t) { f->n_bad_dma++; return; }
 		if ((int)(t->control & 1) != f->ccs) { f->n_cmd_stalls++; return; }   /* the controller sees no new TRB */
 		uint32_t type = XHCI_TRB_TYPE(t->control);
+		if (type == 0) f->n_zero_trb++;                    /* the controller ran a TRB nobody enqueued */
 		if (type == XHCI_TRB_LINK) {
 			f->n_links++;
 			if (t->control & XHCI_TRB_LINK_TC) { f->ccs ^= 1; f->n_toggles++; }
@@ -85,6 +105,7 @@ static void run_cmd_ring(struct rf *f)
 		}
 		struct xhci_trb c = { t->param_lo, t->param_hi, t->status, t->control };
 		uint64_t addr = f->cdeq;
+		if (f->stuck_n > 0) { f->stuck_n--; f->stuck = 1; f->stuck_at = addr; f->crr = 1; return; }   /* never completes */
 		f->cdeq += 16;
 		f->n_cmds++; f->last_cmd_type = type;
 		complete(f, addr, &c);
@@ -106,7 +127,11 @@ static uint64_t hw_read(void *ctx, uint32_t off, uint8_t width)
 	struct rf *f = ctx;
 	if (width != 4) f->n_bad_width++;
 	if (off == OPOFF + 0x04) { f->n_usbsts_reads++; return f->usbsts; }
-	if (off == OPOFF + 0x18) return (uint32_t)(f->crcr & ~0x7ULL) | (f->crr ? 8u : 0u);
+	if (off == OPOFF + 0x18 && f->crr_stale_reads > 0) { f->crr_stale_reads--; return (uint32_t)(f->crcr & ~0x7ULL); }
+	if (off == OPOFF + 0x18) {
+		if (f->ca_pending_reads > 0 && --f->ca_pending_reads == 0) rf_stop(f, (uint32_t)f->ca_pending_v);
+		return (uint32_t)(f->crcr & ~0x7ULL) | (f->crr ? 8u : 0u);
+	}
 	if (off == OPOFF + 0x1C) return (uint32_t)(f->crcr >> 32);
 	return 0;
 }
@@ -118,6 +143,15 @@ static void hw_write(void *ctx, uint32_t off, uint8_t width, uint64_t val)
 	if (width != 4) f->n_bad_width++;
 	wlog(f, off, v);
 	if (off == RTOFF + 0x28) { f->erstsz = v; return; }
+	if (off == OPOFF + 0x18 && (v & 6u)) {                    /* CS (bit 1) or CA (bit 2) */
+		if (!f->crr) { f->n_ca_idle++; return; }              /* nothing running: ignored */
+		if (f->hse_on_ca) { f->usbsts |= 5u; return; }
+		if (f->ca_mode == 3) return;                          /* the controller ignores CA: CRR stays 1 */
+		if (f->ca_delay_reads > 0) { f->ca_pending_reads = f->ca_delay_reads; f->ca_pending_v = (int)v; return; }
+		rf_stop(f, v);
+		return;
+	}
+	if ((off == OPOFF + 0x18 || off == OPOFF + 0x1C) && f->crr) { f->n_crcr_while_crr++; return; }   /* rule violation, write ignored */
 	if (off == OPOFF + 0x18) { f->crcr = (f->crcr & ~0xFFFFFFFFULL) | v; return; }
 	if (off == OPOFF + 0x1C) {
 		f->crcr = (f->crcr & 0xFFFFFFFFULL) | ((uint64_t)v << 32);
@@ -140,6 +174,7 @@ static void hw_write(void *ctx, uint32_t off, uint8_t width, uint64_t val)
 		return;
 	}
 	if (off >= DBOFF && off < DBOFF + 4 * 256) {
+		if (off == DBOFF && f->stuck) { f->n_db0++; f->db0_seen++; return; }   /* still busy: a doorbell changes nothing */
 		if (off == DBOFF) {
 			f->n_db0++; f->db0_seen++;
 			if (f->hse_on_db0 && f->db0_seen == f->hse_on_db0) { f->usbsts |= 5u; return; }   /* dies: nothing processed */

@@ -27,6 +27,7 @@ static int setup(struct T *t, u32 cmd_n, u32 ev_n)
 }
 static void teardown(struct T *t)
 {
+	CHECK_EQ(t->f->n_zero_trb, 0);                                 /* the controller never ran an unwritten TRB */
 	CHECK_EQ(t->f->n_bad_dma, 0);                                  /* every address given to the controller was inside a DMA block */
 	xhci_rings_free(&t->x);
 	CHECK_EQ(rfmem.live, 0);
@@ -531,6 +532,180 @@ static void test_review_fixes(void)
 	rf_free(t.f);
 }
 
+static void test_abort(void)
+{
+	printf(" command abort (CRCR.CA), stage 2\n");
+	struct T t; struct xhci_trb comp;
+	CHECK_EQ(setup(&t, 16, 16), 0);
+
+	/* nothing pending: returns 0 and touches nothing */
+	CHECK_EQ(xhci_cmd_abort(NULL), XHCI_E_BADARG);
+	CHECK_EQ(noop(&t, &comp), 0);
+	unsigned w0 = t.f->nlog;
+	CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+	CHECK_EQ(t.f->nlog, w0);
+	CHECK_EQ(t.f->n_aborts + t.f->n_ca_idle, 0);
+
+	/* a stuck command: TIMEOUT for it, BUSY for later ones, abort recovers, later commands work */
+	t.f->stuck_n = 1;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	u64 stuck_trb = t.f->stuck_at;
+	CHECK_EQ(t.r->cmd_pending_phys, stuck_trb);
+	CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
+	unsigned long d0 = t.f->delay_calls;
+	CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+	CHECK(t.f->delay_calls - d0 <= 3);                              /* fake stops at once: no long wait */
+	CHECK_EQ(t.r->cmd_pending_phys, 0);
+	CHECK_EQ(t.r->n_aborts, 1);
+	CHECK_EQ(t.f->n_aborts, 1);
+	CHECK_EQ(t.f->n_ca_idle, 0);
+	CHECK_EQ(t.f->crr, 0);
+	CHECK_EQ(t.f->n_crcr_while_crr, 0);
+	CHECK_EQ(t.f->cdeq & 0x3FULL, 0);                               /* the restart address is 64-byte aligned (CRCR bits 5:0) */
+	CHECK_EQ(t.f->cdeq & ~0x3FULL, xhci_ring_enq_phys(t.r->cmd) & ~0x3FULL);     /* CRCR re-written at the next free TRB */
+	CHECK_EQ(t.f->ccs, xhci_ring_cycle(t.r->cmd));
+	/* a late event for the aborted TRB must not satisfy the next command */
+	CHECK_EQ(rf_post(t.f, ev_of(XHCI_EV_CMD_COMPLETE, 0, 0, 1, stuck_trb)), 0);
+	for (int i = 0; i < 40; i++) {                                  /* wraps the 16 TRB command ring twice */
+		CHECK_EQ(noop(&t, &comp), 0);
+	}
+	CHECK_EQ(t.f->n_crcr_while_crr, 0);
+	CHECK(t.r->n_stale_cmd >= 2);                                   /* the cc 25 and the late event were routed as stale */
+
+	/* the stuck command at every position of the 16 TRB ring: the restart pointer is always 64-byte aligned, the
+	 * cycle follows the producer, and commands keep working across the Link TRB */
+	teardown(&t);
+	for (int k = 0; k < 20; k++) {
+		CHECK_EQ(setup(&t, 16, 16), 0);
+		for (int i = 0; i < k; i++) CHECK_EQ(noop(&t, &comp), 0);
+		t.f->stuck_n = 1;
+		CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+		unsigned l0 = rf_printk_lines_get();
+		CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
+		CHECK_EQ(rf_printk_lines_get() - l0, 1);                    /* the wedge is logged once */
+		t.f->ca_delay_reads = 3;                                    /* CRR stays 1 for three CRCR reads: the driver must wait */
+		CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+		CHECK(t.f->delay_calls >= 2);
+		CHECK_EQ(t.r->n_events, t.f->n_ev_posted);                  /* cc 25 AND cc 24 were both consumed */
+		t.f->ca_delay_reads = 0;
+		t.f->stuck_n = 1;
+		CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+		l0 = rf_printk_lines_get();
+		CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
+		CHECK_EQ(rf_printk_lines_get() - l0, 1);                    /* a new wedge after an abort logs again */
+		CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+		CHECK_EQ(t.f->cdeq & 0x3FULL, 0);
+		CHECK_EQ(t.f->cdeq, xhci_ring_enq_phys(t.r->cmd));
+		CHECK_EQ(t.f->ccs, xhci_ring_cycle(t.r->cmd));
+		for (int i = 0; i < 20; i++) CHECK_EQ(noop(&t, &comp), 0);
+		CHECK_EQ(t.f->n_crcr_while_crr, 0);
+		teardown(&t);
+	}
+	CHECK_EQ(setup(&t, 16, 16), 0);
+
+	/* a controller that sends only cc 24 */
+	t.f->ca_mode = 1; t.f->stuck_n = 1;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+	CHECK_EQ(noop(&t, &comp), 0);
+	t.f->ca_mode = 0;
+
+	/* the completion arrived after the timeout: no CA is written, the completion is handed to the caller */
+	t.f->hold_n = 1;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	rf_release(t.f);
+	unsigned aborts = t.f->n_aborts + t.f->n_ca_idle;
+	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_ABORT_COMPLETED);
+	CHECK_EQ(t.f->n_aborts + t.f->n_ca_idle, aborts);
+	CHECK_EQ(t.r->cmd_pending_phys, 0);
+	struct xhci_cmd_result lr;
+	CHECK_EQ(xhci_cmd_late_result(&t.x, &lr), 0);
+	CHECK_EQ(lr.cc, 1);
+	CHECK_EQ(noop(&t, &comp), 0);
+	CHECK_EQ(xhci_cmd_abort(&t.x), 0);                              /* nothing pending: 0, and the late result is gone */
+	CHECK_EQ(xhci_cmd_late_result(&t.x, &lr), XHCI_E_BADARG);
+
+	/* the command completes just as CA lands (CA ignored): ABORT_COMPLETED with the slot id, ring usable */
+	for (int mode = 4; mode <= 5; mode++) {
+		t.f->ca_mode = mode; t.f->stuck_n = 1;
+		CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+		CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_ABORT_COMPLETED);
+		CHECK_EQ(xhci_cmd_late_result(&t.x, &lr), 0);
+		CHECK_EQ(lr.cc, 1); CHECK_EQ(lr.slot_id, 7);
+		CHECK_EQ(t.r->cmd_pending_phys, 0);
+		t.f->ca_mode = 0;
+		CHECK_EQ(noop(&t, &comp), 0);
+		/* a later abort must not end early on a cc 24 left over from that episode */
+		t.f->stuck_n = 1; t.f->ca_delay_reads = 2;
+		CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+		CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+		CHECK_EQ(t.f->crr, 0);
+		t.f->ca_delay_reads = 0;
+		CHECK_EQ(noop(&t, &comp), 0);
+		CHECK_EQ(t.r->n_events, t.f->n_ev_posted);                  /* every posted event was consumed */
+	}
+
+	/* a stale first CRR read (0 although the ring is stuck): after the grace look CRR reads 1, so the normal abort
+	 * path runs (wait for the stop, consume cc 25/24) instead of an idle restart */
+	t.f->stuck_n = 1; t.f->crr_stale_reads = 1; t.f->ca_delay_reads = 3;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	unsigned rc0 = t.r->n_idle_recheck, ab0 = t.f->n_aborts;
+	CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+	CHECK_EQ(t.r->n_idle_recheck, rc0 + 1);
+	CHECK_EQ(t.f->n_aborts, ab0 + 1);                               /* the controller really stopped */
+	CHECK_EQ(t.f->crr, 0);
+	CHECK_EQ(t.r->n_events, t.f->n_ev_posted);
+	t.f->ca_delay_reads = 0;
+	CHECK_EQ(noop(&t, &comp), 0);
+
+	/* the event was lost but the command ran: the ring is idle (CRR=0), no CA is written, no 5 s wait, ring usable */
+	t.f->swallow_n = 1;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	unsigned idle = t.f->n_ca_idle; d0 = t.f->delay_calls; aborts = t.f->n_aborts;
+	CHECK_EQ(xhci_cmd_abort(&t.x), 0);
+	CHECK_EQ(t.f->n_ca_idle, idle + 1);                             /* CA was written to the idle controller and ignored */
+	CHECK_EQ(t.f->n_aborts, aborts);
+	CHECK(t.f->delay_calls - d0 >= 500 && t.f->delay_calls - d0 <= 1100);   /* only the short grace (20 ms), not 5 s */
+	CHECK_EQ(t.r->n_idle_restarts, 1);
+	CHECK_EQ(noop(&t, &comp), 0);
+	teardown(&t);
+
+	/* a controller that ignores CA (CRR stays 1): bounded, TIMEOUT, still wedged */
+	setup(&t, 16, 16);
+	t.f->stuck_n = 1; t.f->ca_mode = 3;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	d0 = t.f->delay_calls;
+	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_E_TIMEOUT);
+	CHECK(t.f->delay_calls - d0 >= 200000 && t.f->delay_calls - d0 <= 300000);
+	CHECK(t.r->cmd_pending_phys != 0);
+	CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
+	teardown(&t);
+
+	/* a controller that never answers CA: bounded, TIMEOUT, still wedged */
+	setup(&t, 16, 16);
+	t.f->stuck_n = 1; t.f->ca_mode = 2;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	d0 = t.f->delay_calls;
+	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_E_TIMEOUT);
+	CHECK(t.f->delay_calls - d0 >= 200000 && t.f->delay_calls - d0 <= 300000);
+	CHECK(t.r->cmd_pending_phys != 0);
+	CHECK_EQ(noop(&t, &comp), XHCI_E_BUSY);
+	teardown(&t);
+
+	/* a controller that dies: dead before the abort (nothing written) and dying on CA (HSE while CRR=1) */
+	setup(&t, 16, 16);
+	t.f->stuck_n = 1;
+	CHECK_EQ(noop(&t, &comp), XHCI_E_TIMEOUT);
+	t.f->usbsts = 4; w0 = t.f->nlog; unsigned l1 = rf_printk_lines_get();
+	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_E_DEAD);
+	CHECK_EQ(t.f->nlog, w0);
+	CHECK_EQ(rf_printk_lines_get() - l1, 1);                        /* one log line for the death */
+	t.f->usbsts = 0; t.f->hse_on_ca = 1; d0 = t.f->delay_calls;
+	CHECK_EQ(xhci_cmd_abort(&t.x), XHCI_E_DEAD);
+	CHECK(t.f->delay_calls - d0 <= 2);                              /* ends on the first pass, not after 5 s */
+	teardown(&t);
+}
+
 int main(void)
 {
 	printf("MOCK TEST xhci_ring (fake xHCI controller model, not hardware)\n");
@@ -545,6 +720,7 @@ int main(void)
 	test_ring_api();
 	test_dead_controller();
 	test_review_fixes();
+	test_abort();
 	printf("MOCK TEST result: %d checks passed, %d failed\n", pass_n, fail_n);
 	return fail_n ? 1 : 0;
 }

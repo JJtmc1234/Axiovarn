@@ -5,10 +5,10 @@
  * Every failure logs exactly one reason line, releases what it took, and moves on to the next port.
  *
  * Stage-1 limits (known, deliberate):
- *  - One dropped command completion ends enumeration (xhci_enumerate_ports returns -1). A broken device does not
- *    cause this: the controller completes the command itself with an error code, and that only fails the one port.
- *    The spec recovery for a command with no completion is the command abort (xHCI 4.6.1.2); it is planned as a
- *    follow-up and needs a helper in the ring layer.
+ *  - A command with no completion at all is aborted (xHCI 4.6.1.2). If the abort works the port counts as failed and the
+ *    scan goes on; if it fails, enumeration ends (xhci_enumerate_ports returns -1) and the core must reset the
+ *    controller. An aborted Enable Slot may leave one slot allocated that we cannot name (not released).
+ *    A broken device does not cause this: the controller completes the command itself with an error code.
  *  - PORTSC speed ids 1..5 are taken to mean FS, LS, HS, SS, SSP. The real mapping comes from the Supported Protocol
  *    capability (PSI dwords). A port reporting any other speed id is logged and counted as failed.
  *  - The warm reset (WPR) is chosen from PORTSC speed >= 4 and link state Inactive. Speed can read 0 while the link
@@ -94,6 +94,22 @@ static bool ctrl_alive(struct ax_xhci *x, const char *before)
  * Every later command would fail at once, so the scan stops like for a dead controller; recovery (controller reset and
  * ring re-init) is the core's job, not ours. W06 logs the line. */
 static bool g_wedged;
+
+/* A command timed out, so the command ring is wedged. Abort it (xHCI 4.6.1.2, W06's xhci_cmd_abort). If that works
+ * the ring is usable again, the caller counts this port as failed and the scan goes on. If it fails (controller dead,
+ * CRR never cleared) the scan ends like for a dead controller. Whether the aborted command executed is unknown: after
+ * an aborted Enable Slot a slot may have been allocated whose id we never learned, and it stays allocated (at most
+ * one slot per aborted Enable Slot). */
+static int abort_pending(struct ax_xhci *x, int port)
+{
+	int rc = xhci_cmd_abort(x);
+
+	if (rc == 0 || rc == XHCI_ABORT_COMPLETED)
+		return rc;
+	g_wedged = true;
+	ax_log(AX_LOG_WARN, "xhci: port %d: command abort failed (error %d), the controller needs a reset", port, rc);
+	return rc;
+}
 
 static bool ctrl_dead(struct ax_xhci *x)
 {
@@ -284,10 +300,23 @@ static int run_cmd(struct ax_xhci *x, int port, const char *what, u32 control, u
 		return -1;
 	}
 	if (rc == XHCI_E_TIMEOUT) {
-		g_wedged = true;   /* per W06 a timed-out command wedges the ring: the next command would fail at once */
+		int ab;
+
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s timed out", port, what);
+		ab = abort_pending(x, port);
+		if (ab == XHCI_ABORT_COMPLETED && xhci_cmd_late_result(x, res) == 0) {
+			/* the command completed after all: its completion is the result (for Enable Slot, with the slot id) */
+			if (res->cc == XHCI_CC_SUCCESS)
+				return 0;
+			rc = XHCI_E_CC;
+		} else {
+			if (ab == 0 && control == XHCI_TRB_MK(XHCI_CMD_ENABLE_SLOT, 0))
+				ax_log(AX_LOG_WARN,
+				       "xhci: port %d: the aborted Enable Slot may have allocated a slot that stays allocated", port);
+			return -1;
+		}
 	}
-	else if (rc == XHCI_E_CC || rc == XHCI_E_NOSLOTS)
+	if (rc == XHCI_E_CC || rc == XHCI_E_NOSLOTS)
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, cc=%u (%s)", port, what, res->cc, xhci_cc_name(res->cc));
 	else
 		ax_log(AX_LOG_WARN, "xhci: port %d: %s failed, error %d", port, what, rc);
@@ -303,8 +332,10 @@ static void release(struct ax_xhci *x, struct port_rec *pr, u8 slot, bool slot_e
 	if (slot_enabled) {
 		/* best effort; the reason for the failure was already logged. A dead controller gets no command.
 		 * DCBAA[slot] stays until Disable Slot has completed: the controller may still read it until then. */
-		if (!ctrl_dead(x))
-			(void)xhci_cmd_submit(x, 0, 0, XHCI_TRB_MK(XHCI_CMD_DISABLE_SLOT, TRB_SLOT(slot)), &res, CMD_TIMEOUT_MS);
+		if (!ctrl_dead(x) &&
+		    xhci_cmd_submit(x, 0, 0, XHCI_TRB_MK(XHCI_CMD_DISABLE_SLOT, TRB_SLOT(slot)), &res, CMD_TIMEOUT_MS) ==
+			    XHCI_E_TIMEOUT)
+			abort_pending(x, pr->info.port ? pr->info.port : slot);
 		x->dcbaa[slot] = 0;
 	}
 	if (pr->ep0)

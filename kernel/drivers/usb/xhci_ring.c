@@ -16,7 +16,10 @@
 #define IR_ERSTBA      (IR0 + 0x10u)
 #define IR_ERDP        (IR0 + 0x18u)
 #define CRCR_RCS       (1u << 0)
+#define CRCR_CA        (1u << 2)
 #define CRCR_CRR       (1u << 3)
+#define ABORT_IDLE_GRACE_US 20000u      /* idle ring: how long to look for a completion that CA may release, or a cc 24 */
+#define ABORT_TIMEOUT_US 5000000u       /* CRR must clear within about 5 s, else only a controller reset helps */
 #define ERDP_EHB       (1u << 3)
 #define RING_MIN_TRBS  16u
 #define RING_MAX_TRBS  256u             /* one 4 KiB segment: aligned, so it cannot cross 64 KiB */
@@ -169,6 +172,32 @@ int xhci_ring_enqueue(struct xhci_ring *r, u64 param, u32 status, u32 control, u
 		r->pcs ^= 1u;
 	}
 	return 0;
+}
+
+/* CRCR holds the ring pointer in bits 63:6, so a restart address must be 64-byte aligned while TRBs are 16 bytes.
+ * Move the enqueue pointer forward to the next 64-byte boundary (skipping the TRBs in between: the controller
+ * restarts exactly there and never reads them); if that reaches the Link TRB, take the normal wrap (publish the
+ * Link, toggle the cycle) and use TRB 0, which is aligned because the ring base is.
+ * Each skipped slot gets a No-Op TRB with the current cycle: a slot left zero would carry cycle 0, which equals the
+ * producer cycle of the NEXT lap, and the controller would run it as a command of type 0 when it gets there. */
+static void ring_align_enq(struct xhci_ring *r)
+{
+	while ((r->enq & 3u) != 0) {
+		struct xhci_trb *t = &r->trbs[r->enq];
+		vwr32(&t->param_lo, 0);
+		vwr32(&t->param_hi, 0);
+		vwr32(&t->status, 0);
+		ax_wmb();
+		vwr32(&t->control, XHCI_TRB_MK(XHCI_CMD_NOOP, 0) | (r->pcs ? XHCI_TRB_CYCLE : 0u));
+		r->enq++;
+		if (r->enq == r->n - 1) {
+			struct xhci_trb *lk = &r->trbs[r->n - 1];
+			ax_wmb();
+			vwr32(&lk->control, XHCI_TRB_MK(XHCI_TRB_LINK, XHCI_TRB_LINK_TC) | (r->pcs ? XHCI_TRB_CYCLE : 0u));
+			r->enq = 0;
+			r->pcs ^= 1u;
+		}
+	}
 }
 
 /* ---- rings init / fini ---------------------------------------------------------------------- */
@@ -511,6 +540,150 @@ int xhci_cmd(struct ax_xhci *x, const struct xhci_trb *in, struct xhci_trb *comp
 	}
 	r->n_cmd_ok++;
 	return 0;
+}
+
+/* Wait for the end of an abort: the Command Ring Stopped event (cc 24), or the real completion of the pending command
+ * if it won the race against CA. The cc 25 event of the aborted command does not end the wait: it is routed as a late
+ * completion and cc 24 follows. cc 24 is NOT matched by TRB pointer: which TRB the Stopped event points at (the
+ * stopped one or the next) is not something this code can rely on (unverified), and no command is in flight to
+ * confuse it with, because the ring is stopped and the next one is only enqueued after this returns. */
+static bool match_abort(struct ax_xhci *x, const struct xhci_trb *ev, void *arg)
+{
+	(void)x;
+	if (XHCI_TRB_TYPE(ev->control) != XHCI_EV_CMD_COMPLETE)
+		return false;
+	u32 cc = XHCI_TRB_CC(ev->status);
+	if (cc == XHCI_CC_CMD_RING_STOPPED)
+		return true;
+	return cc != XHCI_CC_CMD_ABORTED && (((u64)ev->param_hi << 32) | ev->param_lo) == *(const u64 *)arg;
+}
+
+static void save_late(struct xhci_rings *r, const struct xhci_trb *ev)
+{
+	r->late.cc = (u8)XHCI_TRB_CC(ev->status);
+	r->late.slot_id = (u8)XHCI_TRB_SLOT(ev->control);
+	r->late.param_lo = ev->param_lo;
+	r->late.param_hi = ev->param_hi;
+	r->late_valid = true;
+}
+
+/* Restart the stopped (or idle) command ring: every older TRB is dropped; the next command is the first thing the
+ * controller sees. CRCR holds the pointer in bits 63:6, so the restart address is moved to a 64-byte boundary. */
+static void cmd_ring_restart(struct ax_xhci *x, struct xhci_rings *r)
+{
+	r->cmd_pending_phys = 0;
+	r->busy_logged = false;
+	xhci_ring_reclaim(r->cmd);
+	ring_align_enq(r->cmd);
+	xhci_wr64(x, x->op_off + OP_CRCR, xhci_ring_enq_phys(r->cmd) | (xhci_ring_cycle(r->cmd) ? CRCR_RCS : 0));
+}
+
+int xhci_cmd_late_result(struct ax_xhci *x, struct xhci_cmd_result *res)
+{
+	struct xhci_rings *r = x ? XHCI_RINGS(x) : NULL;
+	if (!r || !res || !r->late_valid)
+		return XHCI_E_BADARG;
+	*res = r->late;
+	return 0;
+}
+
+int xhci_cmd_abort(struct ax_xhci *x)
+{
+	struct xhci_rings *r = x ? XHCI_RINGS(x) : NULL;
+	if (!r || !r->cmd)
+		return XHCI_E_BADARG;
+	r->late_valid = false;
+	if (!r->cmd_pending_phys)
+		return 0;                              /* nothing outstanding */
+
+	struct xhci_trb ev;
+	/* the completion may have arrived since the timeout: one look, no waiting (a dead controller ends it with
+	 * XHCI_E_DEAD before anything is written). Every other event queued up is routed here, so a stale cc 24 from an
+	 * earlier episode cannot end the wait below. */
+	int pr = poll_for(x, 0, match_cmd, &r->cmd_pending_phys, &ev);
+	if (pr == XHCI_E_DEAD) {
+		xhci_ctrl_check(x, "aborting a command");
+		return XHCI_E_DEAD;
+	}
+	if (pr > 0) {
+		save_late(r, &ev);
+		r->n_late_completed++;
+		cmd_ring_restart(x, r);                /* it completed: the ring is idle and fine, only the id is news */
+		return XHCI_ABORT_COMPLETED;
+	}
+
+	u32 lo = xhci_rd32(x, x->op_off + OP_CRCR);
+	if (lo == 0xFFFFFFFFu || sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS))) {
+		xhci_ctrl_check(x, "aborting a command");
+		return XHCI_E_DEAD;
+	}
+	/* CRR=0 means the controller is idle: the command ran and only its completion was lost (or is still being
+	 * posted), or it was never fetched. There is nothing to wait 5 s for. CA is still written (an idle controller
+	 * ignores it, unverified) because a completion held back by the controller may be released by it; then only a
+	 * short grace period is spent looking for that completion or a cc 24, and the ring is restarted. */
+	bool idle = !(lo & CRCR_CRR);
+
+	/* xHCI 4.6.1.2: CRCR.CA, wait for CRR=0, then the events. Only the low dword is written, with CA alone: the
+	 * pointer and RCS part is ignored while the ring runs and is re-written below. */
+	xhci_wr32(x, x->op_off + OP_CRCR, CRCR_CA);
+	for (;;) {
+		bool stopped = idle;
+		for (u32 t = 0, i = 0; !idle && i < POLL_MAX_ITERS && t <= ABORT_TIMEOUT_US; i++, t += POLL_STEP_US) {
+			lo = xhci_rd32(x, x->op_off + OP_CRCR);
+			if (lo == 0xFFFFFFFFu || sts_dead(xhci_rd32(x, x->op_off + XHCI_OP_USBSTS))) {
+				xhci_ctrl_check(x, "waiting for the command ring to stop");
+				return XHCI_E_DEAD;
+			}
+			if (!(lo & CRCR_CRR)) {
+				stopped = true;
+				break;
+			}
+			xhci_delay_us(x, POLL_STEP_US);
+		}
+		if (!stopped) {
+			printk("xhci: command ring did not stop after CRCR.CA, reset the controller\n");
+			return XHCI_E_TIMEOUT;         /* still wedged */
+		}
+		pr = poll_for(x, idle ? ABORT_IDLE_GRACE_US : ABORT_TIMEOUT_US, match_abort, &r->cmd_pending_phys, &ev);
+		if (pr == XHCI_E_DEAD) {
+			xhci_ctrl_check(x, "waiting for the command ring to stop");   /* logs once */
+			return XHCI_E_DEAD;
+		}
+		if (pr == 0 && idle) {
+			/* Nothing came. Look at CRR once more: if it is 1 now the controller was running after all (the
+			 * first CRR=0 was a stale or early read), so take the normal abort path instead of restarting a
+			 * ring the controller is still using. CA was already written. */
+			lo = xhci_rd32(x, x->op_off + OP_CRCR);
+			if (lo & CRCR_CRR && lo != 0xFFFFFFFFu) {
+				idle = false;
+				r->n_idle_recheck++;
+				continue;
+			}
+			r->n_idle_restarts++;          /* the completion was lost for good */
+			cmd_ring_restart(x, r);
+			return 0;
+		}
+		if (pr == 0) {
+			printk("xhci: no Command Ring Stopped event after CRCR.CA, reset the controller\n");
+			return XHCI_E_TIMEOUT;
+		}
+		break;
+	}
+	int rc = 0;
+	if (XHCI_TRB_CC(ev.status) != XHCI_CC_CMD_RING_STOPPED) {
+		/* The command completed before CA took effect: report it, and take a cc 24 that may already be queued
+		 * behind it, so it cannot end a later abort early. */
+		save_late(r, &ev);
+		r->n_late_completed++;
+		rc = XHCI_ABORT_COMPLETED;
+		struct xhci_trb st;
+		u64 none = 0;
+		(void)poll_for(x, 0, match_abort, &none, &st);
+	} else {
+		r->n_aborts++;
+	}
+	cmd_ring_restart(x, r);
+	return rc;
 }
 
 int xhci_cmd_submit(struct ax_xhci *x, u64 param, u32 status, u32 control,

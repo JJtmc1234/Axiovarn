@@ -25,6 +25,14 @@ struct rf {
 	struct xhci_trb *ev; uint64_t ev_bus; uint32_t ev_n, prod; int pcs;
 	/* knobs */
 	int script_cc, script_cc_n;       /* next n commands complete with this code */
+	int stuck_n;                      /* next n commands reached never complete: CRR stays 1 until CRCR.CA/CS */
+	int stuck; uint64_t stuck_at;     /* currently stuck on the TRB at this bus address */
+	int ca_mode;                      /* 0: CA yields cc25 then cc24; 1: only cc24; 2: no event at all; 3: CA ignored, CRR stays 1; 4: the command completes as CA arrives (completion only); 5: completion, then a cc 24 */
+	int crr_stale_reads;              /* the next n CRCR reads show CRR=0 although the ring is running (stale read) */
+	int ca_delay_reads;               /* the stop completes only after this many CRCR reads (CRR stays 1 meanwhile) */
+	int ca_pending_reads, ca_pending_v;
+	int hse_on_ca;                    /* CA kills the controller instead: HSE+HCH, CRR stays 1 */
+	unsigned n_zero_trb, n_aborts, n_ca_idle, n_crcr_while_crr;
 	int swallow_n;                    /* next n completions are never posted (timeout) */
 	int hold_n;                       /* next n completions are held until rf_release */
 	struct xhci_trb held[8]; int nheld;

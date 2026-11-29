@@ -41,6 +41,20 @@ s/has_xecp(fx) ? (0x3000u \/ 4) << 16 : 0)/(fx->c.legacy_handoff ? (0x3000u \/ 4
 s/if (tmp.speed != p->speed)/if (0)/
 s/p->speed == FX_SPEED_SUPER \&\& tmp.max_packet != 512/0/
 s/if (!(fx->usbsts \& FX_STS_HCH))$/if (0)/
+s/if (ca) post_cmd_event(fx, at, FX_CC_CMD_ABORTED, 0);/if (0) post_cmd_event(fx, at, FX_CC_CMD_ABORTED, 0);/
+s/post_cmd_event(fx, at, FX_CC_CMD_RING_STOPPED, 0);/;/
+s/if (take_fault(fx, FX_F_CMD_STUCK, NULL)) {/if (0) {/
+s/if (fx->stuck) return;/if (0) return;/
+s/fx->crr = 0; fx->stuck = 0; fx->st.cmd_aborts++;/fx->crr = 0; fx->stuck = 0;/
+s/fx->st.ca_idle++;/;/
+s/viol(fx, "CRCR written while CRR=1 (and neither CA nor CS)");/;/
+s/int ca = (v \& (uint32_t)FX_CRCR_CA) != 0;/int ca = 1;/
+s/uint64_t at = fx->stuck_at;/uint64_t at = fx->cmd_deq + 16;/
+s/^\t\t\t\tif (fx->crr) {$/\t\t\t\tif (1) {/
+s/if (fx->held_valid) {                        \/\* the race/if (0) {                        \/* the race/
+s/ev_write(fx, fx->held, 0);/;/
+s/if (is_cmd \&\& !fx->held_valid \&\& take_fault/if (0 \&\& take_fault/
+s/return;          \/\* CA\/CS with an idle ring/;          \/* CA\/CS with an idle ring/
 LIST
 end=$(date '+%Y-%m-%d %H:%M:%S')
 echo "mutants: $i, killed $killed, survived $surv, no-op $noop"
