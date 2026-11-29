@@ -78,4 +78,7 @@ else echo "AXV-TEST SKIP kmode (no clang for the x86_64 freestanding target)"; f
 
 # --- 4. the make gate ---
 sh "$T/gate_test.sh" "$ROOT" || fail=1
+
+# --- 5. run.sh discovery and exit-code rules (fake slice scripts in a private tree; run.sh itself is not run here) ---
+sh "$T/test_runall.sh" "$ROOT" || fail=1
 [ $fail = 0 ] && exit 0 || exit 1

@@ -38,7 +38,12 @@ MUT='1~gate never opens (AX_NET_ENABLE=1 ignored)~kernel/net/Makefile.inc~ifneq 
 18~harness: alloc failure injection off~tests/host/net/net_host.c~if (alloc_fail_at > 0 \&\& alloc_calls == alloc_fail_at) return NULL;~if (alloc_fail_at > 0 \&\& alloc_calls == alloc_fail_at) { }
 19~harness: ax_time_now not constant~tests/host/net/net_host.c~uint64_t ax_time_now(void) { return NET_HOST_NOW; }~uint64_t ax_time_now(void) { return NET_HOST_NOW + (uint64_t)waits; }
 20~fdtable: fill ignores the target count~tests/host/net/net_host_fd.c~for (int i = 0; i < AX_FD_MAX \&\& used < n; i++) {~for (int i = 0; i < AX_FD_MAX \&\& used < n + 1; i++) {
-21~fdtable: owner not set~tests/host/net/net_host_fd.c~if (t) ax_fdtable_set_owner(t, owner);~(void)owner;'
+21~fdtable: owner not set~tests/host/net/net_host_fd.c~if (t) ax_fdtable_set_owner(t, owner);~(void)owner;
+22~run.sh: a failing slice is ignored~tests/host/net/run.sh~[ "$nfail" -gt 0 ] \&\& exit 1~[ 1 -eq 0 ] \&\& exit 1
+23~run.sh: lexical instead of natural order~tests/host/net/run.sh~sort -V~sort
+24~run.sh: slice glob matches nothing~tests/host/net/run.sh~_build\.sh$~_buildXsh$
+25~run.sh: all-skip no longer 77~tests/host/net/run.sh~[ "$npass" -eq 0 ] \&\& exit 77~[ 1 -eq 0 ] \&\& exit 77
+26~run.sh: timeout not enforced~tests/host/net/run.sh~timeout "$SLICE_TIMEOUT" sh "$1"~sh "$1"'
 n=0; bad=0
 # baseline sanity: the UNMUTATED copy must pass, otherwise every mutant would be "caught" by an unrelated failure
 mkdir -p "$P/base/tests/host" && cp -R "$ROOT/kernel" "$P/base/kernel" && cp -R "$ROOT/tests/host/net" "$P/base/tests/host/net" && cp "$ROOT/tests/host/nocore.h" "$P/base/tests/host/nocore.h" || exit 2
@@ -65,7 +70,7 @@ PY
 	t0=$(date +%s)
 	AX_TMP="$P" sh "$W/tests/host/net/build_and_run.sh" "$W" >"$P/out$num" 2>&1; rc=$?
 	secs=$(( $(date +%s) - t0 ))
-	if [ $rc = 1 ] && grep -q '^AXV-TEST FAIL' "$P/out$num" && ! grep -q 'AXV-BUILD ERROR\|runtime error\|AddressSanitizer\|timeout' "$P/out$num" && [ $secs -lt $MAX_SECS ]; then
+	if [ $rc = 1 ] && grep -q '^AXV-TEST FAIL' "$P/out$num" && ! grep -q 'AXV-BUILD ERROR\|runtime error\|AddressSanitizer\|FAIL run\.timeout' "$P/out$num" && [ $secs -lt $MAX_SECS ]; then
 		echo "CAUGHT  #$num $name ($(grep -m1 '^AXV-TEST FAIL' "$P/out$num"))"
 	else
 		echo "BAD     #$num $name rc=$rc secs=$secs"; grep -m3 'FAIL\|ERROR' "$P/out$num" | sed 's/^/        /'; bad=$((bad + 1))
