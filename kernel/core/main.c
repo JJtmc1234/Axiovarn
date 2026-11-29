@@ -12,6 +12,8 @@
 #endif
 #include <ax/klog.h>
 #include <ax/pci.h>
+#include <ax/power.h>
+#include <ax/xhci.h>
 #include <ax/boot.h>
 #include <ax/boot_requests.h>
 #include <ax/fb.h>
@@ -81,6 +83,8 @@ void kmain(void)
 	serial_init();
 	klog_init();   /* static ring, no allocator; banner below stays the first line */
 	printk("Axiovarn kernel booted\n");
+	random_boot_init();             /* L16 T020: seed the RNG first so arch_init's first MMIO mappings can be randomised (L04 KASLR);
+	                                 * consumers fall back to a fixed layout while rng_seed_state() < 2 */
 	arch_init();                    /* GDT/IDT, mm bring-up (AX_ARCH_ENABLE_MM) */
 #ifdef AX_PANIC_TEST_FAULT   /* test builds only (tests/qemu/panic-hardened.sh): a deliberate kernel fault to exercise the panic dump; 1 = #PF at an unmapped user-range address, 2 = #UD */
 	{
@@ -92,9 +96,11 @@ void kmain(void)
 #endif
 	}
 #endif
-	random_boot_init();             /* L16 T020: seed the RNG, before anything needs random bytes */
 #ifdef AX_KSTACK_RAND_PROBE   /* test builds only (tests/qemu/kstack-rand.sh): prints the first stack VA, so never in a normal build */
 	{ extern void ax_kstack_rand_probe(void); ax_kstack_rand_probe(); }
+#endif
+#ifdef AX_MMIO_RAND_PROBE   /* test builds only (tests/qemu/mmio-rand.sh): prints the LAPIC MMIO VA, never in a normal build */
+	{ extern void ax_mmio_rand_probe(void); ax_mmio_rand_probe(); }
 #endif
 #ifdef AX_SYSCALL_BOOT   /* default OFF: boot log is byte-identical to a kernel without this block */
 	printk("syscall: boot ops installed, %u slots\n", ax_syscall_boot_init());
@@ -104,14 +110,19 @@ void kmain(void)
 #endif
 	console_bringup();
 	ax_pci_init();                  /* T022 (L01): after mm bring-up (ECAM needs mapping, else legacy 0xCF8); never fatal */
+	(void)ax_power_init();            /* T031 (L01): FADT/S5 for shutdown+reboot (needs mm: maps the DSDT); one ax_power: line, never fatal */
 #ifdef AX_USERSPACE_BOOT  /* default OFF: runs /init from the initramfs and never returns */
 	userspace_boot();
 #endif
 	bootcheck_run();
 #ifdef AX_BOOT_TEST
 	(void)ax_pci_selftest();        /* prints AXV-TEST pci suite; failures show in its END line */
+	(void)ax_xhci_selftest();       /* T031 slice B (L01): AXV-TEST xhci suite; 'xhci: none' + pass when no controller; never panics */
 #ifdef AXV_SELFTEST
 	{ extern unsigned axv_test_mmio_pci(void); (void)axv_test_mmio_pci(); }   /* L04-W06: high BAR via PCI */
+#endif
+#ifdef AX_POWER_SELFTEST_MODE   /* test builds only (-DAX_POWER_SELFTEST_MODE=shutdown|reboot|reboot_counter): powers the guest off, never returns */
+	ax_power_selftest();
 #endif
 #endif
 #ifdef CONFIG_KLOG_DEBUG

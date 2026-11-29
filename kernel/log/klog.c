@@ -11,6 +11,12 @@
 #ifdef AX_KLOG_TS_TEST
 #include <ax/refclk.h>   /* ax_refclk_ns, ax_clock_init, ax_tsc_source */
 #endif
+#ifndef KLOG_HOST
+#include <ax/refclk.h>
+/* Weak: arch/x86_64/tsc.c provides it, other arches do not (ts then stays 0). */
+extern uint64_t ax_refclk_ns(void) __attribute__((weak));
+static u64 boot_clock(void) { return ax_refclk_ns(); }   /* u64 and uint64_t differ in the kernel */
+#endif
 
 #ifndef KLOG_SLOTS
 #define KLOG_SLOTS 256
@@ -120,6 +126,10 @@ void klog_init(void)
 	klog_ring_init(&ring, store, KLOG_SLOTS);
 	prev_sink = ax_log_get_sink();
 	ax_log_set_sink(tee_sink);
+#ifndef KLOG_HOST
+	if (ax_refclk_ns)
+		clock_ns = boot_clock;   /* synthetic counter until ax_clock_init, TSC ns after */
+#endif
 #ifdef AX_KLOG_TS_TEST
 	klog_set_clock(ts_test_clock);   /* TEST ONLY, default OFF */
 #endif

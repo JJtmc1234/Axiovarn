@@ -18,6 +18,7 @@ MSR = "E3C9E316-0B5C-4DB8-817D-F92DF00215AE"
 RECOVERY = "DE94BBA4-06D1-4D40-A16A-BFD50179D6AC"
 LINUX = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
 SWAP = "0657FD6D-A4AB-43C4-84E5-0933C84B4F4F"
+ROOTFS_PH = "7F25C547-6C7D-4307-8637-B347D81CE3BA"   # Axiovarn rootfs placeholder (docs/installer/15)
 LVM_T = "E6D6D379-F507-44C2-A23C-238F2A3DF928"
 RAID_T = "A19D880F-05FC-4D3B-A006-743F0F84911E"
 MAX_EBR = 128
@@ -42,12 +43,39 @@ def check_path(path):
 
 
 class ReadOnlyImage:
-    """Only read access exists. No write, truncate or flush methods."""
+    """Only read access exists. No write, truncate or flush methods.
+
+    Opening never touches an object that is not a regular file: check_path refuses by lstat first, then the name is
+    opened O_PATH|O_NOFOLLOW (opens nothing), fstat must be a regular file with the lstat dev+inode, and only then is it
+    reopened O_RDONLY through /proc/self/fd/N and fstat'ed again. A device, FIFO or swapped-in symlink is therefore never
+    opened non-O_PATH. This narrows the name-swap window; it does not close it (the first step resolves the name)."""
 
     def __init__(self, path):
         self.path = check_path(path)
-        self._fd = os.open(self.path, os.O_RDONLY)
-        self.size = os.fstat(self._fd).st_size
+        st = os.lstat(self.path)
+        pfd = os.open(self.path, getattr(os, "O_PATH", 0o10000000) | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            pst = os.fstat(pfd)
+            if not stat.S_ISREG(pst.st_mode) or (pst.st_dev, pst.st_ino) != (st.st_dev, st.st_ino):
+                raise DetectError(f"image changed while being opened: {path}")
+            self._fd = os.open("/proc/self/fd/%d" % pfd, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
+        finally:
+            os.close(pfd)
+        fst = os.fstat(self._fd)
+        if not stat.S_ISREG(fst.st_mode) or (fst.st_dev, fst.st_ino) != (st.st_dev, st.st_ino):
+            os.close(self._fd)
+            raise DetectError(f"image changed while being opened: {path}")
+        self.size = fst.st_size
+
+    @property
+    def fd(self):
+        """The pinned read-only fd (for subprocess pass_fds)."""
+        return self._fd
+
+    @property
+    def proc_path(self):
+        """/proc/self/fd/N of the pinned fd: hand THIS to external read-only tools instead of the name."""
+        return "/proc/self/fd/%d" % self._fd
 
     def read(self, off, n):
         if off < 0 or n < 0:
@@ -152,6 +180,8 @@ def fs_signature(img, off, length, ss):
         return "ntfs"
     if b0[3:11] == b"-FVE-FS-":
         return "bitlocker"
+    if b0[:16] == b"AXIOVARN-ROOTFS\0":
+        return "axiovarn_placeholder"
     if b0[:6] == b"LUKS\xba\xbe":
         return "luks"
     if b0[82:90] == b"FAT32   ":
@@ -188,6 +218,8 @@ def classify(type_guid, fs):
                 "luks": "LUKS", "lvm_pv": "LVM_PV"}.get(fs, "UNKNOWN")
     if t == SWAP:
         return "LINUX_SWAP" if fs == "swap" else "UNKNOWN"
+    if t == ROOTFS_PH:
+        return "AXIOVARN_OWN" if fs == "axiovarn_placeholder" else "UNKNOWN"
     if t == LVM_T:
         return "LVM_PV" if fs == "lvm_pv" else "UNKNOWN"
     if t == RAID_T:
@@ -196,6 +228,23 @@ def classify(type_guid, fs):
 
 
 MBR_TYPE_GUID = {0x07: WIN_DATA, 0x27: RECOVERY, 0x83: LINUX, 0x82: SWAP, 0xEF: ESP, 0x8E: LVM_T, 0xFD: RAID_T}
+
+
+OWNER_BY_CLASS = {
+    "ESP": "esp", "WINDOWS_SYSTEM": "foreign-windows", "WINDOWS_MSR": "foreign-windows",
+    "WINDOWS_RECOVERY": "foreign-windows", "BITLOCKER": "foreign-windows",
+    "LINUX_FS": "foreign-linux", "LINUX_SWAP": "foreign-linux", "LUKS": "foreign-linux",
+    "LVM_PV": "foreign-linux", "RAID_MEMBER": "foreign-linux",
+    # A previous Axiovarn partition is NOT "axiovarn": plan.py and apply_driver.py give the exact owner
+    # string "axiovarn" to partitions created by the plan being applied (no override needed). Anything
+    # else is foreign and needs the per-partition owner override (INV-13/24/37).
+    "AXIOVARN_OWN": "axiovarn-previous",
+}
+
+
+def owner_for_class(cls):
+    """Owner string for plan.py/apply_driver.py. Unknown classes map to "unknown" (foreign). Never "axiovarn"."""
+    return OWNER_BY_CLASS.get(cls, "unknown")
 
 
 def shrink_eligible(cls, protected=False):

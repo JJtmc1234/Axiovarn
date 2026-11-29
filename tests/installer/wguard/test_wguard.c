@@ -19,15 +19,31 @@ static void pj(char *o, size_t n, const char *dir, const char *name)
 }
 
 
+#include <limits.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
-/* Scratch never under /tmp: $TMPDIR if set, else ~/.cache/axiovarn/scratch. */
+/* Scratch never on a RAM-backed fs. Candidates in order: $AXIOVARN_SCRATCH, $TMPDIR; a candidate is
+ * ignored when its realpath is /tmp, /dev/shm, /run or below them. Fallback ~/.cache/axiovarn/scratch. */
+static int ram_backed(const char *p)
+{
+	static const char *bad[] = { "/tmp", "/dev/shm", "/run", "/var/tmp-ram" };
+	char rp[PATH_MAX];
+	if (!realpath(p, rp)) return 1;          /* cannot resolve: do not trust it */
+	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+		size_t l = strlen(bad[i]);
+		if (!strncmp(rp, bad[i], l) && (rp[l] == 0 || rp[l] == '/')) return 1;
+	}
+	return 0;
+}
 static const char *scratch_root(char *buf, size_t n)
 {
-	const char *t = getenv("TMPDIR");
-	if (t && *t) return t;
+	const char *c[2] = { getenv("AXIOVARN_SCRATCH"), getenv("TMPDIR") };
+	for (int i = 0; i < 2; i++)
+		if (c[i] && *c[i] && !ram_backed(c[i])) return c[i];
 	const char *h = getenv("HOME");
+	snprintf(buf, n, "%s/.cache/axiovarn", h ? h : ".");
+	mkdir(buf, 0700);
 	snprintf(buf, n, "%s/.cache/axiovarn/scratch", h ? h : ".");
 	mkdir(buf, 0700);
 	return buf;
@@ -60,12 +76,21 @@ static ssize_t be_short(void *c, int fd, const void *b, size_t n, uint64_t o)
 	return pwrite(fd, b, n, (off_t)o);
 }
 
+/* Non-dumpable before main(): a constructor, because execve resets PR_SET_DUMPABLE and a wrapper
+ * cannot do it. Archie's rule: no core dump, no journal entry, no desktop popup. */
+__attribute__((constructor)) static void axv_nodump(void)
+{
+	struct rlimit z = {0, 0};
+	prctl(PR_SET_DUMPABLE, 0);
+	setrlimit(RLIMIT_CORE, &z);
+}
+
 int main(void)
 {
 	prctl(PR_SET_DUMPABLE, 0);   /* never leave a core dump on Mother */
 	{ struct rlimit z = {0, 0}; setrlimit(RLIMIT_CORE, &z); }
 	if (wg_api_version() != WG_API_VERSION) { fprintf(stderr, "wguard header (%d) and library (%d) differ\n", WG_API_VERSION, wg_api_version()); return 2; }
-	/* Always a fresh mkdtemp dir under $TMPDIR (default /tmp); every file opened below is
+	/* Always a fresh mkdtemp dir under $TMPDIR (never /tmp: see scratch_root); every file opened below is
 	 * created inside it by this test. Nothing pre-existing is ever opened. */
 	char dir[500];
 	char rb[300]; const char *td = scratch_root(rb, sizeof rb);

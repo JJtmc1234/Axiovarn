@@ -28,9 +28,12 @@
  * context, a yield from this ring-3 frame (hook-after-yield ordering) is NOT tested. The hook does no user-memory copy
  * (phase-1 rule: non-sleeping copy, failure forces SIGSEGV, is NOT tested).
  *
- * Scaffold below (private PML4, program page, v2p) is a copy of usermode_inttest.c at
- * agent/L05-W12-inttest 4d86170b2067ac902ddbbb0a3304b0e2aca71b29 (the minimal part), to be factored into a shared
- * test-only helper (agent/L05-W12-testlib) after ax_user_regs stage 1 lands. */
+ *   P3  a ring-3 WRITE to the user-read-only page (SH, 0x402000) takes a #PF: CR2 == the address, error code P|W|U,
+ *       cs/ss user, rip == the store instruction; the page content is unchanged; the program is resumed at a recovery
+ *       stub and exits 0. Negative control -DAX_PREEMPT_USER_WRITE_OK aims the same store at the writable stack page: no
+ *       fault, the program exits 4, FAIL by name (the store is not faulting for a reason other than the read-only bit).
+ * The private address space comes from W12's shared helper (ax_testlib_map_user / ax_testlib_add_ro_page, kernel/include/ax/
+ * usermode_testlib.h, AX_USERMODE_TESTLIB): this file no longer carries its own page-table scaffold. */
 #ifdef AX_PREEMPT_USER_SELFTEST
 #include <stdint.h>
 #include <stddef.h>
@@ -43,7 +46,9 @@
 #include <ax/time.h>
 #include <ax/printk.h>
 #include <ax/serial.h>
-#include <ax/limine.h>
+#include <ax/usermode_testlib.h>
+#include <ax/exception.h>
+#include <ax/pf.h>
 
 /* The hook receives L04's struct ax_regs * (W12: the hook type stays struct ax_regs *; ax_user_regs is only an overlay of the
  * same 176 bytes). This file reads/writes r12, r13, rdx, rip, cs, rflags, rsp and ss of that frame: their offsets and
@@ -58,29 +63,19 @@ void ax_lapic_init(uint64_t hhdm_offset);
 void ax_irq_init(void);
 __attribute__((weak)) void *ax_mmio_map(uint64_t phys, size_t len) { (void)phys; (void)len; return 0; }
 
-extern volatile struct limine_hhdm_request limine_hhdm_request;
 
 #define WD_TICKS 1500                  /* 15 s at 100 Hz: fail instead of hanging */
 #define P0_TICKS 10                    /* ring-3 ticks with sig_pending clear */
 #define P_TICKS 10                     /* ring-3 ticks per later phase */
 #define MIN_RING3_TICKS (P0_TICKS + 2 * P_TICKS)
 #define SHARED_VA 0x402000ULL          /* read-only user page: [0] ring-3 tick count, [8] target */
-#define PG_P 1ULL
-#define PG_W 2ULL
-#define PG_U 4ULL
-#define PG_NX (1ULL << 63)
-#define UCODE_VA 0x400000ULL
-#define USTACK_TOP 0x402000ULL
+#define UCODE_VA AX_TESTLIB_CODE_VA
+#define USTACK_TOP 0x402000ULL         /* = sp.stack_top = sp.ro_va (one stack page) */
 #define KSTK 16384
 
-static uint64_t pml4[512] __attribute__((aligned(4096)));
-static uint64_t pdpt[512] __attribute__((aligned(4096)));
-static uint64_t pd[512] __attribute__((aligned(4096)));
-static uint64_t pt[512] __attribute__((aligned(4096)));
-static uint8_t ucode_page[4096] __attribute__((aligned(4096)));
-static uint8_t ustack_page[4096] __attribute__((aligned(4096)));
-static uint8_t ushared_page[4096] __attribute__((aligned(4096)));
-#define SH ((volatile uint64_t *)ushared_page)   /* SH[0] ticks (kernel writes), SH[1] target */
+static struct ax_testlib_space sp;
+#define SH ((volatile uint64_t *)sp.ro_page)   /* SH[0] ticks (kernel writes), SH[1] target, SH[2] address of the P3 store */
+#define RO_STORE_VA 0x402018ULL                /* inside the read-only page, away from SH[0..2] */
 static uint8_t boot_kstack[KSTK] __attribute__((aligned(16)));
 static uint8_t ukstack[KSTK] __attribute__((aligned(16)));
 static struct ax_thread uthr;
@@ -101,31 +96,21 @@ __asm__(
 	"	movq 0x402000, %rax\n	cmpq 0x402008, %rax\n	jb 1b\n"
 	"	movl $39, %eax\n	movq 0x402000, %rdi\n	syscall\n"
 	"	testq %rax, %rax\n	jz 1b\n"
-	"	movl $60, %eax\n	xorl %edi, %edi\n	syscall\n	ud2\n"
+	"	cmpq $2, %rax\n	jne 7f\n"
+	"	movq 0x402010, %rcx\n	movq $0x77, %rax\n"          /* P3: store through the address the kernel put in SH[2] */
+	".global axpu_store\naxpu_store:\n	movq %rax, (%rcx)\n"
+	"	movl $60, %eax\n	movl $4, %edi\n	syscall\n	ud2\n"      /* the store did NOT fault: exit(4) */
+	".global axpu_afterwr\naxpu_afterwr:\n"
+	"7:	movl $60, %eax\n	xorl %edi, %edi\n	syscall\n	ud2\n"
 	"8:	movl $60, %eax\n	movl $3, %edi\n	syscall\n	ud2\n"
 	"9:	movl $60, %eax\n	movl $2, %edi\n	syscall\n	ud2\n"
 	"axpu_handler:\n"
 	"	movl $78, %eax\n	movq %rdx, %rdi\n	syscall\n	jmp *%rdx\n"
 	"axpu_end:\n.popsection\n");
 extern const uint8_t axpu_handler[];
-extern const uint8_t axpu_start[], axpu_end[];
+extern const uint8_t axpu_start[], axpu_end[], axpu_store[], axpu_afterwr[];
 
 static inline void outb_(uint16_t p, uint8_t v) { __asm__ volatile("outb %0, %1" : : "a"(v), "Nd"(p)); }
-static uint64_t hhdm;
-static uint64_t cr3_read(void) { uint64_t v; __asm__ volatile("movq %%cr3, %0" : "=r"(v)); return v; }
-static uint64_t v2p(uint64_t va)
-{
-	uint64_t *t = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
-	static const int sh[4] = { 39, 30, 21, 12 };
-	for (int l = 0; l < 4; l++) {
-		uint64_t e = t[(va >> sh[l]) & 511];
-		if (!(e & PG_P)) return 0;
-		if (l == 3 || (e & 0x80)) { uint64_t m = (1ULL << sh[l]) - 1; return (e & 0x000FFFFFFFFFF000ULL & ~m) | (va & m); }
-		t = (uint64_t *)(hhdm + (e & 0x000FFFFFFFFFF000ULL));
-	}
-	return 0;
-}
-
 static int pass, fail;
 static void result(const char *name, int ok)
 {
@@ -197,6 +182,22 @@ static struct ax_regs *tick_rec(struct ax_regs *f)
 	return r;
 }
 
+/* P3: #PF hook (vector 14). Records and resumes the program at the recovery stub; only the ring-3 write to RO_STORE_VA counts. */
+static volatile uint32_t pf_calls, pf_other, pf_cr2_ok, pf_err_ok, pf_cs_ss_ok, pf_rip_ok, pf_content_ok;
+static int pf_hook(struct ax_regs *r)
+{
+	uint64_t cr2; __asm__ volatile("movq %%cr2, %0" : "=r"(cr2));
+	if (!(r->cs & 3) || pf_calls) { pf_other++; return 0; }          /* kernel fault or a second one: default handling (panic) */
+	pf_calls++;
+	if (cr2 == RO_STORE_VA) pf_cr2_ok++;
+	if (r->error_code == (AX_PF_PRESENT | AX_PF_WRITE | AX_PF_USER)) pf_err_ok++;
+	if (r->cs == AX_SEL_UCODE && r->ss == AX_SEL_UDATA) pf_cs_ss_ok++;
+	if (r->rip == UCODE_VA + (uint64_t)(axpu_store - axpu_start)) pf_rip_ok++;
+	if (sp.ro_page[0x18] == 0 && sp.ro_page[0x19] == 0) pf_content_ok++;
+	r->rip = UCODE_VA + (uint64_t)(axpu_afterwr - axpu_start);
+	return 1;
+}
+
 static void checkpoint(void) { if (fail) finish(); }   /* stop at the first failing phase: later phases would only add noise */
 
 static ax_sysret_t sys_hook(ax_syscall_frame_t *f)
@@ -231,7 +232,13 @@ static ax_sysret_t sys_hook(ax_syscall_frame_t *f)
 		}
 		default:  /* P2 end: one-shot, sig_pending cleared by the hook, execution went on */
 			result("hook-one-shot-and-sigpending-cleared", hook_calls == 1 && handler_calls == 1 && !ax_sched_current()->sig_pending);
-			return 1;
+			checkpoint();
+#ifdef AX_PREEMPT_USER_WRITE_OK
+			SH[2] = 0x401000ULL;                                                      /* negative control: a WRITABLE page */
+#else
+			SH[2] = RO_STORE_VA;
+#endif
+			return 2;                                                                 /* the program now stores through SH[2] */
 		}
 	}
 	if (f->nr == 60) {
@@ -241,6 +248,12 @@ static ax_sysret_t sys_hook(ax_syscall_frame_t *f)
 		       (unsigned)r3_cur_ok, (unsigned)r3_stack_ok, (unsigned)r3_cs_ok, (unsigned)r3_rsp0_not_boot,
 		       (unsigned)hook_calls, (unsigned)handler_calls);
 		result("user-program-exit-0-markers-intact", f->arg[0] == 0 && phase == 3);
+		result("ro-write-faults", pf_calls == 1 && pf_other == 0);
+		result("ro-write-fault-cr2-is-the-address", pf_cr2_ok == pf_calls && pf_calls);
+		result("ro-write-fault-error-code-present-write-user", pf_err_ok == pf_calls && pf_calls);
+		result("ro-write-fault-frame-user-cs-ss", pf_cs_ss_ok == pf_calls && pf_calls);
+		result("ro-write-fault-rip-is-the-store", pf_rip_ok == pf_calls && pf_calls);
+		result("ro-write-page-unchanged", pf_content_ok == pf_calls && pf_calls);
 		result("ring3-ticks-seen", n >= MIN_RING3_TICKS);
 		result("ring3-tick-current-is-user-thread", n > 0 && r3_cur_ok == n);
 		result("ring3-frame-on-user-thread-kstack", n > 0 && r3_stack_ok == n && r3_rsp0_not_boot == n);
@@ -263,20 +276,16 @@ void __wrap_kmain(void)
 	ax_irq_init();
 	ax_timer_init();
 
-	hhdm = limine_hhdm_request.response->offset;
-	uint64_t *cur = (uint64_t *)(hhdm + (cr3_read() & 0x000FFFFFFFFFF000ULL));
-	for (int i = 256; i < 512; i++) pml4[i] = cur[i];
-	uint64_t efer; { uint32_t lo, hi; __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xC0000080u)); efer = ((uint64_t)hi << 32) | lo; }
-	uint64_t nx = ((efer >> 11) & 1) ? PG_NX : 0;
-	for (size_t i = 0; i < (size_t)(axpu_end - axpu_start); i++) ucode_page[i] = axpu_start[i];
-	pml4[0] = v2p((uint64_t)(uintptr_t)pdpt) | PG_P | PG_W | PG_U;
-	pdpt[0] = v2p((uint64_t)(uintptr_t)pd) | PG_P | PG_W | PG_U;
-	pd[2]   = v2p((uint64_t)(uintptr_t)pt) | PG_P | PG_W | PG_U;
-	pt[0]   = v2p((uint64_t)(uintptr_t)ucode_page) | PG_P | PG_U;
-	pt[1]   = v2p((uint64_t)(uintptr_t)ustack_page) | PG_P | PG_W | PG_U | nx;
-	pt[2]   = v2p((uint64_t)(uintptr_t)ushared_page) | PG_P | PG_U | nx;   /* user: read-only */
+	/* W12's helper: private PML4 (kernel half shared), program page R X at 0x400000, ONE stack page at 0x401000, then the user-read-only page
+	 * at the stack top (0x402000) that the kernel writes through sp.ro_page. map_user loads the new CR3. */
+	int mrc = ax_testlib_map_user(axpu_start, (size_t)(axpu_end - axpu_start), 1, &sp);
+	int rrc = mrc ? -1 : ax_testlib_add_ro_page(&sp);
+	result("testlib-mapped", mrc == 0 && rrc == 0);
+	if (mrc || rrc) finish();
+	result("testlib-layout-as-assumed", sp.code_va == UCODE_VA && sp.stack_top == USTACK_TOP && sp.ro_va == USTACK_TOP && sp.ro_page);
+	if (fail) finish();
 	SH[0] = 0; SH[1] = P0_TICKS;
-	__asm__ volatile("movq %0, %%cr3" : : "r"(v2p((uint64_t)(uintptr_t)pml4)) : "memory");
+	ax_exception_set_hook(14, pf_hook);
 
 	ax_usermode_set_dispatch_hook(sys_hook);
 	ax_usermode_init((uint64_t)(uintptr_t)(boot_kstack + KSTK));   /* RSP0 = boot stack until the first switch to the user thread */

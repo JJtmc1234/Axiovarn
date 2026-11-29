@@ -151,6 +151,94 @@ class Detect(unittest.TestCase):
         with self.assertRaises(det.DetectError):
             det.detect(self.base)  # directory
 
+    # MB-01 (hardening): the image is only ever opened non-O_PATH after an O_PATH|O_NOFOLLOW regular-file check
+    def _spy_open(self):
+        calls, real = [], os.open
+
+        def spy(path, flags, *a, **k):
+            calls.append((path, flags))
+            return real(path, flags, *a, **k)
+        os.open = spy
+        self.addCleanup(setattr, os, "open", real)
+        return calls
+
+    @staticmethod
+    def _real_opens(calls):
+        return [c for c in calls if not (c[1] & getattr(os, "O_PATH", 0o10000000))]
+
+    def test_mb01_open_sequence_o_path_then_proc_fd_readonly(self):
+        p = self.img("win-linux-esp")
+        calls = self._spy_open()
+        det.detect(p, protected_serials=())
+        self.assertTrue(calls)
+        for path, fl in calls:
+            if fl & getattr(os, "O_PATH", 0o10000000):
+                self.assertTrue(fl & os.O_NOFOLLOW, (path, fl))             # name opened O_PATH|O_NOFOLLOW only
+                self.assertEqual(os.path.abspath(path), os.path.abspath(p))
+            else:
+                self.assertTrue(str(path).startswith("/proc/self/fd/"), (path, fl))   # never reopened by name
+                self.assertEqual(fl & os.O_ACCMODE, os.O_RDONLY)
+
+    def test_readonlyimage_exposes_pinned_fd(self):
+        p = self.img("blank")
+        with det.ReadOnlyImage(p) as img:
+            self.assertEqual(img.path, os.path.abspath(p))              # real path kept (sidecar lookup uses it)
+            self.assertEqual(img.proc_path, "/proc/self/fd/%d" % img.fd)
+            self.assertEqual(os.fstat(img.fd).st_ino, os.stat(p).st_ino)
+            fd2 = os.open(img.proc_path, os.O_RDONLY)
+            try:
+                self.assertEqual(os.read(fd2, 8), img.read(0, 8))
+            finally:
+                os.close(fd2)
+
+    def test_mb01_block_device_mock_never_opened(self):
+        import stat as st_
+        p = self.img("blank")
+        calls = self._spy_open()
+        real_fstat = os.fstat
+
+        def fake(fd):
+            r = real_fstat(fd)
+            return os.stat_result((st_.S_IFBLK | 0o600,) + tuple(r)[1:])   # same inode, but claims to be a block device
+        os.fstat = fake
+        try:
+            with self.assertRaises(det.DetectError):
+                det.detect(p, protected_serials=())
+        finally:
+            os.fstat = real_fstat
+        self.assertEqual(self._real_opens(calls), [])      # only the O_PATH open happened (it opens nothing)
+
+    def test_mb01_fifo_never_opened(self):
+        d = tempfile.mkdtemp(dir=self.base)
+        f = os.path.join(d, "fifo.img")
+        os.mkfifo(f)
+        calls = self._spy_open()
+        with self.assertRaises(det.DetectError):
+            det.detect(f, protected_serials=())
+        self.assertEqual(calls, [])                         # refused by lstat, no open() of any kind
+
+    def test_mb01_symlink_swapped_in_after_check_never_opened(self):
+        d = tempfile.mkdtemp(dir=self.base)
+        p = os.path.join(d, "x.img")
+        shutil.copy(self.img("blank"), p)
+        target = os.path.join(d, "other.img")
+        shutil.copy(self.img("win-linux-esp"), target)
+        real = det.check_path
+
+        def swapped(path):
+            r = real(path)
+            os.symlink(target, p + ".ln")
+            os.replace(p + ".ln", p)                        # after the check the name is a symlink to another file
+            return r
+        det.check_path = swapped
+        calls = self._spy_open()
+        try:
+            with self.assertRaises(det.DetectError):
+                det.detect(p, protected_serials=())
+        finally:
+            det.check_path = real
+        self.assertEqual(self._real_opens(calls), [])
+
     # MB-02: identity by serial, duplicates/missing refused
     def test_mb02_serial_resolution(self):
         a = self.img("win-linux-esp")

@@ -3,7 +3,7 @@
 """Write agents/SESSIONS.tsv: agent id, newest Claude session id, worktree, workspace.
 Scope is 16 leads plus workers W01 to W15 (256 sessions)."""
 import os, glob
-root = "/home/jj/Projects/Prometheus"
+root = os.path.expanduser("~/Projects/Prometheus")
 proj = os.path.expanduser("~/.claude/projects")
 rows = []
 for l in range(1, 17):

@@ -14,13 +14,14 @@
 #   reboot:      boot 1 prints `power: reboot requested` then ax_power_reboot(); `power: reboot did not reset` if it returns;
 #                boot 2 (counter > 1) prints `power: second boot seen, shutting down` and calls ax_power_off()
 #   button:      `power: ready for button` once the handler is armed; the handler/poll prints `power: button event`;
-#                then the guest calls ax_power_off()
+#                then the guest MAY call ax_power_off() (the real ax_power_button_start() handler only prints)
 # MODES, what counts as PASS (each also needs: no `power: ... did not ...` line, and not a QEMU timeout):
 #   shutdown          QEMU exits 0 BY ITSELF after the marker (PM1 write caused it)
 #   shutdown-control  same ISO with `-no-shutdown`: QEMU must NOT exit; QMP query-status says "shutdown"; then quit via QMP
 #   reboot            run.sh default -no-reboot: QEMU exits 0 after the reset, exactly ONE boot counter line (no 2nd boot)
 #   reboot-counter    `-action reboot=reset`: two boot counter lines, the 2nd larger than the 1st, QEMU exits 0 (guest shutdown)
-#   button            wait for `ready for button`, QMP system_powerdown, log shows `button event`, QEMU exits 0
+#   button            wait for `ready for button`, QMP system_powerdown, log shows `button event`; the guest may power off
+#                     itself or keep running (then QMP quit ends it); QEMU exit status 0 either way
 #   button-control    no system_powerdown sent: after 8 s there must be NO `button event`; then quit via QMP
 # Fail fast: no `power: ` line within 20 s of the kernel banner => exit 1 "ISO has no power selftest".
 # Exit: 0 pass, 1 fail, 2 usage / ISO missing / case file missing.
@@ -106,6 +107,12 @@ if [ "$verdict" = 0 ]; then
       waitfor 'power: ready for button' 40 || fail "guest never printed 'power: ready for button'"
       if [ "$verdict" = 0 ]; then
         qmp system_powerdown | head -n1 || fail "QMP system_powerdown failed"
+        # The guest may power itself off after the event (QEMU then exits 0 by itself) or just keep running
+        # (the real ax_power_button_start() handler only prints): wait for the event line, give the guest
+        # 3 s to end the run, and otherwise end it with QMP quit (exit 0).
+        waitfor 'power: button event' 20 || fail "no 'power: button event' within 20 s of system_powerdown"
+        for _ in 1 2 3; do kill -0 "$qpid" 2>/dev/null || break; sleep 1; done
+        kill -0 "$qpid" 2>/dev/null && { qmp quit >/dev/null 2>&1 || true; }
         wait "$qpid" || rc=$?; qpid=
       fi ;;
     button-control)

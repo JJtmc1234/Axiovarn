@@ -26,3 +26,26 @@ _scratch = os.path.expanduser(os.environ.get("AXIOVARN_SCRATCH", "~/.cache/axiov
 os.makedirs(_scratch, exist_ok=True)
 tempfile.tempdir = _scratch
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
+def nodump():
+    """Make THIS process non-dumpable (prctl PR_SET_DUMPABLE 0) and RLIMIT_CORE 0. Needed because tests ctypes-load
+    libwguard.so into the Python process: a fault in that C code would otherwise dump python and raise the desktop
+    popup. execve resets dumpable to 1, so this must run in the process that loads the library, before loading it.
+    Returns True when PR_GET_DUMPABLE reads back 0."""
+    import ctypes
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+    libc.prctl(4, 0, 0, 0, 0)            # PR_SET_DUMPABLE
+    return libc.prctl(3, 0, 0, 0, 0) == 0  # PR_GET_DUMPABLE
+
+
+def dumpable_is_zero():
+    import ctypes
+    libc = ctypes.CDLL(None)
+    libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+    return libc.prctl(3, 0, 0, 0, 0) == 0
+
+
+nodump()
