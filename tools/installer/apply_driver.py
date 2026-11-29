@@ -217,6 +217,23 @@ def authorize(args, plan, by_id, serial, phash, protected, registry):
 
 
 # ---------- guard (ctypes over W08's wguard.c, built into scratch) ----------
+PR_GET_DUMPABLE = 3
+PR_SET_DUMPABLE = 4
+
+
+def make_nondumpable(libc=None):
+    """The guard's C code runs inside this process. Make it non-dumpable (a fault must not core-dump and
+    pop up on the desktop) and refuse unless PR_GET_DUMPABLE reads back 0. execve resets the flag,
+    so this has to run here, immediately before the library is loaded."""
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    libc = libc or ctypes.CDLL(None)
+    libc.prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+    libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
+    if libc.prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0:
+        raise Refused("GUARD", "could not make the process non-dumpable before loading the guard")
+
+
 def build_guard(scratch):
     src = os.path.join(HERE, "wguard", "wguard.c")
     so = os.path.join(scratch, "libwguard.so")
@@ -237,6 +254,7 @@ def build_guard(scratch):
             raise Refused("GUARD", "could not build the write guard: " + r.stderr[:200])
         if cache:
             os.replace(tmp, so)
+    make_nondumpable()
     L = ctypes.CDLL(so)
     L.wg_open.restype = ctypes.c_void_p
     L.wg_open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.POINTER(ctypes.c_int)]

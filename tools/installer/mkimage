@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# mkimage: thin launcher for mkimage.py (stage-1 installer image creator). Image FILES only.
+exec python3 "$(dirname "$0")/mkimage.py" "$@"

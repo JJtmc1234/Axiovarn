@@ -110,3 +110,51 @@ Run `tools/installer/review-branches.sh` (read-only, git only). It checks each a
 - Bypass checker (INV-19b) is pattern based; its allow-list is per file, so a later image open inside an allow-listed file would be hidden. Re-review apply_driver.py and ptbackup.py on each change. I audited both on the integration branch: image writes in both go only through wg_pwrite via ctypes; their other write-opens are the audit log and journal text files. ptbackup.open_image() still accepts any mode (called with "rb" only).
 - tools/installer/check-private-data.sh (wired into review-branches.sh and check-guard-bypass.sh) fails on any real disk serial or fragment. The patterns are derived at run time from /dev/disk/by-id names (listing only, no device opened) plus an optional local-only file; they are never written into the repo and the output never shows matching text. At the time of writing it still flags worker files that embed the real serial's 4-character prefix inside a fake serial (W02 mkfakedisk/02-fake-disks.md, W03 test_detect.py, W11 test_real_components.py) and the worker branches that carry real serials (W04, W08, W09, W10): the owners are fixing them.
 - Real disk serials were present in 08-write-guard.md, test_mkfakedisk.py and vectors/protected-list.json of the integration commit. Replaced with synthetic ids in the W15 review commit. They remain in the git history of the worker branches (no history rewrite without CEO authorization, per CLAUDE.md); decide before any publication (T016).
+
+
+## Stage 1 (T038, image file prototype): coverage and results
+
+Added by L09-W13. **Evidence source: a run made by L09, not by me.** I did not run anything. I read its log, `~/.cache/axiovarn/L09-int/runall2.log` (923 lines, mtime 2026-11-28 14:52, ends `run-all.sh: PASS` / `EXIT=0`). Command, as reported by L09: `tests/installer/run-all.sh --with-qemu` on the integrated T038 tree (the log's suite paths are under `.worktrees/L09`; L09 confirmed the tree was agent/L09-T038-clean 20f88e17, before a docs-only follow-up and W08's pending C test fix. I took that from L09 and did not verify it from the log). Totals in the log: 740 host tests, 0 failed, 0 skipped (static 9, unit 298, adversarial 202, multiboot 24, bootloader 7, recovery 21, vectors 3, mkimage 37, guard-c 139); runner summary `pass=36 fail=0 skip=0`; coredump check "0 entries since 2026-11-28 14:40:52 in total, 0 attributed to this run".
+
+**Caveat on logs:** the per-case QEMU serial logs named in that log (under `~/.cache/axiovarn/scratch/w09run.UYUdnZ/`) were removed by the runner's cleanup and no longer exist. The only surviving record of the QEMU results is the `QEMU-RESULT`/`QEMU PASS` lines inside runall2.log. If the serial output itself is wanted as evidence, the run has to be repeated with logs kept.
+
+| Item | Invariants | Level | Evidence now | Notes |
+|---|---|---|---|---|
+| mkimage refuses devices, symlinks, `/dev/*`, FIFOs, dirs, unmarked files | INV-40, INV-05 | host-tested | host-tested, suite level: mkimage 37 ok, adversarial 202 ok, and W09 runner guard cases (refuses `/dev/nvme0n1` and `/dev/sda` by name, symlink into `/dev`, symlink in scratch, directory, outside scratch, dotdot, missing file: all PASS, HOST-ONLY). The runner guard cases use fake or nonexistent names, no real device opened. I did not map each test to this row | image-file rule only, not INV-02 identity logic |
+| Offset and size arithmetic | INV-21, INV-45 | host-tested | suite level only: included in the 740 passing, individual tests not mapped by me | partial at best |
+| GPT, ESP, placeholder layout check | INV-32 | host-tested | host-tested: verifyimage tests (e.g. `test_cli_exit_codes_and_json`) ran ok inside unit 298; mkimage tests incl. `test_create_ok_exit_0_json`, `test_refusal_exit_2`, `test_missing_tool_exit_3` ok | the checker reads images mkimage wrote |
+| ESP files and limine.conf present | INV-31 (file-target part only) | host-tested | same suites; the boot runs below show the files are usable | authorization and guard are not on the stage 1 path, so INV-31 is not satisfied |
+| UEFI boot, exit 33 | none (boot smoke test) | QEMU | **QEMU, accel=kvm, OVMF, qemu exit 33** (`uefi-positive`, runall2.log lines 904) | serial log removed after the run |
+| BIOS boot, exit 33 | none | QEMU | **QEMU, accel=kvm, SeaBIOS, qemu exit 33** (`bios-boot` positive, line 900) | serial log removed |
+| Negative control, UEFI | none | QEMU | `uefi-negative`: qemu exit 124 (not 33), reason "no bootable option found, firmware waits at boot menu until timeout" (line 905) | 124 is a TIMEOUT, not detection of ESP corruption by the guest |
+| Negative controls, BIOS | none | QEMU | `bios-bootcode-zeroed`: exit 124, disk reads=1, sector-0 reads=1; `bios-stage2-zeroed`: exit 0 (guest reset, `-no-reboot` made QEMU exit cleanly), reads=64; `bios-limine-sys-zeroed`: exit 124, reads=250 (lines 901 to 903) | the runner itself states the trace proves SeaBIOS ran and read the disk, not why the guest stopped. All three differ from 33. Each ran in the same harness as the passing positive |
+| run-all.sh and run-qemu-tests.sh wiring, real exit codes | INV-41 | host-tested + QEMU | `run-all.sh --with-qemu` exit 0; runner labels HOST-ONLY vs QEMU and states "SKIP is not a pass"; its judge cases (rc 1 positive fails, rc 33 negative fails, negative without reason fails, missing negative or positive fails) all PASS | the judge accepting only exit 33 for positives is covered by "positive rc 1 fails (expected fail)" |
+| No core dumps, scratch cap | rule, INV-40 | host-tested | "no core dumps from this run (0 unrelated entries)"; scratch 1 MB of 1024 | |
+| Static raw-device scan (INV-19a gate) | INV-19 | host-tested | gate ran and listed `open(...)` hits in `ptbackup.py` (allow-listed image-file opens); static suite ran=9 ok | pattern-based, as noted above |
+| Private-data and guard-bypass checkers | INV-39, INV-19 | host-tested | **run by W13 myself, 2026-11-28 14:54 PST**, on a `git archive 20f88e17` copy in a private scratch dir (removed afterwards, scratch kept outside the scanned tree): `check-private-data.sh --selftest` rc 0 "selftest: ok"; `check-private-data.sh <tree>` rc 0 "clean" (5 local patterns loaded); `check-guard-bypass.sh --selftest` rc 0 "selftest: ok"; `check-guard-bypass.sh` rc 0 "no write-capable opens outside the guard module (pattern based)" plus owner-attested notes for fixtures; `check-private-data.sh --branch 20f88e17` rc 0 clean; `--branch agent/L09-W13-T038` rc 0 clean (my own branch). No coredump entries afterwards (`coredumpctl list --since -2min`: none) | pattern-based, as in the Known gaps; "clean" shows no match for those patterns, not that no private data exists. The first attempt flagged its own pattern file because I had put scratch inside the scanned tree; I redid it with scratch outside, and that is the result recorded |
+| No network device in the QEMU guest, no download in the run | INV-38 | host-tested (command line) | `tests/installer/qemu/qemu_common.sh:65` (at 20f88e17) passes `-nic none` to every QEMU run in `qc_run` (I read the code; the printed command line in runall2.log was not checked by me). So the guest had no NIC | proves only the guest had no network device in those runs. It does NOT prove the installer, mkimage or the tools make no network calls, never download, or work without an account; INV-38 as a whole is not shown. Limine files come from `/usr/share/limine` per the brief; I did not verify that no step fetches anything. Keep partial
+
+### Still design-only (no executable evidence)
+Authorization and typed confirmation (INV-07..13, beyond the parser tests in the older matrix), plan hash and dry run on the real path (INV-14..18), write guard on the mkimage path (INV-19, 20, 22, 56), multiboot detection on stage 1 (INV-24..30), ESP reuse (INV-29), boot-entry preservation on real firmware (INV-30, 50), recovery and journal (INV-35, 49..53), advanced layouts (INV-42..47), installed config (INV-55), and the whole UX (13-ux.md). Stage 1 passing does not strengthen the existing partial rows for INV-01, 03, 07 or 19.
+
+### Not verified (explicit)
+- No real hardware. Nothing is R.
+- The guest does not read the disk: it only sees the disk present on virtio-blk; there is no virtio-blk driver or rootfs read yet.
+- No Secure Boot test.
+- No 4Kn (4096-byte logical sector) image boot test.
+- Only the OVMF and SeaBIOS builds on this host, only with KVM; no TCG or other firmware.
+- Single run: no repeat or flakiness data. The serial logs no longer exist.
+
+### Vacuous-pass risks specific to stage 1
+- Exit status of isa-debug-exit (scripts/run-qemu.sh usage text, "Confirmed on real boots"): QEMU exits with `(N << 1) | 1` for the value N the guest writes. Pass value 0x10 gives raw exit 33, 0x11 gives 35, 0x00 gives 1 (not a pass). Exit 0 means QEMU stopped another way, 124 is a timeout. The runner must require exactly 33. (An earlier version of this note said 67; that was wrong.)
+- The negative controls end in timeout (124) or reset (0), which shows "did not reach the guest pass", not that corruption was detected. The runner's own wording says so.
+- Skipped QEMU stage when firmware is missing must fail loudly, not exit 0. In this run QEMU ran with 0 skipped.
+- Host tests on a hand-built fixture prove the checker, not mkimage.
+- A boot success does not prove the disk was read.
+
+### Results log
+| Date | What | Command | Exit code | Log | Level | By |
+|---|---|---|---|---|---|---|
+| 2026-11-28 | full installer suite with QEMU stage: 740 host tests 0 failed 0 skipped, QEMU 36 PASS | `tests/installer/run-all.sh --with-qemu` | 0 | `~/.cache/axiovarn/L09-int/runall2.log` (read by W13) | host-tested + QEMU | run by L09 |
+| 2026-11-28 | UEFI positive / negative | in the above | qemu 33 / 124 | same log, lines 904, 905 | QEMU | L09 |
+| 2026-11-28 | BIOS positive / 3 negatives | in the above | qemu 33 / 124, 0, 124 | same log, lines 900 to 903 | QEMU | L09 |

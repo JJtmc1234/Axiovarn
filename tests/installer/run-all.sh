@@ -1,21 +1,25 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # Run every installer host test suite in one go, from anywhere (it finds the repo root itself).
-#   tests/installer/run-all.sh [--allow-skip] [--only NAME[,NAME...]]
-# Suites: static unit adversarial multiboot bootloader recovery (W12 ptbackup) vectors guard-c (W08 C tests).
-# W09's run-qemu-tests.sh is deliberately not included (its QEMU stage is SKIP by design).
-# Evidence level of a pass: host-tested. Nothing here runs QEMU or opens a real device.
+#   tests/installer/run-all.sh [--allow-skip] [--with-qemu] [--only NAME[,NAME...]]
+# Suites: static unit adversarial multiboot bootloader recovery (W12 ptbackup) vectors guard-c (W08 C tests)
+# and the stage 1 image suites (T038): mkimage (own dir); imgguard, espdeploy, verifyimage and layout tests run inside the unit suite. A missing suite dir counts as SKIPPED.
+# run-qemu-tests.sh (W09) boots QEMU and takes minutes, so it runs only with --with-qemu.
+# Evidence level of a pass without --with-qemu: host-tested. Nothing then runs QEMU or opens a real device.
+# With --with-qemu its exit code decides too, and its lines are labelled QEMU or HOST-ONLY by itself.
 # Exit 0 only if every suite ran, none failed, none ran zero tests, and nothing was skipped
 # (unless --allow-skip). Tools are taken from tools/installer in this tree. To test sibling
 # worktrees before merging, export AXIOVARN_INSTALLER_TOOLS=<dir>:<dir>... (searched first).
 set -u
 ALLOW_SKIP=0
+WITH_QEMU=0
 ONLY=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --allow-skip) ALLOW_SKIP=1 ;;
+        --with-qemu) WITH_QEMU=1 ;;
         --only) shift; ONLY="${1:-}" ;;
-        -h|--help) sed -n 2,9p "$0"; exit 0 ;;
+        -h|--help) sed -n 2,11p "$0"; exit 0 ;;
         *) echo "run-all.sh: unknown argument $1" >&2; exit 2 ;;
     esac
     shift
@@ -110,16 +114,12 @@ run_guard_c() {
     fi
     CC=$(command -v cc || command -v gcc)
     if [ -z "$CC" ]; then record "$name" 0 1 0 "no C compiler"; return; fi
-    cat >"$SCR/nodump.c" <<'NODUMP'
-#include <sys/prctl.h>
-#include <sys/resource.h>
-__attribute__((constructor)) static void axv_nodump(void) { prctl(PR_SET_DUMPABLE, 0); struct rlimit r = {0, 0}; setrlimit(RLIMIT_CORE, &r); }
-NODUMP
+    NODUMP_C="$TIN/unit/nodump.c"   # constructor: prctl(PR_SET_DUMPABLE,0) before main, in the binary itself
     ran=0; failed=0; note=""
     for src in "$dir"/test_*.c; do
         t=$(basename "$src" .c)
         if ! "$CC" -Wall -Wextra -Werror=implicit-function-declaration -Werror=incompatible-pointer-types -Werror=int-conversion -O1 -g -fsanitize=address,undefined -I "$ROOT/tools/installer/wguard" \
-                -o "$SCR/$t" "$ROOT/tools/installer/wguard/wguard.c" "$src" "$SCR/nodump.c" >"$SCR/$t.build" 2>&1; then
+                -o "$SCR/$t" "$ROOT/tools/installer/wguard/wguard.c" "$src" "$NODUMP_C" >"$SCR/$t.build" 2>&1; then
             cat "$SCR/$t.build"; failed=$((failed + 1)); note="$note build-failed:$t"; continue
         fi
         args=""
@@ -151,17 +151,36 @@ run_suite multiboot   "$TIN/multiboot"
 run_suite bootloader  "$TIN/bootloader"
 run_suite recovery    "$TIN/unit" test_ptbackup
 run_suite vectors     "$TIN/vectors"
+# Stage 1 image suites (T038). The mkimage suite has its own directory (W01).
+run_suite mkimage     "$TIN/mkimage"
+# imgguard, espdeploy, verifyimage, rootfs placeholder and layout tests live in tests/installer/unit and run in the unit suite.
 run_guard_c
-echo "== not run here: W09 run-qemu-tests.sh (has a QEMU stage that is SKIP by design; run it on its own)"
 
-# Core dump check (Archie rule): any dump since we started is a failure.
+QEMU_NOTE="no QEMU"
+if [ "$WITH_QEMU" -eq 1 ]; then
+    echo "== run-qemu-tests.sh (real QEMU, may take minutes)"
+    "$TIN/run-qemu-tests.sh"; qrc=$?
+    if [ "$qrc" -ne 0 ]; then TOTAL_FAIL=$((TOTAL_FAIL + 1)); QEMU_NOTE="QEMU stage FAILED rc=$qrc"; else QEMU_NOTE="QEMU stage passed"; fi
+else
+    echo "== not run: run-qemu-tests.sh (pass --with-qemu)"
+fi
+
+# Core dump check (Archie rule). Fails only for entries that are ours: the exe is under our scratch dir
+# or is one of the tools this script runs. Other sessions' dumps are listed, not attributed to this run.
 if command -v coredumpctl >/dev/null 2>&1; then
-    DUMPS=$(coredumpctl list --no-pager --since "$START_TS" 2>/dev/null | grep -vE '^(No coredumps|TIME)' | grep -c .)
-    if [ "${DUMPS:-0}" -gt 0 ]; then
-        echo "run-all.sh: FAIL, $DUMPS core dump(s) since $START_TS (coredumpctl list --since '$START_TS')" >&2
+    ALLD=$(coredumpctl list --no-pager --since "$START_TS" 2>/dev/null | grep -vE '^(No coredumps|TIME)' | grep . || true)
+    OURS=$(printf '%s\n' "$ALLD" | grep -E "$SCR|/axiovarn/scratch/(runall|axv-unit)|qemu|limine|mkfakedisk|mkimage|wg_indep" | grep . || true)
+    OTHERS=$(printf '%s\n' "$ALLD" | grep -c . || true)
+    SCRATCH_HITS=$(printf '%s\n' "$ALLD" | grep -E "$HOME/.cache/axiovarn/scratch|qemu|limine|mcopy|mformat|sgdisk|mkimage|mkfakedisk|wg_indep" | grep . || true)
+    echo "coredumps: $OTHERS entries since $START_TS in total, $(printf '%s\n' "$OURS" | grep -c . || true) attributed to this run"
+    [ -n "$ALLD" ] && { echo "coredumps: all entries (other sessions' ones are not failures here):"; printf '%s\n' "$ALLD" | cut -c1-200 | sed 's/^/    /'; }
+    if [ -n "$SCRATCH_HITS" ]; then
+        echo "WARN: core dump entries whose exe is under ~/.cache/axiovarn/scratch or matches our tool names (check whose they are):" >&2
+        printf '%s\n' "$SCRATCH_HITS" | cut -c1-200 | sed 's/^/    /' >&2
+    fi
+    if [ -n "$OURS" ]; then
+        echo "run-all.sh: FAIL, core dump(s) of ours since $START_TS:" >&2; printf '%s\n' "$OURS" >&2
         TOTAL_FAIL=$((TOTAL_FAIL + 1))
-    else
-        echo "coredumps: none since $START_TS"
     fi
 else
     echo "coredumps: coredumpctl not available, not checked" >&2
@@ -170,7 +189,7 @@ fi
 echo
 echo "== per-suite totals"
 printf '%s' "$SUMMARY"
-echo "TOTAL        ran=$TOTAL_RAN failed=$TOTAL_FAIL skipped=$TOTAL_SKIP  (host-tested, no QEMU)"
+echo "TOTAL        ran=$TOTAL_RAN failed=$TOTAL_FAIL skipped=$TOTAL_SKIP  (host-tested; $QEMU_NOTE)"
 if [ "$TOTAL_FAIL" -gt 0 ]; then
     echo "run-all.sh: FAIL ($TOTAL_FAIL failing)"; exit 1
 fi
