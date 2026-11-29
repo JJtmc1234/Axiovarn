@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# QEMU test (T042 follow-up, L04-W03; depends on agent/L06-rng-first 87fcd0cd): the first MMIO (LAPIC) VA differs from boot to boot.
+# QEMU test (T042 follow-up, L04-W03; depends on agent/L06-rng-first eb94c979): the first MMIO (LAPIC) VA differs from boot to boot.
 #   tests/qemu/mmio-rand.sh [N]     N boots per accelerator (default 20), KVM then TCG, 4 in parallel
 # Builds two test ISOs (-DAX_BOOT_TEST=1 -DAX_MMIO_RAND_PROBE=1): RANDOM (default) and CONTROL (-DAX_MMIO_NO_RAND=1, offset pinned to 0).
 # Pass: every accelerator shows >1 distinct first_va in the RANDOM build, exactly 1 in the CONTROL build, every boot printed the line.

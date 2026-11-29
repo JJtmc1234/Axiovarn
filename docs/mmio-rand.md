@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # MMIO window: random start offset (T042 follow-up, L04-W03)
 
-DEPENDS on agent/L06-rng-first 15522e3e (kmain: random_boot_init before arch_init) and merges AFTER it. Without it the RNG is unseeded when
+DEPENDS on agent/L06-rng-first eb94c979 (kmain: random_boot_init before arch_init) and merges AFTER it. Without it the RNG is unseeded when
 `ax_mmio_init` runs, so the code falls back to offset 0 with one WARN line (harmless, but no randomisation).
 
 `ax_mmio_init` moves the bump pointer to a random page-aligned offset in the lower half of the 64 GiB window (23 bits) if `rng_get_bytes` succeeds

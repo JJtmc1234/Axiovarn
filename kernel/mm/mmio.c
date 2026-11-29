@@ -10,7 +10,7 @@
 
 /* T042 follow-up (L04-W03): the first MMIO mapping (LAPIC) must not sit at a known address. ax_mmio_init moves the bump pointer to a
  * random page-aligned offset inside the LOWER half of the 64 GiB window (23 bits; mm_nx_test uses the last two pages of the window,
- * so the offset stays below half). It needs the RNG seeded (kmain runs random_boot_init before arch_init since 87fcd0cd): if
+ * so the offset stays below half). It needs the RNG seeded (kmain runs random_boot_init before arch_init since eb94c979): if
  * rng_get_bytes fails (unseeded or weak, e.g. TCG qemu64) the offset stays 0 and ONE log line says so, without any offset or address.
  * Pinned to 0 (no RNG reference) for host builds and with -DAX_MMIO_NO_RAND=1 (control build of tests/qemu/mmio-rand.sh). */
 #if !defined(AX_MMIO_RAND)
