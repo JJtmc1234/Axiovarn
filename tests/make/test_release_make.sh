@@ -19,7 +19,7 @@ if cmp -s "$d/version.h.tmp" "$d/version.h"; then rm -f "$d/version.h.tmp"; else
 EOF
 cat > "$SB/scripts/mkiso.sh" <<'EOF'
 #!/bin/sh
-echo "mkiso ISO=$ISO BUILD=$BUILD BOOT_TIMEOUT=${BOOT_TIMEOUT-unset} SDE=${SOURCE_DATE_EPOCH-unset}" >> "$STUB_LOG"
+echo "mkiso AXV_CONFIG=$AXV_CONFIG ISO=$ISO BUILD=$BUILD BOOT_TIMEOUT=${BOOT_TIMEOUT-unset} SDE=${SOURCE_DATE_EPOCH-unset}" >> "$STUB_LOG"
 [ -n "$STUB_RC_mkiso" ] && exit "$STUB_RC_mkiso"
 mkdir -p "$(dirname "$ISO")" && echo iso > "$ISO"
 EOF
@@ -45,13 +45,40 @@ chmod +x "$SB/tests/boot/axv-test"
 cat > "$SB/scripts/release-check.sh" <<'EOF'
 #!/bin/sh
 cd / || exit 90
-echo "release-check ARGC=$# WORK=$1 SDE=${SOURCE_DATE_EPOCH-unset} KERNEL=${KERNEL-unset} ISO=${ISO-unset} BUILD=${BUILD-unset} AXV_BUILD=${AXV_BUILD-unset} AXV_ISO=${AXV_ISO-unset} MAKEFLAGS=${MAKEFLAGS-unset}" >> "$STUB_LOG"
+echo "release-check ARGC=$# WORK=$1 SDE=${SOURCE_DATE_EPOCH-unset} KERNEL=${KERNEL-unset} ISO=${ISO-unset} BUILD=${BUILD-unset} AXV_BUILD=${AXV_BUILD-unset} AXV_ISO=${AXV_ISO-unset} MAKEFLAGS=${MAKEFLAGS-unset} DEFCONFIG=${DEFCONFIG-unset}" >> "$STUB_LOG"
 [ $# -eq 1 ] && [ -d "$1" ] || exit 91
 [ -z "$(ls -A "$1")" ] || exit 92
 [ -n "$STUB_KEEPFILE" ] && : > "$1/$STUB_KEEPFILE"
 exit "${STUB_RC_release_check:-0}"
 EOF
 chmod +x "$SB/scripts/version.sh" "$SB/scripts/mkiso.sh" "$SB/scripts/release.sh" "$SB/scripts/release-check.sh"
+cp -r "$AX_ROOT/configs" "$SB/configs"
+cat > "$SB/scripts/axconfig.py" <<'EOF'
+import os, sys
+a = sys.argv; cfg = a[a.index('--config') + 1]; src = a[-1]
+lines = [l.rstrip('\n') for l in open(src) if l.strip() and not l.startswith('# ') or l.startswith('# CONFIG_')]
+dbg = 'CONFIG_DEBUG=y' in lines
+if not os.environ.get('STUB_NO_PH_DEFAULT'):       # the Kconfig default: PANIC_HARDENED=y when !DEBUG
+    lines.append('# CONFIG_PANIC_HARDENED is not set' if dbg else 'CONFIG_PANIC_HARDENED=y')
+os.makedirs(os.path.dirname(os.path.abspath(cfg)), exist_ok=True)
+open(cfg, 'w').write('\n'.join(lines) + '\n')
+EOF
+cat > "$SB/scripts/genconfig.py" <<'EOF'
+import os, re, sys
+a = sys.argv
+cfg = a[a.index('--config') + 1]; mk = a[a.index('--mk') + 1]; hdr = a[a.index('--header') + 1]
+m, h = [], []
+for l in open(cfg):
+    l = l.strip()
+    x = re.match(r'CONFIG_(\w+)=(.*)$', l); y = re.match(r'# CONFIG_(\w+) is not set$', l)
+    if x:
+        m.append('CONFIG_%s=%s' % x.groups()); h.append('#define CONFIG_%s %s' % (x.group(1), 1 if x.group(2) == 'y' else x.group(2)))
+    elif y:
+        m.append('CONFIG_%s=n' % y.group(1)); h.append('/* CONFIG_%s is not set */' % y.group(1))
+for p, t in ((mk, m), (hdr, h)):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, 'w').write('\n'.join(t) + '\n')
+EOF
 gitq init -q && gitq add -A && gitq commit -qm base
 SDE=$(gitq log -1 --format=%ct)
 R=$SB/releases
@@ -78,7 +105,8 @@ assert_contains "AXV_OUT absolute" "$r" "AXV_OUT=$R "
 assert_contains "AXV_BUILD = abs release-work (holds the normal ISO and kernel)" "$r" "AXV_BUILD=$SB/build/release-work."
 assert_contains "release-work holds axiovarn.iso for release.sh" "$r" "AXV_BUILD_ISO=yes"
 assert_contains "AXV_KERNEL absolute" "$r" "AXV_KERNEL=$SB/build/release-work."
-assert_contains "AXV_CONFIG absolute" "$r" "AXV_CONFIG=$SB/.config "
+assert_contains "AXV_CONFIG is the release config under release-work (not the user .config)" "$r" "AXV_CONFIG=$SB/build/release-work."
+assert_not_contains "AXV_CONFIG is not .config" "$r" "AXV_CONFIG=$SB/.config "
 assert_contains "AXV_TEST_JSON absolute under build" "$r" "AXV_TEST_JSON=$SB/build/release-work."
 assert_contains "axv-test --json report is non-empty when release.sh runs" "$r" "JSONOK=yes"
 assert_contains "TEST_STATUS=0 on green tests" "$r" "TEST_STATUS=0 "
@@ -339,4 +367,65 @@ reset; mv "$SB/scripts/release-check.sh" "$SB/scripts/release-check.sh.off"; mk 
 assert_rc_nonzero "missing release-check.sh fails" $RC
 assert_contains "missing release-check.sh message" "$OUT" "not yet available: scripts/release-check.sh does not exist (owner L02)"
 mv "$SB/scripts/release-check.sh.off" "$SB/scripts/release-check.sh"
+
+# ---- release profile: DEBUG off, PANIC_HARDENED on (L02 decision), checked on the generated config of the release work dir
+trash "$SB/abs-rel" "$SB/full"   # left over by the RELEASE_DIR tests above: they would make the sandbox dirty
+rcfg() { ls -d "$SB"/build/release-work.*/config.mk 2>/dev/null | head -1; }
+reset; mk release
+assert_rc_zero "release with the default profile passes" $RC
+assert_eq "default profile configs/release_defconfig exists and is non-debug" "yes" "$(grep -q '^# CONFIG_DEBUG is not set' "$SB/configs/release_defconfig" && ! grep -q '^CONFIG_DEBUG=y' "$SB/configs/release_defconfig" && echo yes || echo no)"
+mkf=$(rcfg)
+assert_eq "release config.mk: CONFIG_DEBUG=n" "CONFIG_DEBUG=n" "$(grep '^CONFIG_DEBUG=' "$mkf")"
+assert_eq "release config.mk: CONFIG_PANIC_HARDENED=y" "CONFIG_PANIC_HARDENED=y" "$(grep '^CONFIG_PANIC_HARDENED=' "$mkf")"
+ach=$(dirname "$mkf")/generated/ax/autoconf.h
+assert_eq "release autoconf.h: PANIC_HARDENED defined" "1" "$(grep -c '^#define CONFIG_PANIC_HARDENED 1' "$ach")"
+assert_eq "release autoconf.h: DEBUG not defined" "0" "$(grep -c '^#define CONFIG_DEBUG ' "$ach")"
+assert_contains "make prints the two values" "$OUT" "release profile release: CONFIG_DEBUG=n CONFIG_PANIC_HARDENED=y"
+assert_eq "user .config is untouched by make release" "CONFIG_STUB=y" "$(cat "$SB/.config")"
+assert_eq "release ISO and boot-test ISO are both built from the release config" "2" "$(lg mkiso | grep -c "AXV_CONFIG=$SB/build/release-work\.[A-Za-z0-9]*/config ")"
+
+# negative cases: a DEBUG=y profile, and a Kconfig where PANIC_HARDENED does not come on, must NOT release
+reset; mk release RELEASE_DEFCONFIG=x86_64
+assert_rc_nonzero "RELEASE_DEFCONFIG=x86_64 (DEBUG=y) is refused" $RC
+assert_contains "refusal names DEBUG=y and PANIC_HARDENED" "$OUT" "gives DEBUG=y PANIC_HARDENED=n"
+assert_eq "refused before any ISO is built" 0 "$(calls mkiso)"
+assert_eq "refused before tests and release.sh" 0 "$(( $(calls axv-test) + $(calls release) ))"
+assert_eq "nothing published on a DEBUG=y release" "no" "$([ -e "$R/latest-good" ] && echo yes || echo no)"
+reset; mk release RELEASE_DEFCONFIG=qemu_defconfig
+assert_rc_nonzero "RELEASE_DEFCONFIG=qemu_defconfig (name with suffix) is refused as DEBUG=y" $RC
+reset; mk_env STUB_NO_PH_DEFAULT=1 -- release
+assert_rc_nonzero "non-debug profile without PANIC_HARDENED=y is refused" $RC
+assert_contains "refusal says PANIC_HARDENED is missing" "$OUT" "PANIC_HARDENED=unset"
+assert_eq "no ISO built when PANIC_HARDENED is off" 0 "$(calls mkiso)"
+# a DEBUG profile that sets PANIC_HARDENED=y by hand is still refused (DEBUG must be off)
+printf '%s\n' 'CONFIG_ARCH_X86_64=y' 'CONFIG_DEBUG=y' 'CONFIG_PANIC_HARDENED=y' > "$SB/configs/dbgph_defconfig"
+gitq add -A && gitq commit -qm profiles
+reset; mk release RELEASE_DEFCONFIG=dbgph
+assert_rc_nonzero "DEBUG=y with PANIC_HARDENED=y is still refused" $RC
+assert_contains "refusal shows DEBUG=y" "$OUT" "DEBUG=y PANIC_HARDENED=y"
+# override: another non-debug profile works; it is validated like the other variables
+printf '%s\n' 'CONFIG_ARCH_X86_64=y' > "$SB/configs/other_defconfig"
+gitq add -A && gitq commit -qm profile2
+reset; mk release RELEASE_DEFCONFIG=other
+assert_rc_zero "RELEASE_DEFCONFIG=other (non-debug) releases" $RC
+assert_contains "profile name is shown" "$OUT" "release profile other:"
+reset; mk release RELEASE_DEFCONFIG=other_defconfig
+assert_rc_zero "RELEASE_DEFCONFIG accepts the _defconfig suffix" $RC
+for bad in nosuch '../x' 'a b' '-x' "a'b" 'a;b' '/etc/passwd'; do
+  reset; mk release "RELEASE_DEFCONFIG=$bad"
+  assert_rc_nonzero "RELEASE_DEFCONFIG='$bad' is refused" $RC
+  assert_eq "RELEASE_DEFCONFIG='$bad': nothing built" 0 "$(calls mkiso)"
+done
+reset; mk release RELEASE_DEFCONFIG=
+assert_rc_nonzero "empty RELEASE_DEFCONFIG is refused" $RC
+reset; mk release-check RELEASE_DEFCONFIG=x86_64
+assert_rc_zero "release-check passes the (any) profile through: DEFCONFIG=x86_64_defconfig" $RC
+reset; mk release-check
+assert_contains "release-check uses the release profile (DEFCONFIG=release_defconfig, not the script default)" "$(lg release-check)" "DEFCONFIG=release_defconfig"
+reset; mk release-check RELEASE_DEFCONFIG=nosuch
+assert_rc_nonzero "release-check refuses an unknown profile" $RC
+assert_eq "release-check did not run" 0 "$(calls release-check)"
+reset; mk -n release
+assert_eq "make -n release: still no config written" "no" "$(ls -d "$SB"/build/release-work.*/config 2>/dev/null | head -1 | grep -q . && echo yes || echo no)"
+
 finish
