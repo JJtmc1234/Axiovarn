@@ -61,3 +61,7 @@ code is byte-identical between the two branches except the explanatory comment i
 Residual risks (UNVERIFIED): 1 GiB leaves and RAM above 256 MiB were not exercised (this QEMU setup has only 2 MiB and
 4 KiB leaves, 256 MiB); real hardware; SMP: the call must stay before any AP is started (no TLB shootdown), now noted in
 `arch_init.c`.
+
+## Update: 1 GiB leaves and RAM above 256 MiB
+1 GiB leaves: verified on KVM `-cpu host -m 4G`, UEFI (Limine then maps 2 leaves at 1 GiB): "3519 leaves changed, 0 already NX", the 1G leaf
+count stays 2, RWX bytes 0 after, NX control cases pass (audit build). TCG with 4G was not run. Real hardware is still UNVERIFIED.
