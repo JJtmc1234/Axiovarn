@@ -26,7 +26,7 @@ static struct ent { struct ax_aspace *as; uint64_t vpn; int st; int foreign; uin
 static int force_rc, unmap_fail_at;   /* unmap_fail_at: fail the Nth ax_unmap call (1-based) without unmapping */
 static long frames, frame_cap, inject_at, alloc_counter;
 static int unmap_calls, unmap_violations, foreign_unmapped, map_wx, map_calls;
-static uint32_t last_flags;
+static uint32_t last_flags __attribute__((unused));
 
 static struct ent *find(struct ax_aspace *as, uint64_t vpn)
 {
@@ -71,7 +71,7 @@ int ax_map_alloc(struct ax_aspace *as, uint64_t virt, size_t len, uint32_t flags
 	last_flags = flags;
 	return 0;
 }
-int ax_unmap(struct ax_aspace *as, uint64_t virt, size_t len)
+int ax_unmap_user(struct ax_aspace *as, uint64_t virt, size_t len)
 {
 	unmap_calls++;
 	if (unmap_fail_at && unmap_calls == unmap_fail_at) return -22;

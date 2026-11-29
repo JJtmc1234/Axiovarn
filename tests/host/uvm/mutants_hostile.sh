@@ -40,8 +40,7 @@ try munmap_ignores_loader '	if (sc.brk || sc.loader)
 try fixed_allowed_over_brk 'if (sc.brk || sc.loader || (noreplace && sc.regions))' 'if (sc.loader || (noreplace && sc.regions))'
 try brk_below_start_allowed '|| addr < s->brk_start ||' '||'
 try brk_gap_removed 'new_top > lo - AX_UVM_BRK_GAP' 'new_top > lo'
-try failed_unmap_forgets_region '			tmp[n++] = r;   /* the map layer refused: keep tracking the region whole, never forget mapped pages */
-			continue;' '			/* forget */'
+try failed_unmap_forgets_region 'bad = 1; tmp[n++] = r; continue;' 'bad = 1;'
 try shared_accepted ' || (flags & AX_MAP_SHARED))' ')'
 try hole_budget_off_by_one '(next - p) / PG > budget' '(next - p) / PG >= budget'
 try hole_budget_persists_across_calls 'uint64_t p = a, budget = AX_UVM_HOLE_SCAN_MAX;' 'static uint64_t persist = AX_UVM_HOLE_SCAN_MAX; uint64_t p = a, budget = persist;' 'budget -= (next - p) / PG;' 'budget -= (next - p) / PG; persist = budget;'
