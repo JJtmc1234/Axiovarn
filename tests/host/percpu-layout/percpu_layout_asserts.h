@@ -5,10 +5,10 @@
  * that docs/SCHED-BLOCK-UNLOCK.md and docs/ASPACE-SWITCH.md assume. The numbers below are LITERALS on purpose: they are not taken from
  * the AX_PERCPU_* macros, so a change to ax/percpu.h or ax/percpu_layout.h that moves a field breaks THIS file, with the field's name.
  *
- * AGAINST WHICH HEADER: agent/L04-W02-percpu3 f434bc0c (ax/percpu.h with `union { raw[2]; struct ax_spinlock lock; } rq_lock`, typed
- * `struct ax_spinlock *pending_unlock`, `active_aspace` at 192) plus agent/L04-W04-spin rev 3 2cfbfb1b (ax/spinlock.h). Those branches are
- * NOT in main yet: on main this header cannot compile (no ax/percpu.h / no such fields), so tests/host/percpu-layout/run.sh reports SKIP
- * there, never PASS. Include with -Ikernel/include after percpu3 has landed.
+ * AGAINST WHICH HEADER: kernel/include/ax/percpu.h and ax/spinlock.h in main (they landed from agent/L04-W02-percpu3 f434bc0c and
+ * agent/L04-W04-spin rev 3 2cfbfb1b): `union { raw[2]; struct ax_spinlock lock; } rq_lock`, typed `struct ax_spinlock *pending_unlock`,
+ * `active_aspace` at 192. Include with -Ikernel/include. Against a tree whose percpu.h lacks these fields (an older checkout) this header
+ * cannot compile, and tests/host/percpu-layout/run.sh reports SKIP (rc 77) there, never PASS.
  *
  * The list is an X-macro so test_percpu_layout.c can print/check the same table at run time. */
 #ifndef AX_PERCPU_LAYOUT_ASSERTS_H
