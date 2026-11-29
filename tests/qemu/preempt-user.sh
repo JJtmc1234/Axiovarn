@@ -6,9 +6,10 @@
 #   tests/qemu/preempt-user.sh             pass = QEMU rc 33 and no AXV-TEST FAIL
 #   tests/qemu/preempt-user.sh nohook      negative control: hook not installed, MUST fail with rc 35 (hook-called-once-after-sigpending)
 #   tests/qemu/preempt-user.sh corrupt     negative control: the hook flips a saved user register, MUST fail with rc 35 (the program notices, exit 2)
+#   tests/qemu/preempt-user.sh writeok     negative control: the P3 store is aimed at a WRITABLE page, MUST fail with rc 35 (ro-write-faults)
 #   tests/qemu/preempt-user.sh nogate      negative control: the sig_pending condition is removed from kernel/sched/preempt.c IN THE BUILD (restored
 #                                          by a trap; refuses a dirty tree), MUST fail with rc 35 (gate-no-hook-call-without-sigpending)
-# Enabled via CFLAGS=-DAX_PREEMPT_USER_SELFTEST LDFLAGS=--wrap=kmain, kernel/core/main.c untouched.
+# Enabled via CFLAGS="-DAX_PREEMPT_USER_SELFTEST -DAX_USERMODE_TESTLIB" (W12's shared address-space helper) LDFLAGS=--wrap=kmain, kernel/core/main.c untouched.
 set -eu
 cd "$(dirname "$0")/../.."
 mode=${1:-run}
@@ -20,11 +21,12 @@ else mkdir -p "$HOME/.cache/axiovarn"; B=$(mktemp -d "$HOME/.cache/axiovarn/pree
 restore_pre=0
 cleanup() { [ "$restore_pre" = 1 ] && git checkout -- kernel/sched/preempt.c; [ "$own" = 1 ] && rm -rf "$B"; return 0; }
 trap cleanup EXIT INT TERM
-FL="-DAX_PREEMPT_USER_SELFTEST"
+FL="-DAX_PREEMPT_USER_SELFTEST -DAX_USERMODE_TESTLIB"
 case "$mode" in
 run) ;;
 nohook) FL="$FL -DAX_PREEMPT_USER_NOHOOK" ;;
 corrupt) FL="$FL -DAX_PREEMPT_USER_CORRUPT" ;;
+writeok) FL="$FL -DAX_PREEMPT_USER_WRITE_OK" ;;
 nogate)
 	if [ -n "$(git status --porcelain --untracked-files=no)" ]; then echo "nogate: dirty tree, commit or stash first" >&2; exit 2; fi
 	restore_pre=1
@@ -56,6 +58,7 @@ case "$mode" in
 nohook) want=hook-called-once-after-sigpending ;;
 corrupt) want=user-program-exit-0-markers-intact ;;
 nogate) want=gate-no-hook-call-without-sigpending ;;
+writeok) want=ro-write-faults ;;
 *) want= ;;
 esac
 if [ -n "$want" ]; then
