@@ -20,7 +20,7 @@
  * Known limits: segment 0 only; a multifunction host bridge at 00:00.x is
  * treated as ordinary functions on bus 0 (no extra root buses are inferred);
  * header_type is stored with the multifunction bit (0x80) masked off, so a
- * multifunction endpoint reads 0 here though the raw register reads 0x80; BAR fields are left zero here (pci_bar.c fills them).
+ * multifunction endpoint reads 0 here though the raw register reads 0x80; BAR fields of a NEW device are left zero here (pci_bar.c fills them); a rescan keeps the BARs of devices that are still there (same bus/dev/fn, vendor, device, class).
  */
 #include <ax/types.h>
 #include <ax/printk.h>
@@ -149,9 +149,35 @@ static void scan_bus(u16 seg, u8 bus, int depth)
 	}
 }
 
+/* What ax_pci_init() probed and a rescan must not lose: bar[] (pci_bar.c fills it from sizing writes, which a
+ * rescan, being read-only, must not repeat). Everything else in struct ax_pci_dev is re-read by add_dev(). */
+struct keep {
+	struct ax_pci_addr addr;
+	u16 vendor, device;
+	u32 class_code;
+	struct ax_pci_bar bar[AX_PCI_NUM_BARS];
+};
+static struct keep s_keep[AX_PCI_MAX_DEVS];
+
+static bool same_bdf(struct ax_pci_addr a, struct ax_pci_addr b)
+{
+	return a.seg == b.seg && a.bus == b.bus && a.dev == b.dev && a.fn == b.fn;
+}
+
 int ax_pci_enumerate(struct ax_pci_dev *out, int max)
 {
-	int i, n;
+	int i, j, k, n, nkeep = s_count;
+
+	/* The rebuild below clears the table. Save the probed BARs first, so a later rescan (the boot selftest, a
+	 * hotplug pass) does not turn every device's BARs back into NONE for the drivers that look them up. */
+	for (i = 0; i < nkeep; i++) {
+		s_keep[i].addr = s_devs[i].addr;
+		s_keep[i].vendor = s_devs[i].vendor;
+		s_keep[i].device = s_devs[i].device;
+		s_keep[i].class_code = s_devs[i].class_code;
+		for (k = 0; k < AX_PCI_NUM_BARS; k++)
+			s_keep[i].bar[k] = s_devs[i].bar[k];
+	}
 
 	s_count = 0;
 	s_dropped = 0;
@@ -159,6 +185,20 @@ int ax_pci_enumerate(struct ax_pci_dev *out, int max)
 		s_visited[i] = 0;
 
 	scan_bus(0, 0, 0);
+
+	/* Carry over by bus/dev/fn, and only while it is still the same device (vendor, device, class): a different
+	 * device that now sits at that address has other BARs. A new device keeps empty BARs (probe_bars fills them),
+	 * a vanished one has no entry any more. */
+	for (i = 0; i < s_count; i++) {
+		for (j = 0; j < nkeep; j++) {
+			if (!same_bdf(s_devs[i].addr, s_keep[j].addr) || s_devs[i].vendor != s_keep[j].vendor ||
+			    s_devs[i].device != s_keep[j].device || s_devs[i].class_code != s_keep[j].class_code)
+				continue;
+			for (k = 0; k < AX_PCI_NUM_BARS; k++)
+				s_devs[i].bar[k] = s_keep[j].bar[k];
+			break;
+		}
+	}
 	if (s_dropped)
 		printk("pci: table full (%d), %d devices dropped\n", AX_PCI_MAX_DEVS, s_dropped);
 
