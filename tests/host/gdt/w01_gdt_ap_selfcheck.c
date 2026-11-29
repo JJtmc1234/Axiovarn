@@ -25,6 +25,7 @@ static void release(struct ax_percpu *q)
 {
 	ax_kstack_free((void *)(uintptr_t)(q->tss->ist[AX_IST_DF - 1] - AX_IST_STACK_SIZE), 4);
 	ax_kstack_free((void *)(uintptr_t)(q->tss->ist[AX_IST_NMI - 1] - AX_IST_STACK_SIZE), 4);
+	ax_kstack_free((void *)(uintptr_t)(q->tss->ist[AX_IST_MC - 1] - AX_IST_STACK_SIZE), 4);
 	ax_free((char *)q->tss - 56);   /* glibc calloc is 16-aligned, so aligned block == raw block */
 }
 
@@ -46,14 +47,16 @@ int main(void)
 	CHECK("gdt_tss_desc_points_at_own_tss", g[5] == want[0] && g[6] == want[1]);
 	CHECK("tss_iomap", t->iomap_base == sizeof(*t));
 	CHECK("tss_rsp_zero", t->rsp[0] == 0 && t->rsp[1] == 0 && t->rsp[2] == 0);
-	CHECK("ist_df_nmi_set_16k", t->ist[AX_IST_DF - 1] && t->ist[AX_IST_NMI - 1] && t->ist[AX_IST_DF - 1] != t->ist[AX_IST_NMI - 1] &&
-	      !(t->ist[AX_IST_DF - 1] & 0xFFF) && !(t->ist[AX_IST_NMI - 1] & 0xFFF));
-	CHECK("ist_others_zero", t->ist[2] == 0 && t->ist[6] == 0);
+	CHECK("ist_df_nmi_mc_set_16k_distinct", t->ist[AX_IST_DF - 1] && t->ist[AX_IST_NMI - 1] && t->ist[AX_IST_MC - 1] &&
+	      t->ist[AX_IST_DF - 1] != t->ist[AX_IST_NMI - 1] && t->ist[AX_IST_DF - 1] != t->ist[AX_IST_MC - 1] &&
+	      t->ist[AX_IST_NMI - 1] != t->ist[AX_IST_MC - 1] &&
+	      !(t->ist[AX_IST_DF - 1] & 0xFFF) && !(t->ist[AX_IST_NMI - 1] & 0xFFF) && !(t->ist[AX_IST_MC - 1] & 0xFFF));
+	CHECK("ist_unused_zero", t->ist[3] == 0 && t->ist[6] == 0);
 	CHECK("einval_twice", ax_gdt_ap_prepare(&p) == -22 && p.tss == t);
 
 	/* failure injection: every allocation point must fail cleanly and leave nothing allocated */
 	int live_before = live, ok = 1;
-	for (int at = 0; at < 3; at++) {
+	for (int at = 0; at < 4; at++) {   /* the 4 allocations: block, then the 3 IST stacks */
 		struct ax_percpu q; memset(&q, 0, sizeof q);
 		fail_at = at; calls = 0;
 		int rc = ax_gdt_ap_prepare(&q);

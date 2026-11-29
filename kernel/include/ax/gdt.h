@@ -18,7 +18,19 @@
 /* IST indices to put in the IDT gate "ist" field (1..7, 0 = no stack switch). */
 #define AX_IST_DF      1      /* #DF double fault */
 #define AX_IST_NMI     2      /* NMI */
+#define AX_IST_MC      3      /* #MC machine check (vector 18): own stack, it can hit in the SYSCALL window */
 #define AX_IST_STACK_SIZE 16384
+
+/* IST index for an IDT gate of this vector (0 = no stack switch). Pure, so host tests can check all 256. */
+static inline uint8_t ax_gdt_ist_for_vector(unsigned vector)
+{
+	switch (vector) {
+	case 2:  return AX_IST_NMI;
+	case 8:  return AX_IST_DF;
+	case 18: return AX_IST_MC;
+	default: return 0;
+	}
+}
 
 struct ax_tss {
 	uint32_t reserved0;
