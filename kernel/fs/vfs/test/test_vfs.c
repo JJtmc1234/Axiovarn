@@ -14,7 +14,7 @@ void  ax_free(void *p){ if(p){ live_allocs--; free(p);} }
 uint64_t ax_time_now(void){ return 1700000000u; }
 static int log_warns;
 void  ax_log(int l,const char *f,...){ (void)f; if(l<=AX_LOG_WARN) log_warns++; }
-void  ax_panic(const char *f,...){ va_list a; va_start(a,f); fprintf(stderr,"PANIC: "); vfprintf(stderr,f,a); va_end(a); fputc('\n',stderr); abort(); }
+void  ax_panic(const char *f,...){ va_list a; va_start(a,f); fprintf(stderr,"PANIC: "); vfprintf(stderr,f,a); va_end(a); fputc('\n',stderr); exit(1); }
 
 static int fails, checks;
 #define CHECK(c) do{ checks++; if(!(c)){ fails++; printf("FAIL %s:%d: %s\n",__FILE__,__LINE__,#c);} }while(0)
@@ -36,11 +36,20 @@ static int m_lookup(ax_inode *d,const char *n,ax_inode **o){
     return -AX_ENOENT; }
 static int add(ax_inode *d,const char *n,uint32_t mode,ax_inode **o){
     mfile *f=d->priv; for(int i=0;i<NENT;i++) if(!f->ent[i].used){
-        ax_inode *x=mk(d->sb,100+i+d->ino*10,mode); f->ent[i].used=1; strncpy(f->ent[i].name,n,31); f->ent[i].ino=x;
+        ax_inode *x=mk(d->sb,100+i+d->ino*10,mode); if(!x) return -AX_ENOMEM; f->ent[i].used=1; strncpy(f->ent[i].name,n,31); f->ent[i].ino=x;
         *o=ax_inode_get(x); return 0; }
     return -AX_ENOSPC; }
 static int m_create(ax_inode *d,const char *n,uint32_t m,ax_inode **o){ return add(d,n,AX_S_IFREG|(m&07777),o); }
 static int m_mkdir (ax_inode *d,const char *n,uint32_t m,ax_inode **o){ return add(d,n,AX_S_IFDIR|(m&07777),o); }
+static int m_symlink(ax_inode *d,const char *n,const char *t,ax_inode **o){ (void)t; return add(d,n,AX_S_IFLNK|0777,o); }
+static int m_rename(ax_inode *od,const char *on,ax_inode *nd,const char *nn){
+    mfile *a=od->priv,*b=nd->priv; int i,j;
+    for(i=0;i<NENT;i++) if(a->ent[i].used&&!strcmp(a->ent[i].name,on)) break;
+    if(i==NENT) return -AX_ENOENT;
+    for(j=0;j<NENT;j++) if(b->ent[j].used&&!strcmp(b->ent[j].name,nn)){ b->ent[j].used=0; ax_inode_put(b->ent[j].ino); break; }
+    for(j=0;j<NENT;j++) if(!b->ent[j].used) break;
+    if(j==NENT) return -AX_ENOSPC;
+    b->ent[j]=a->ent[i]; strncpy(b->ent[j].name,nn,31); a->ent[i].used=0; return 0; }
 static int m_revalidate(ax_inode *i){ reval_calls++; return i->ino==stale_ino; }
 static ax_file *ioctl_file; static unsigned long ioctl_cmd;
 static int m_ioctl(ax_inode *i,ax_file *f,unsigned long cmd,void *karg){
@@ -80,7 +89,7 @@ static int m_open(ax_inode *i,uint32_t flags,ax_inode **rep){
     *rep=mk(i->sb,i->ino+1000,AX_S_IFIFO|0600);
     return 0; }
 static void m_release(ax_inode *i){ mfile *f=i->priv; for(int k=0;k<NENT;k++) if(f->ent[k].used) ax_inode_put(f->ent[k].ino); free(f->data); free(f); released_count++; }
-static const ax_fs_ops mops={ .mount=m_mount,.unmount=m_unmount,.lookup=m_lookup,.read=m_read,.write=m_write,
+static ax_fs_ops mops={ .mount=m_mount,.unmount=m_unmount,.lookup=m_lookup,.read=m_read,.write=m_write,
     .readdir=m_readdir,.create=m_create,.mkdir=m_mkdir,.unlink=m_unlink,.link=m_link,.ioctl=m_ioctl,.revalidate=m_revalidate,.mknod=m_mknod,.open=m_open,.setflags=m_setflags,.setattr=m_setattr,.rmdir=m_rmdir,.readlink=m_readlink,.truncate=m_truncate,.release=m_release };
 static ax_fs_type mtype={ .name="mock",.flags=AX_FS_NODEV,.ops=&mops };
 static ax_fs_type nctype={ .name="mocknc",.flags=AX_FS_NODEV|AX_FS_NONEGCACHE,.ops=&mops };
@@ -95,6 +104,524 @@ static int cb(const ax_mount_info *mi,void *ctx){ struct it *x=ctx;
     if(x->n<3){ strcpy(x->path[x->n],mi->path); strcpy(x->type[x->n],mi->fstype); strcpy(x->src[x->n],mi->source); x->fl[x->n]=mi->flags; x->dev[x->n]=mi->dev; }
     return ++x->n==2 ? 7 : 0; }
 static int cball(const ax_mount_info *mi,void *ctx){ (void)mi; (*(int*)ctx)++; return 0; }
+
+/* Allocation failure while the VFS builds the dentry after the fs op succeeded: the call must
+ * return -ENOMEM and leave no entry in the filesystem (a retry must not see EEXIST). */
+static int has_entry(ax_dentry *dir,const char *name){
+    ax_dirent e; uint64_t c=0; int found=0;
+    while(ax_vfs_readdir(dir->inode,&c,&e)==1) if(!strcmp(e.name,name)) found=1;
+    return found; }
+/* Renaming a directory over an empty directory while dentries of the source, the victim and a
+ * child of the source are still held, released in every order: the mount must unmount cleanly and
+ * nothing may leak (W02's report; the cached child of a detached dentry used to pin everything). */
+static void rename_dir_over_dir_tests(ax_dentry *root){
+    static const int perm[6][3]={{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+    mops.rename=m_rename;
+    for(int p=0;p<6;p++){
+        ax_dentry *mp,*mr,*h[3]; ax_mount *mm; long before=live_allocs;
+        CHECK(ax_vfs_mkdir(root,"rnmp",0755,&mp)==0);
+        CHECK(ax_vfs_mount("mock",NULL,NULL,mp,&mm)==0);
+        mr=ax_vfs_mounted_root(mp);
+        CHECK(ax_vfs_mkdir(mr,"a",0755,&h[0])==0);
+        CHECK(ax_vfs_mkdir(mr,"e",0755,&h[1])==0);
+        CHECK(ax_vfs_mkdir(h[0],"sub",0755,&h[2])==0);
+        CHECK(ax_vfs_rename(mr,"a",mr,"e")==0);
+        CHECK(has_entry(mr,"e") && !has_entry(mr,"a"));
+        for(int i=0;i<3;i++) ax_dentry_put(h[perm[p][i]]);
+        ax_dentry_put(mr);
+        CHECK(ax_vfs_umount(mm)==0);
+        ax_dentry_put(mp);
+        ax_dentry_invalidate(root,"rnmp");
+        CHECK(ax_vfs_rmdir(root,"rnmp")==0);
+        CHECK(live_allocs==before);
+    }
+    mops.rename=NULL;
+}
+
+
+/* ---- per-mount flags, option text, device number ---- */
+static char seen_opts[300]; static uint32_t seen_mflags; static uint64_t seen_dev_;
+static int grab_cb(const ax_mount_info *mi,void *c){ if(mi->mount==(ax_mount *)c){ strcpy(seen_opts,mi->opts); seen_mflags=mi->mnt_flags; seen_dev_=mi->dev; } return 0; }
+static void mount_flags_tests(ax_dentry *root){
+    ax_dentry *mp; ax_mount *m,*m2; char big[1000]; size_t i;
+    ax_vfs_mkdir(root,"mf",0755,&mp);
+    CHECK(ax_vfs_mount("mock",NULL,"x=1,nosuid,nodev,noexec,noatime,relatime,nosymfollow,y=2,exec,nocase",mp,&m)==0);
+    CHECK(ax_vfs_mount_flags(m)==(AX_MS_NOSUID|AX_MS_NODEV|AX_MS_NOATIME|AX_MS_RELATIME|AX_MS_NOSYMFOLLOW));   /* exec cancels noexec */
+    CHECK((m->sb->flags&AX_SB_NOCASE) && !(m->sb->flags&AX_SB_RDONLY));
+    CHECK(!strcmp(m->opts,"x=1,y=2,nocase"));                       /* driver tokens only, in order */
+    seen_opts[0]=1; ax_mount_iter(grab_cb,m);
+    CHECK(!strcmp(seen_opts,"x=1,y=2,nocase") && seen_mflags==ax_vfs_mount_flags(m));
+    /* remount-style flag changes */
+    CHECK(ax_vfs_mount_set_flags(m,AX_MS_REMOUNT)==-AX_EINVAL && ax_vfs_mount_flags(m)==(AX_MS_NOSUID|AX_MS_NODEV|AX_MS_NOATIME|AX_MS_RELATIME|AX_MS_NOSYMFOLLOW));  /* failure leaves flags */
+    CHECK(ax_vfs_mount_set_flags(m,AX_MS_RDONLY|AX_MS_NOEXEC)==0 && (m->sb->flags&AX_SB_RDONLY) && ax_vfs_mount_flags(m)==(AX_MS_RDONLY|AX_MS_NOEXEC));
+    { ax_dentry *x; CHECK(ax_vfs_create(m->root,"x",0644,&x)==-AX_EROFS); }
+    CHECK(ax_vfs_mount_set_flags(m,0)==0 && !(m->sb->flags&AX_SB_RDONLY) && ax_vfs_mount_flags(m)==0);
+    { ax_dentry *x; CHECK(ax_vfs_create(m->root,"x",0644,&x)==0); ax_dentry_put(x); CHECK(ax_vfs_unlink(m->root,"x")==0); }
+    CHECK(ax_vfs_mount_set_flags(NULL,0)==-AX_EINVAL);
+    CHECK(ax_vfs_umount(m)==0);
+    /* last token wins, rw after ro, relatime vs strictatime, empty tokens */
+    CHECK(ax_vfs_mount("mock",NULL,"ro,,rw,strictatime,relatime,",mp,&m)==0 && ax_vfs_mount_flags(m)==AX_MS_RELATIME && !(m->sb->flags&AX_SB_RDONLY) && m->opts[0]==0);
+    CHECK(ax_vfs_umount(m)==0);
+    CHECK(ax_vfs_mount("mock",NULL,"ro,nodiratime,sync,dirsync,mand",mp,&m)==0 &&
+          ax_vfs_mount_flags(m)==(AX_MS_RDONLY|AX_MS_NODIRATIME|AX_MS_SYNCHRONOUS|AX_MS_DIRSYNC|AX_MS_MANDLOCK) && (m->sb->flags&AX_SB_RDONLY));
+    CHECK(ax_vfs_umount(m)==0);
+    /* near-miss spellings are the driver's, not generic */
+    CHECK(ax_vfs_mount("mock",NULL,"nosuidx,rox,Ro",mp,&m)==0 && ax_vfs_mount_flags(m)==0 && !strcmp(m->opts,"nosuidx,rox,Ro"));
+    CHECK(ax_vfs_umount(m)==0);
+    /* the option text is bounded: tokens that do not fit are dropped, never truncated mid-token, always terminated */
+    big[0]=0; for(i=0;i<80;i++) strcat(big,"abcdefghij,"); strcat(big,"ro");
+    CHECK(ax_vfs_mount("mock",NULL,big,mp,&m)==0 && (ax_vfs_mount_flags(m)&AX_MS_RDONLY) && strlen(m->opts)<AX_VFS_OPTS_MAX && strlen(m->opts)>200 && m->opts[strlen(m->opts)-1]=='j');
+    CHECK(ax_vfs_umount(m)==0);
+    /* read-only via the superblock shows up as RDONLY in the effective flags although the mount flag is not set */
+    CHECK(ax_vfs_mount("mockro",NULL,NULL,mp,&m)==0 && (ax_vfs_mount_flags(m)&AX_MS_RDONLY) && !(m->flags&AX_MS_RDONLY));
+    CHECK(ax_vfs_mount_set_flags(m,0)==-AX_EROFS || ax_vfs_mount_set_flags(m,0)==0);   /* type is read-only: never flips the type */
+    CHECK(ax_vfs_mount_flags(m)&AX_MS_RDONLY);
+    CHECK(ax_vfs_umount(m)==0);
+    /* device numbers */
+    CHECK(ax_vfs_mount("mock",NULL,NULL,mp,&m)==0);
+    { uint64_t synth=m->sb->dev; CHECK(AX_MAJOR(synth)==0 && synth!=0); }
+    CHECK(ax_vfs_mount_set_devno(m,0)==-AX_EINVAL && ax_vfs_mount_set_devno(NULL,5)==-AX_EINVAL);
+    CHECK(ax_vfs_mount_set_devno(m,AX_MKDEV(253,16))==0 && m->sb->dev==AX_MKDEV(253,16));
+    seen_dev_=0; ax_mount_iter(grab_cb,m); CHECK(seen_dev_==AX_MKDEV(253,16));
+    { ax_dentry *sub2; ax_vfs_mkdir(m->root,"d2",0755,&sub2);
+      CHECK(ax_vfs_mount("mock",NULL,NULL,sub2,&m2)==0);
+      CHECK(ax_vfs_mount_set_devno(m2,AX_MKDEV(253,16))==-AX_EBUSY && m2->sb->dev!=AX_MKDEV(253,16));   /* taken */
+      CHECK(ax_vfs_mount_set_devno(m2,AX_MKDEV(253,17))==0);
+      CHECK(ax_vfs_mount_set_devno(m2,AX_MKDEV(253,17))==0);                                              /* same mount, same number: fine */
+      CHECK(ax_vfs_umount(m2)==0);
+      ax_dentry_put(sub2); ax_dentry_invalidate(m->root,"d2"); }
+    CHECK(ax_vfs_umount(m)==0);
+    ax_dentry_put(mp);
+    ax_dentry_invalidate(root,"mf");
+}
+
+
+/* ---- remount ---- */
+static int rm_calls, rm_rc; static char rm_seen[300];
+static int mock_remount(ax_super *sb,const char *o){ (void)sb; rm_calls++; strcpy(rm_seen,o?o:"<null>"); return rm_rc; }
+static void remount_tests(ax_dentry *root){
+    ax_dentry *mp; ax_mount *m; char big[400]; size_t i;
+    ax_vfs_mkdir(root,"rmt",0755,&mp);
+    CHECK(ax_vfs_mount("mock",NULL,"size=1,x=2,nosuid",mp,&m)==0 && !strcmp(m->opts,"size=1,x=2"));
+    /* no driver remount op: flags alone work, driver options are refused, nothing changes */
+    CHECK(ax_vfs_remount(m,AX_MS_NODEV,NULL)==0 && ax_vfs_mount_flags(m)==AX_MS_NODEV);
+    CHECK(ax_vfs_remount(m,AX_MS_NODEV,"nosuid,ro")==0 && ax_vfs_mount_flags(m)==AX_MS_NODEV);   /* generic tokens in the data are ignored */
+    CHECK(ax_vfs_remount(m,0,"x=9")==-AX_EINVAL && ax_vfs_mount_flags(m)==AX_MS_NODEV && !strcmp(m->opts,"size=1,x=2"));
+    CHECK(ax_vfs_remount(m,AX_MS_REMOUNT,NULL)==-AX_EINVAL && ax_vfs_remount(NULL,0,NULL)==-AX_EINVAL);
+    mops.remount=mock_remount;
+    /* merge by key, tokens that are not generic reach the driver, generic ones do not */
+    rm_calls=0; rm_rc=0;
+    CHECK(ax_vfs_remount(m,AX_MS_NOEXEC,"x=9,y=1,ro,nodev")==0 && rm_calls==1 && !strcmp(rm_seen,"x=9,y=1"));
+    CHECK(!strcmp(m->opts,"size=1,x=9,y=1") && ax_vfs_mount_flags(m)==AX_MS_NOEXEC);              /* flags come from the word, not the string */
+    CHECK(ax_vfs_remount(m,AX_MS_NOEXEC,"size=5,y=")==0 && !strcmp(m->opts,"x=9,size=5,y="));
+    CHECK(ax_vfs_remount(m,0,"flag")==0 && !strcmp(m->opts,"x=9,size=5,y=,flag") && ax_vfs_remount(m,0,"flag")==0 && !strcmp(m->opts,"x=9,size=5,y=,flag"));
+    /* all or nothing: the driver refuses, flags and text stay */
+    rm_rc=-AX_EINVAL; rm_calls=0;
+    CHECK(ax_vfs_remount(m,AX_MS_RDONLY,"x=1")==-AX_EINVAL && rm_calls==1 && ax_vfs_mount_flags(m)==0 && !(m->sb->flags&AX_SB_RDONLY) && !strcmp(m->opts,"x=9,size=5,y=,flag"));
+    rm_rc=0;
+    /* bad flag bits never reach the driver */
+    rm_calls=0; CHECK(ax_vfs_remount(m,AX_MS_BIND,"x=1")==-AX_EINVAL && rm_calls==0);
+    /* text that would not fit is refused before the driver is called */
+    big[0]=0; for(i=0;i<21;i++) strcat(big,"abcdefgh=1,"); strcat(big,"z=1");
+    CHECK(ax_vfs_remount(m,0,big)==0 && strlen(m->opts)>240);                                    /* fills most of the text */
+    rm_calls=0; CHECK(ax_vfs_remount(m,0,"overflow_key_that_is_long=123456")==-AX_ENOSPC && rm_calls==0 && strlen(m->opts)<AX_VFS_OPTS_MAX);
+    CHECK(ax_vfs_remount(m,AX_MS_RDONLY,NULL)==0 && (m->sb->flags&AX_SB_RDONLY));
+    CHECK(ax_vfs_remount(m,0,NULL)==0 && !(m->sb->flags&AX_SB_RDONLY));
+    mops.remount=NULL;
+    CHECK(ax_vfs_umount(m)==0);
+    /* ro to rw on a read-only type: EROFS, nothing changes, driver not asked */
+    CHECK(ax_vfs_mount("mockro",NULL,"ro",mp,&m)==0 && (ax_vfs_mount_flags(m)&AX_MS_RDONLY));
+    CHECK(ax_vfs_remount(m,0,NULL)==-AX_EROFS && (ax_vfs_mount_flags(m)&AX_MS_RDONLY));
+    CHECK(ax_vfs_remount(m,AX_MS_RDONLY|AX_MS_NOSUID,NULL)==0 && ax_vfs_mount_flags(m)==(AX_MS_RDONLY|AX_MS_NOSUID));
+    CHECK(ax_vfs_umount(m)==0);
+    ax_dentry_put(mp); ax_dentry_invalidate(root,"rmt");
+}
+
+
+/* ---- block device claims: one writer or any number of readers per ax_blockdev ---- */
+static ax_fs_type bdtype={ .name="mockbd",.flags=0,.ops=&mops };
+static ax_fs_ops bdrops; static ax_fs_type bdrtype={ .name="mockbdro",.flags=AX_FS_RDONLY,.ops=&bdrops };
+static int bd_mount_calls;
+static const ax_blockdev *ov_a,*ov_p; static int ov_calls;
+static int fake_overlap(const ax_blockdev *x,const ax_blockdev *y){ ov_calls++; return (x==ov_a&&y==ov_p)||(x==ov_p&&y==ov_a); }
+static int fm_(ax_blockdev *b,const char *o,ax_super *sb,ax_inode **r){ (void)b;(void)o;(void)sb;(void)r; return -AX_EIO; }
+static int bd_mount(ax_blockdev *b,const char *o,ax_super *sb,ax_inode **r){ bd_mount_calls++; return m_mount(b,o,sb,r); }
+static void bdev_claim_tests(ax_dentry *root){
+    static char dev_a[8], dev_b[8];
+    ax_blockdev *A=(ax_blockdev *)dev_a, *B=(ax_blockdev *)dev_b;
+    ax_dentry *mp[4]; ax_mount *m1,*m2,*m3; char nm[8]; int i;
+    static ax_fs_ops bops; bops=mops; bops.mount=bd_mount; bdtype.ops=&bops;
+    bdrops=bops; bdrops.write=NULL; bdrtype.ops=&bdrops;
+    CHECK(ax_vfs_register_fs(&bdtype)==0 && ax_vfs_register_fs(&bdrtype)==0);
+    for(i=0;i<4;i++){ snprintf(nm,sizeof nm,"bc%d",i); ax_vfs_mkdir(root,nm,0755,&mp[i]); }
+    CHECK(ax_vfs_bdev_claim(A)==0 && ax_vfs_bdev_claim(NULL)==0);
+    /* rw + rw: EBUSY, and the driver never saw the device the second time */
+    CHECK(ax_vfs_mount("mockbd",A,NULL,mp[0],&m1)==0 && ax_vfs_bdev_claim(A)==2);
+    bd_mount_calls=0;
+    CHECK(ax_vfs_mount("mockbd",A,NULL,mp[1],&m2)==-AX_EBUSY && bd_mount_calls==0);
+    CHECK(ax_vfs_mount("mockbd",A,"rw",mp[1],&m2)==-AX_EBUSY);
+    CHECK(ax_vfs_mount("mockbd",A,"ro",mp[1],&m2)==-AX_EBUSY && bd_mount_calls==0);   /* ro beside a writer: EBUSY */
+    CHECK(ax_vfs_mount("mockbdro",A,NULL,mp[1],&m2)==-AX_EBUSY);                      /* an AX_FS_RDONLY type too */
+    CHECK(ax_vfs_mount("mockbd",B,NULL,mp[1],&m2)==0 && ax_vfs_bdev_claim(B)==2);     /* another device is independent */
+    CHECK(ax_vfs_umount(m2)==0 && ax_vfs_bdev_claim(B)==0);
+    /* umount releases: the same device mounts again */
+    CHECK(ax_vfs_umount(m1)==0 && ax_vfs_bdev_claim(A)==0);
+    /* ro + ro, via option and via type */
+    CHECK(ax_vfs_mount("mockbd",A,"ro",mp[0],&m1)==0 && ax_vfs_bdev_claim(A)==1);
+    CHECK(ax_vfs_mount("mockbd",A,"ro",mp[1],&m2)==0);
+    CHECK(ax_vfs_mount("mockbdro",A,NULL,mp[2],&m3)==0 && ax_vfs_bdev_claim(A)==1);
+    /* ro + rw: EBUSY */
+    CHECK(ax_vfs_mount("mockbd",A,NULL,mp[3],NULL)==-AX_EBUSY && ax_vfs_mount("mockbd",A,"rw",mp[3],NULL)==-AX_EBUSY);
+    /* remount ro to rw while another mount holds the device: EBUSY, nothing changed; fine once alone */
+    CHECK(ax_vfs_mount_set_flags(m1,0)==-AX_EBUSY && (ax_vfs_mount_flags(m1)&AX_MS_RDONLY) && (m1->sb->flags&AX_SB_RDONLY));
+    CHECK(ax_vfs_remount(m1,0,NULL)==-AX_EBUSY && (m1->sb->flags&AX_SB_RDONLY));
+    CHECK(ax_vfs_umount(m3)==0 && ax_vfs_umount(m2)==0 && ax_vfs_bdev_claim(A)==1);
+    CHECK(ax_vfs_remount(m1,0,NULL)==0 && ax_vfs_bdev_claim(A)==2);                  /* alone: allowed, now a writer */
+    CHECK(ax_vfs_mount("mockbd",A,"ro",mp[1],NULL)==-AX_EBUSY);
+    CHECK(ax_vfs_mount_set_flags(m1,AX_MS_RDONLY)==0 && ax_vfs_bdev_claim(A)==1);     /* back to ro releases the writer claim */
+    CHECK(ax_vfs_mount("mockbd",A,"ro",mp[1],&m2)==0);
+    CHECK(ax_vfs_umount(m2)==0 && ax_vfs_umount(m1)==0 && ax_vfs_bdev_claim(A)==0);
+    /* aliases: a fake registry says P (a partition) overlaps A (its whole disk); C overlaps nothing */
+    { static char dev_p[8], dev_c[8]; ax_blockdev *P=(ax_blockdev *)dev_p, *C=(ax_blockdev *)dev_c;
+      ov_a=A; ov_p=P; ov_calls=0;
+      CHECK(ax_vfs_mount("mockbd",A,NULL,mp[0],&m1)==0);
+      CHECK(ax_vfs_mount("mockbd",P,NULL,mp[1],&m2)==0 && ax_vfs_umount(m2)==0);       /* no hook yet: different pointers are not seen */
+      CHECK(ax_vfs_umount(m1)==0);
+      CHECK(ax_vfs_set_bdev_overlap(fake_overlap)==0 && ax_vfs_set_bdev_overlap(fake_overlap)==-AX_EBUSY);
+      CHECK(ax_vfs_mount("mockbd",A,NULL,mp[0],&m1)==0);
+      CHECK(ax_vfs_bdev_claim(P)==2 && ax_vfs_bdev_claim(C)==0);                         /* the claim function sees the alias */
+      CHECK(ax_vfs_mount("mockbd",P,NULL,mp[1],&m2)==-AX_EBUSY);                         /* partition of a mounted disk */
+      CHECK(ax_vfs_mount("mockbd",P,"ro",mp[1],&m2)==-AX_EBUSY);
+      CHECK(ax_vfs_mount("mockbd",C,NULL,mp[1],&m2)==0 && ax_vfs_umount(m2)==0);         /* unrelated device is fine */
+      CHECK(ax_vfs_umount(m1)==0);
+      CHECK(ax_vfs_mount("mockbd",P,NULL,mp[0],&m1)==0);                                 /* and the other direction */
+      CHECK(ax_vfs_mount("mockbd",A,NULL,mp[1],&m2)==-AX_EBUSY);
+      CHECK(ax_vfs_umount(m1)==0);
+      CHECK(ax_vfs_mount("mockbd",A,"ro",mp[0],&m1)==0 && ax_vfs_mount("mockbd",P,"ro",mp[1],&m2)==0);   /* ro+ro across aliases */
+      CHECK(ax_vfs_mount_set_flags(m2,0)==-AX_EBUSY && ax_vfs_remount(m1,0,NULL)==-AX_EBUSY);        /* ro to rw while an alias is mounted */
+      CHECK(ax_vfs_umount(m2)==0 && ax_vfs_mount_set_flags(m1,0)==0 && ax_vfs_umount(m1)==0);
+      CHECK(ov_calls>0);
+      CHECK(ax_vfs_set_bdev_overlap(NULL)==0);
+      CHECK(ax_vfs_mount("mockbd",A,NULL,mp[0],&m1)==0 && ax_vfs_mount("mockbd",P,NULL,mp[1],&m2)==0 && ax_vfs_umount(m2)==0 && ax_vfs_umount(m1)==0); }
+    /* two read-only mounts of one device share st_dev; a different device may not take the number */
+    { static char dev_d[8]; ax_blockdev *D=(ax_blockdev *)dev_d;
+      CHECK(ax_vfs_mount("mockbd",A,"ro",mp[0],&m1)==0 && ax_vfs_mount("mockbd",A,"ro",mp[1],&m2)==0);
+      CHECK(ax_vfs_mount_set_devno(m1,AX_MKDEV(8,1))==0 && ax_vfs_mount_set_devno(m2,AX_MKDEV(8,1))==0 && m2->sb->dev==m1->sb->dev);
+      CHECK(ax_vfs_mount("mockbd",D,NULL,mp[2],&m3)==0 && ax_vfs_mount_set_devno(m3,AX_MKDEV(8,1))==-AX_EBUSY);
+      CHECK(ax_vfs_mount_set_devno(m3,AX_MKDEV(8,2))==0);
+      CHECK(ax_vfs_umount(m3)==0 && ax_vfs_umount(m2)==0 && ax_vfs_umount(m1)==0);
+      /* a failed set_devno changes nothing; with the overlap hook an alias counts as the same device */
+      CHECK(ax_vfs_mount("mockbd",A,NULL,mp[0],&m1)==0 && ax_vfs_mount("mockbd",D,NULL,mp[1],&m2)==0);
+      CHECK(ax_vfs_mount_set_devno(m1,AX_MKDEV(8,1))==0);
+      { uint64_t before=m2->sb->dev; CHECK(ax_vfs_mount_set_devno(m2,AX_MKDEV(8,1))==-AX_EBUSY && m2->sb->dev==before && m1->sb->dev==AX_MKDEV(8,1)); }
+      ov_a=A; ov_p=D; CHECK(ax_vfs_set_bdev_overlap(fake_overlap)==0);
+      CHECK(ax_vfs_mount_set_devno(m2,AX_MKDEV(8,1))==0 && m2->sb->dev==m1->sb->dev);
+      CHECK(ax_vfs_set_bdev_overlap(NULL)==0);
+      CHECK(ax_vfs_umount(m2)==0 && ax_vfs_umount(m1)==0); }
+    /* a mount that fails in the driver holds nothing */
+    { static ax_fs_ops fops; static ax_fs_type ftype={ .name="mockbdfail",.flags=0,.ops=&fops };
+      fops=mops; fops.mount=fm_; CHECK(ax_vfs_register_fs(&ftype)==0);
+      CHECK(ax_vfs_mount("mockbdfail",A,NULL,mp[0],&m1)==-AX_EIO && ax_vfs_bdev_claim(A)==0);
+      CHECK(ax_vfs_mount("mockbd",A,NULL,mp[0],&m1)==0 && ax_vfs_umount(m1)==0); }
+    /* allocation failures during a mount leave no claim behind (the claim is the mount, so none can leak) */
+    for(int n=1;n<=6;n++){
+        int r; fail_at=n; r=ax_vfs_mount("mockbd",A,NULL,mp[0],&m1); fail_at=0;
+        if(r==0){ CHECK(ax_vfs_bdev_claim(A)==2); CHECK(ax_vfs_umount(m1)==0); }
+        else { CHECK(r==-AX_ENOMEM && ax_vfs_bdev_claim(A)==0); }
+        CHECK(ax_vfs_mount("mockbd",A,NULL,mp[0],&m1)==0 && ax_vfs_umount(m1)==0);   /* and the device is free again */
+    }
+    for(i=0;i<4;i++){ snprintf(nm,sizeof nm,"bc%d",i); ax_dentry_put(mp[i]); ax_dentry_invalidate(root,nm); }
+}
+
+
+/* a create/mkdir/mknod/symlink/link that loses a race returns -EEXIST although the VFS cached "no such name":
+ * the stale negative entry must not survive, or every retry would say EEXIST for a name lookup cannot find */
+static int race_create(ax_inode *d,const char *n,uint32_t m,ax_inode **o){ ax_inode *x=NULL; int r=m_create(d,n,m,&x); if(r) return r; ax_inode_put(x); (void)o; return -AX_EEXIST; }
+static int race_mkdir(ax_inode *d,const char *n,uint32_t m,ax_inode **o){ ax_inode *x=NULL; int r=m_mkdir(d,n,m,&x); if(r) return r; ax_inode_put(x); (void)o; return -AX_EEXIST; }
+static int race_mknod(ax_inode *d,const char *n,uint32_t m,uint64_t rd,ax_inode **o){ ax_inode *x=NULL; int r=m_mknod(d,n,m,rd,&x); if(r) return r; ax_inode_put(x); (void)o; return -AX_EEXIST; }
+static int race_symlink(ax_inode *d,const char *n,const char *t,ax_inode **o){ (void)t; ax_inode *x=NULL; int r=m_create(d,n,AX_S_IFLNK|0777,&x); if(r) return r; ax_inode_put(x); (void)o; return -AX_EEXIST; }
+static int race_link(ax_inode *d,const char *n,ax_inode *t){ int r=m_link(d,n,t); if(r) return r; return -AX_EEXIST; }
+static void eexist_race_tests(ax_dentry *root){
+    ax_dentry *v,*tg; ax_fs_ops saved=mops; const char *nm[5]={"r_create","r_mkdir","r_mknod","r_symlink","r_link"};
+    CHECK(ax_vfs_create(root,"r_target",0644,&tg)==0);
+    for(int k=0;k<5;k++){
+        int r;
+        CHECK(ax_dentry_lookup(root,nm[k],&v)==-AX_ENOENT);                      /* caches the negative entry */
+        mops.create=race_create; mops.mkdir=race_mkdir; mops.mknod=race_mknod; mops.symlink=race_symlink; mops.link=race_link;
+        if(k==0) r=ax_vfs_create(root,nm[k],0644,&v);
+        else if(k==1) r=ax_vfs_mkdir(root,nm[k],0755,&v);
+        else if(k==2) r=ax_vfs_mknod(root,nm[k],AX_S_IFCHR|0600,5,&v);
+        else if(k==3) r=ax_vfs_symlink(root,nm[k],"x",&v);
+        else r=ax_vfs_link(root,nm[k],tg->inode,&v);
+        mops=saved;
+        CHECK(r==-AX_EEXIST);
+        CHECK(ax_dentry_lookup(root,nm[k],&v)==0 && v->inode);                  /* the real file is found, not a stale ENOENT */
+        ax_dentry_put(v);
+        CHECK(k==1 ? ax_vfs_mkdir(root,nm[k],0755,&v)==-AX_EEXIST : ax_vfs_create(root,nm[k],0644,&v)==-AX_EEXIST);   /* a retry says EEXIST for a name that exists */
+        ax_dentry_invalidate(root,nm[k]);
+        CHECK((k==1?ax_vfs_rmdir(root,nm[k]):ax_vfs_unlink(root,nm[k]))==0);
+    }
+    ax_dentry_put(tg); ax_dentry_invalidate(root,"r_target"); ax_vfs_unlink(root,"r_target");
+}
+
+
+/* ax_file_get / ax_file_put / ax_fd_install_file (SCM_RIGHTS style hand-over of an open file description) */
+static void file_ref_tests(ax_dentry *root){
+    struct ev e={0}; ax_file_hooks fh={ .close=h_close,.exit=h_exit,.ctx=&e };
+    ax_fdtable *a=ax_fdtable_new(),*b=ax_fdtable_new(),*c; ax_dentry *d; ax_file *f; int fa,fb,fc,live0;
+    CHECK(ax_vfs_create(root,"fref",0644,&d)==0 && ax_vfs_set_file_hooks(&fh)==0);
+    ax_fdtable_set_owner(a,11); ax_fdtable_set_owner(b,12);
+    /* a file held by a bare reference only: closes at the put, with the last-close hook once, owner 0 */
+    fa=ax_fd_open(a,d,AX_O_RDWR); f=ax_fd_get(a,fa); CHECK(fa>=0 && f && f->refcount==1);
+    CHECK(ax_file_get(f)==f && f->refcount==2 && ax_file_get(NULL)==NULL);
+    CHECK(ax_fd_close(a,fa)==0 && e.closes==1 && e.lasts==0 && e.last_owner==11);        /* descriptor gone, file alive: not last */
+    CHECK(f->refcount==1 && f->dentry && f->dentry->inode);
+    e.closes=e.lasts=0; e.last_owner=99; ax_file_put(f);
+    CHECK(e.closes==1 && e.lasts==1 && e.last_owner==0 && e.bad_inode==0);                /* the final put is the last close */
+    ax_file_put(NULL);                                                                    /* NULL is fine */
+    /* hand-over: in flight, installed into two tables, closed in any order: one last close */
+    fa=ax_fd_open(a,d,AX_O_RDWR); f=ax_file_get(ax_fd_get(a,fa)); ax_fd_close(a,fa);
+    fb=ax_fd_install_file(b,f,0); CHECK(fb==0 && f->refcount==2);                         /* ours + the slot */
+    c=ax_fdtable_clone(b); CHECK(f->refcount==3);                                         /* clone shares the description */
+    fc=ax_fd_install_file(c,f,1); CHECK(fc==1 && f->refcount==4 && c->cloexec[fc]==1 && c->cloexec[0]==0 && b->cloexec[fb]==0);
+    CHECK(ax_fd_dup(b,fb)==1 && ax_fd_dup2(b,fb,5)==5 && f->refcount==6);                 /* dup/dup2 interoperate */
+    f->offset=77; CHECK(ax_fd_get(c,fc)->offset==77 && ax_fd_get(b,1)->offset==77);      /* one shared description */
+    e.closes=e.lasts=0;
+    ax_file_put(f); CHECK(f->refcount==5 && e.closes==0);                                  /* ours: not last, no hook */
+    CHECK(ax_fd_close(b,1)==0 && ax_fd_close(b,5)==0 && ax_fd_close(b,fb)==0 && e.lasts==0);
+    CHECK(ax_fd_close(c,fc)==0 && e.lasts==0 && f->refcount==1);                           /* clone's other slot remains */
+    ax_fdtable_free(b); CHECK(e.lasts==0 && e.closes==4);                                  /* b is empty */
+    CHECK(ax_fd_close(c,0)==0 && e.lasts==1 && e.closes==5);                                /* exactly one last close */
+    ax_fdtable_free(c);
+    /* the other order: the table closes first, the bare reference outlives it */
+    b=ax_fdtable_new(); ax_fdtable_set_owner(b,12);
+    fa=ax_fd_open(a,d,AX_O_RDWR); f=ax_file_get(ax_fd_get(a,fa)); fb=ax_fd_install_file(b,f,0);
+    ax_fd_close(a,fa); ax_file_put(f); e.closes=e.lasts=0;
+    CHECK(ax_fd_close(b,fb)==0 && e.lasts==1 && e.closes==1);
+    /* EMFILE: nothing taken, nothing leaked */
+    for(fa=0;fa<AX_FD_MAX;fa++) CHECK(ax_fd_open(a,d,AX_O_RDONLY)==fa);
+    fb=ax_fd_open(b,d,AX_O_RDWR); f=ax_file_get(ax_fd_get(b,fb)); ax_fd_close(b,fb);
+    live0=(int)live_allocs;
+    CHECK(f->refcount==1 && ax_fd_install_file(a,f,0)==-AX_EMFILE && f->refcount==1 && live_allocs==live0);
+    CHECK(ax_fd_install_file(NULL,f,0)==-AX_EINVAL && ax_fd_install_file(a,NULL,0)==-AX_EINVAL && f->refcount==1);
+    ax_fd_close(a,3); CHECK(ax_fd_install_file(a,f,0)==3 && f->refcount==2);              /* a freed slot is found */
+    ax_file_put(f); ax_fdtable_free(a); ax_fdtable_free(b);
+    CHECK(ax_vfs_set_file_hooks(NULL)==0);
+    ax_dentry_put(d); ax_dentry_invalidate(root,"fref"); CHECK(ax_vfs_unlink(root,"fref")==0);
+}
+
+
+static void ref_seek_tests(ax_dentry *root){
+    ax_fdtable *t=ax_fdtable_new(); ax_dentry *d,*f; ax_file *r; int fd;
+    CHECK(ax_vfs_create(root,"gref",0644,&d)==0);
+    fd=ax_fd_open(t,d,AX_O_RDWR); CHECK(fd>=0 && ax_fd_get_ref(t,fd+1)==NULL && ax_fd_get_ref(t,-1)==NULL && ax_fd_get_ref(NULL,0)==NULL);
+    r=ax_fd_get_ref(t,fd); CHECK(r && r==ax_fd_get(t,fd) && r->refcount==2);
+    CHECK(ax_fd_close(t,fd)==0 && ax_fd_get_ref(t,fd)==NULL && r->refcount==1 && r->dentry);   /* close after lookup: reference lives on */
+    ax_file_put(r);
+    fd=ax_fd_open(t,d,AX_O_RDWR); CHECK(ax_fd_seek(t,fd,5,AX_SEEK_SET)==5); ax_fd_close(t,fd);
+    CHECK(ax_vfs_mknod(root,"gfifo",AX_S_IFIFO|0600,0,&f)==0);
+    fd=ax_fd_open(t,f,AX_O_RDWR); CHECK(fd>=0);
+    if(fd>=0){ CHECK(ax_fd_seek(t,fd,0,AX_SEEK_SET)==-AX_ESPIPE && ax_fd_seek(t,fd,0,AX_SEEK_CUR)==-AX_ESPIPE); ax_fd_close(t,fd); }
+    ax_dentry_put(f);
+    CHECK(ax_vfs_mknod(root,"gsock",AX_S_IFSOCK|0600,0,&f)==0);
+    fd=ax_fd_open(t,f,AX_O_RDWR); CHECK(fd>=0);
+    if(fd>=0){ CHECK(ax_fd_seek(t,fd,0,AX_SEEK_SET)==-AX_ESPIPE); ax_fd_close(t,fd); }
+    ax_dentry_put(f); ax_fdtable_free(t); ax_dentry_put(d);
+    ax_dentry_invalidate(root,"gref"); ax_dentry_invalidate(root,"gfifo"); ax_dentry_invalidate(root,"gsock");
+    CHECK(ax_vfs_unlink(root,"gref")==0 && ax_vfs_unlink(root,"gfifo")==0 && ax_vfs_unlink(root,"gsock")==0);
+}
+
+static void oom_rollback_tests(ax_dentry *root){
+    ax_dentry *dir,*x,*tg;
+    mops.symlink=m_symlink;                         /* the mock has none otherwise */
+    CHECK(ax_vfs_mkdir(root,"oomdir",0755,&dir)==0);
+    CHECK(ax_vfs_create(dir,"tg",0644,&tg)==0);
+    for(int kind=0;kind<5;kind++){
+        int failed=0;
+        for(int k=1;k<=10;k++){
+            int r; x=NULL;
+            fail_at=k;
+            if(kind==0) r=ax_vfs_create(dir,"f",0644,&x);
+            else if(kind==1) r=ax_vfs_mkdir(dir,"f",0755,&x);
+            else if(kind==2) r=ax_vfs_symlink(dir,"f","t",&x);
+            else if(kind==3) r=ax_vfs_mknod(dir,"f",AX_S_IFCHR|0600,5,&x);
+            else r=ax_vfs_link(dir,"f",tg->inode,&x);
+            fail_at=0;
+            if(r==0){
+                CHECK(x!=NULL);                       /* success always hands back a dentry */
+                ax_dentry_put(x);
+                CHECK((kind==1?ax_vfs_rmdir(dir,"f"):ax_vfs_unlink(dir,"f"))==0);
+                continue;
+            }
+            failed=1;
+            CHECK(r==-AX_ENOMEM && x==NULL);
+            CHECK(!has_entry(dir,"f"));
+        }
+        CHECK(failed);
+        /* a retry after a failure works */
+        CHECK(ax_vfs_create(dir,"f",0644,&x)==0); ax_dentry_put(x);
+        CHECK(ax_vfs_unlink(dir,"f")==0);
+    }
+    ax_dentry_put(tg);
+    CHECK(ax_vfs_unlink(dir,"tg")==0);
+    ax_dentry_put(dir);
+    CHECK(ax_vfs_rmdir(root,"oomdir")==0);
+    mops.symlink=NULL;
+}
+
+
+/* ---- poll, fallocate, statfs, fread/fwrite, mount ids, auto resolver ---- */
+static int poll_calls; static unsigned poll_events; static struct ax_poll_table *poll_pt;
+static unsigned m_poll(ax_inode *i,ax_file *f,unsigned ev,struct ax_poll_table *pt){ (void)i;(void)f; poll_calls++; poll_events=ev; poll_pt=pt; ax_poll_wait(pt,&poll_calls); return AX_POLLIN|AX_POLLHUP; }
+static int fa_calls,fa_mode; static uint64_t fa_off,fa_len;
+static int m_fallocate(ax_inode *i,int mode,uint64_t off,uint64_t len){ (void)i; fa_calls++; fa_mode=mode; fa_off=off; fa_len=len; return mode==0x7f?-AX_EOPNOTSUPP:0; }
+static int m_statfs(ax_super *sb,struct ax_statfs *o){ (void)sb; if(o->f_blocks!=0||o->f_flags!=0) return -AX_EIO; /* must arrive zeroed */
+    o->f_type=0x1234; o->f_bsize=512; o->f_blocks=100; o->f_flags=99; return 0; }
+static int fr_calls,fw_calls; static uint32_t fr_flags;
+static int64_t m_fread(ax_inode *i,ax_file *f,void *b,size_t n){ (void)i;(void)b; fr_calls++; fr_flags=f->flags; f->offset+=n; return (int64_t)n; }
+static int64_t m_fwrite(ax_inode *i,ax_file *f,const void *b,size_t n){ (void)i;(void)b; fw_calls++; f->offset+=n; return (int64_t)n; }
+
+static int auto_calls; static int auto_rc; static const char *auto_names[AX_VFS_AUTO_MAX+1]; static ax_blockdev *seen_bdev;
+static int auto_fn(ax_blockdev *b,const char *o,ax_vfs_auto_result *out){
+    auto_calls++; seen_bdev=b; if(auto_rc) return auto_rc;
+    for(int i=0;i<=AX_VFS_AUTO_MAX;i++) out->types[i]=auto_names[i];
+    strncpy(out->opts,o?o:"",127); return 0; }
+static int bad_rc; static int bad_calls;
+static int bad_mount(ax_blockdev *b,const char *o,ax_super *sb,ax_inode **r){ (void)b;(void)o;(void)sb;(void)r; bad_calls++; return bad_rc; }
+static ax_fs_ops badops={ .mount=bad_mount };
+static ax_fs_type badtype={ .name="mockbad",.flags=AX_FS_NODEV,.ops=&badops };
+
+struct itrec { uint32_t id,pid; ax_mount *mnt; int root_ok; };
+static struct itrec itrecs[8]; static int itn;
+static int collect(const ax_mount_info *mi,void *c){ (void)c;
+    if(itn<8){ itrecs[itn].id=mi->id; itrecs[itn].pid=mi->parent_id; itrecs[itn].mnt=mi->mount; itrecs[itn].root_ok=mi->root && !strcmp(mi->root,"/"); }
+    itn++; return 0; }
+
+static void new_ops_tests(ax_dentry *root){
+    ax_dentry *f,*dir,*mp; ax_fdtable *t=ax_fdtable_new(); struct ax_poll_table pt; struct ax_statfs sf; int fd,fdr,fdw;
+    CHECK(ax_vfs_create(root,"nf",0644,&f)==0);
+    CHECK(ax_vfs_mkdir(root,"nd",0755,&dir)==0);
+    fdr=ax_fd_open(t,f,AX_O_RDONLY); fdw=ax_fd_open(t,f,AX_O_WRONLY); fd=ax_fd_open(t,f,AX_O_RDWR);
+    CHECK(fdr>=0 && fdw>=0 && fd>=0);
+
+    /* ax_poll_wait */
+    memset(&pt,0,sizeof pt);
+    ax_poll_wait(NULL,&pt); ax_poll_wait(&pt,NULL); CHECK(pt.n==0);
+    ax_poll_wait(&pt,&fd); ax_poll_wait(&pt,&fd); ax_poll_wait(&pt,&fdr); CHECK(pt.n==2 && pt.overflow==0);
+    { static char c[20]; memset(&pt,0,sizeof pt); for(int i=0;i<AX_POLL_MAX_CHANS;i++) ax_poll_wait(&pt,&c[i]);
+      CHECK(pt.n==AX_POLL_MAX_CHANS && !pt.overflow); ax_poll_wait(&pt,&c[AX_POLL_MAX_CHANS]); CHECK(pt.n==AX_POLL_MAX_CHANS && pt.overflow==1);
+      ax_poll_wait(&pt,&c[0]); CHECK(pt.overflow==1); }
+    /* ax_vfs_poll: default by open mode, limited to the asked events */
+    { unsigned all=AX_POLLIN|AX_POLLOUT|AX_POLLRDNORM|AX_POLLWRNORM;
+      CHECK(ax_vfs_poll(ax_fd_get(t,fdr),all,NULL)==(AX_POLLIN|AX_POLLRDNORM));
+      CHECK(ax_vfs_poll(ax_fd_get(t,fdw),all,NULL)==(AX_POLLOUT|AX_POLLWRNORM));
+      CHECK(ax_vfs_poll(ax_fd_get(t,fd),all,NULL)==all);
+      CHECK(ax_vfs_poll(ax_fd_get(t,fd),AX_POLLIN,NULL)==AX_POLLIN);
+      CHECK(ax_vfs_poll(NULL,all,NULL)==AX_POLLNVAL); }
+    mops.poll=m_poll; memset(&pt,0,sizeof pt);
+    CHECK(ax_vfs_poll(ax_fd_get(t,fd),AX_POLLOUT,&pt)==(AX_POLLIN|AX_POLLHUP) && poll_calls==1 && poll_events==AX_POLLOUT && poll_pt==&pt && pt.n==1);
+    CHECK(ax_vfs_poll(ax_fd_get(t,fd),0,NULL)==(AX_POLLIN|AX_POLLHUP) && poll_pt==NULL);   /* pt may be NULL */
+    mops.poll=NULL;
+
+    /* fallocate */
+    CHECK(ax_vfs_fallocate(NULL,0,0,1)==-AX_EBADF);
+    CHECK(ax_vfs_fallocate(ax_fd_get(t,fd),0,0,1)==-AX_ENOSYS);            /* no op */
+    mops.fallocate=m_fallocate;
+    CHECK(ax_vfs_fallocate(ax_fd_get(t,fdr),0,0,1)==-AX_EBADF && fa_calls==0);   /* not open for writing */
+    CHECK(ax_vfs_fallocate(ax_fd_get(t,fdw),3,4096,8192)==0 && fa_calls==1 && fa_mode==3 && fa_off==4096 && fa_len==8192);
+    CHECK(ax_vfs_fallocate(ax_fd_get(t,fd),0x7f,0,1)==-AX_EOPNOTSUPP);     /* the op's refusal passes through */
+    { int dfd=ax_fd_open(t,dir,AX_O_RDONLY|AX_O_DIRECTORY); ax_dentry *cd; int cfd; CHECK(dfd>=0);
+      CHECK(ax_vfs_fallocate(ax_fd_get(t,dfd),0,0,1)==-AX_EBADF);          /* read-only handle first */
+      CHECK(ax_fd_close(t,dfd)==0);
+      CHECK(ax_vfs_mknod(root,"cdev",AX_S_IFCHR|0600,9,&cd)==0);
+      cfd=ax_fd_open(t,cd,AX_O_RDWR); CHECK(cfd>=0);
+      CHECK(ax_vfs_fallocate(ax_fd_get(t,cfd),0,0,1)==-AX_ENODEV && fa_calls==2);   /* not a regular file */
+      CHECK(ax_fd_close(t,cfd)==0); ax_dentry_put(cd); CHECK(ax_vfs_unlink(root,"cdev")==0); }
+    f->inode->sb->flags|=AX_SB_RDONLY;
+    CHECK(ax_vfs_fallocate(ax_fd_get(t,fd),0,0,1)==-AX_EROFS);
+    f->inode->sb->flags&=~AX_SB_RDONLY;
+    mops.fallocate=NULL;
+
+    /* statfs */
+    CHECK(ax_vfs_statfs(f->inode->sb,&sf)==-AX_ENOSYS && ax_vfs_statfs(NULL,&sf)==-AX_EINVAL);
+    mops.statfs=m_statfs; memset(&sf,0x55,sizeof sf);                       /* a dirty buffer: the VFS zeroes it */
+    CHECK(ax_vfs_statfs(f->inode->sb,&sf)==0 && sf.f_type==0x1234 && sf.f_blocks==100 && sf.f_bfree==0);
+    CHECK(sf.f_fsid.val[0]==(int32_t)f->inode->sb->dev && sf.f_fsid.val[1]==0 && sf.f_flags==0);   /* the op's own f_flags is replaced */
+    f->inode->sb->flags|=AX_SB_RDONLY;
+    CHECK(ax_vfs_statfs(f->inode->sb,&sf)==0 && sf.f_flags==AX_ST_RDONLY);
+    f->inode->sb->flags&=~AX_SB_RDONLY;
+    mops.statfs=NULL;
+
+    /* fread / fwrite */
+    mops.fread=m_fread; mops.fwrite=m_fwrite;
+    { char b[8]; uint64_t off0=ax_fd_get(t,fd)->offset;
+      CHECK(ax_fd_read(t,fd,b,5)==5 && fr_calls==1 && fr_flags==ax_fd_get(t,fd)->flags && ax_fd_get(t,fd)->offset==off0+5);
+      CHECK(ax_fd_write(t,fd,b,3)==3 && fw_calls==1 && ax_fd_get(t,fd)->offset==off0+8);
+      CHECK(ax_fd_read(t,fdw,b,1)==-AX_EBADF && ax_fd_write(t,fdr,b,1)==-AX_EBADF && fr_calls==1 && fw_calls==1);
+      CHECK(ax_fd_pwrite(t,fd,"zz",2,0)==2 && fw_calls==1);                /* pwrite uses the positional op */
+      CHECK(ax_fd_pread(t,fd,b,2,0)==2 && fr_calls==1); }
+    mops.fread=NULL; mops.fwrite=NULL;
+
+    for(int i=0;i<3;i++){ int x[3]={fdr,fdw,fd}; ax_fd_close(t,x[i]); }
+    ax_fdtable_free(t);
+    ax_dentry_put(f); ax_dentry_put(dir);
+    CHECK(ax_vfs_unlink(root,"nf")==0 && ax_vfs_rmdir(root,"nd")==0);
+
+    /* mount ids, ax_vfs_mount_of_sb, iterator fields */
+    { ax_mount *m1,*m2; ax_dentry *mr1,*mr2;
+      CHECK(ax_vfs_mkdir(root,"idmp",0755,&mp)==0);
+      CHECK(ax_vfs_mount("mock",NULL,NULL,mp,&m1)==0);
+      mr1=ax_vfs_mounted_root(mp);
+      CHECK(ax_vfs_mkdir(mr1,"inner",0755,&dir)==0);
+      CHECK(ax_vfs_mount("mock",NULL,NULL,dir,&m2)==0);
+      CHECK(m1->id!=0 && m2->id!=0 && m1->id!=m2->id);
+      CHECK(ax_vfs_mount_of_sb(m1->sb)==m1 && ax_vfs_mount_of_sb(m2->sb)==m2 && ax_vfs_mount_of_sb(NULL)==NULL);
+      CHECK(ax_vfs_mount_of_sb(root->inode->sb)==ax_vfs_mount_of(root));
+      mr2=ax_vfs_mounted_root(dir);
+      ax_dentry_put(mr2);
+      { struct itrec *rec=itrecs; int n; itn=0;
+        CHECK(ax_mount_iter(collect,NULL)==0); n=itn; CHECK(n==3);
+        CHECK(rec[0].pid==rec[0].id && rec[0].root_ok);                    /* the root mount is its own parent */
+        CHECK(rec[1].id==m1->id && rec[1].mnt==m1 && rec[1].pid==rec[0].id);
+        CHECK(rec[2].id==m2->id && rec[2].mnt==m2 && rec[2].pid==m1->id && rec[2].root_ok); }
+      ax_dentry_put(dir); ax_dentry_put(mr1);
+      CHECK(ax_vfs_umount(m2)==0);
+      { ax_dentry *r2=ax_vfs_mounted_root(mp); ax_dentry_invalidate(r2,"inner"); ax_dentry_put(r2); }
+      CHECK(ax_vfs_umount(m1)==0);
+      ax_dentry_put(mp); ax_dentry_invalidate(root,"idmp");
+      CHECK(ax_vfs_rmdir(root,"idmp")==0); }
+
+    /* "auto" mount type */
+    CHECK(ax_vfs_register_fs(&badtype)==0);
+    CHECK(ax_vfs_mount("auto",NULL,NULL,NULL,&(ax_mount *){0})==-AX_ENODEV);       /* no resolver */
+    CHECK(ax_vfs_set_auto_resolver(auto_fn)==0 && ax_vfs_set_auto_resolver(auto_fn)==-AX_EBUSY);
+    { ax_mount *am; ax_dentry *amp;
+      CHECK(ax_vfs_mkdir(root,"amp",0755,&amp)==0);
+      auto_calls=0; bad_calls=0;
+      /* resolver errors pass through, nothing is tried */
+      auto_rc=-AX_EINVAL; CHECK(ax_vfs_mount("auto",NULL,"x=1",amp,&am)==-AX_EINVAL && auto_calls==1 && bad_calls==0);
+      auto_rc=-AX_ENOTSUP; CHECK(ax_vfs_mount("auto",NULL,"x=1",amp,&am)==-AX_ENOTSUP);
+      auto_rc=0;
+      /* an empty candidate list */
+      memset(auto_names,0,sizeof auto_names); CHECK(ax_vfs_mount("auto",NULL,NULL,amp,&am)==-AX_ENODEV);
+      /* unregistered names and -ENODEV fall through, the first success wins, options are the resolver's */
+      auto_names[0]="nosuchfs"; auto_names[1]="mockbad"; auto_names[2]="mock"; bad_rc=-AX_ENODEV; bad_calls=0;
+      CHECK(ax_vfs_mount("auto",NULL,"hint=1",amp,&am)==0 && bad_calls==1 && !strcmp(am->sb->type->name,"mock"));
+      CHECK(ax_vfs_umount(am)==0);
+      /* any other error is final: the later candidate must not be tried */
+      bad_rc=-AX_EIO; bad_calls=0; CHECK(ax_vfs_mount("auto",NULL,NULL,amp,&am)==-AX_EIO && bad_calls==1);
+      bad_rc=-AX_EINVAL; CHECK(ax_vfs_mount("auto",NULL,NULL,amp,&am)==-AX_EINVAL);
+      bad_rc=-AX_EUCLEAN; CHECK(ax_vfs_mount("auto",NULL,NULL,amp,&am)==-AX_EUCLEAN);
+      /* all candidates refuse: -ENODEV */
+      auto_names[2]=NULL; bad_rc=-AX_ENODEV; CHECK(ax_vfs_mount("auto",NULL,NULL,amp,&am)==-AX_ENODEV);
+      /* a registered type literally named "auto" would win, and a resolver that names "auto" is skipped */
+      auto_names[0]="auto"; auto_names[1]="mock"; auto_names[2]=NULL;
+      CHECK(ax_vfs_mount("auto",NULL,"ro",amp,&am)==0 && (am->sb->flags&AX_SB_RDONLY));   /* opts from the resolver apply */
+      CHECK(ax_vfs_umount(am)==0);
+      ax_dentry_put(amp); ax_dentry_invalidate(root,"amp"); CHECK(ax_vfs_rmdir(root,"amp")==0); }
+    CHECK(ax_vfs_set_auto_resolver(NULL)==0 && ax_vfs_set_auto_resolver(auto_fn)==0 && ax_vfs_set_auto_resolver(NULL)==0);
+    (void)seen_bdev;
+}
 
 int main(void){
     ax_mount *m,*m2; ax_dentry *root,*d,*d2,*sub; ax_fdtable *t; char buf[64]; ax_vfs_stat_t st; ax_dirent de; uint64_t cookie;
@@ -475,6 +1002,16 @@ CHECK(ax_vfs_invalidate(sb,sub->inode->ino,NULL)==4 && sub->children==NULL);   /
     ax_dentry_put(rmp);
     /* "ro" mount option on a writable type */
     ax_vfs_mount("mock",NULL,"x=1,ro",rm?NULL:NULL,&rm);  /* second root: must refuse */
+
+    new_ops_tests(root);
+    mount_flags_tests(root);
+    remount_tests(root);
+    bdev_claim_tests(root);
+    eexist_race_tests(root);
+    file_ref_tests(root);
+    ref_seek_tests(root);
+    oom_rollback_tests(root);
+    rename_dir_over_dir_tests(root);
 
     /* teardown and leak check */
     ax_fdtable_free(t);

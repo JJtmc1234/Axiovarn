@@ -45,10 +45,17 @@ static int mk_(ax_dentry *dir,const char *name,int kind,uint32_t mode,const char
     else if(kind==1) r=OPS(di)->mkdir(di,name,mode,&ni);
     else if(kind==2){ if(!target) return -AX_EINVAL; r=OPS(di)->symlink(di,name,target,&ni); }
     else r=OPS(di)->mknod(di,name,mode,rdev,&ni);
-    if(r) return r;
+    if(r){
+        if(r==-AX_EEXIST) ax_dentry_invalidate(dir,name);   /* lost a race: the name exists now, forget any negative entry so a retry finds it */
+        return r;
+    }
     ax_dentry_invalidate(dir,name);              /* drop any negative entry */
     nd=ax_dentry_new(dir,name,ni);
-    if(!nd){ ax_inode_put(ni); return -AX_ENOMEM; }
+    if(!nd){                                     /* undo, so a failed call leaves no entry behind */
+        if(kind==1){ if(OPS(di)->rmdir) (void)OPS(di)->rmdir(di,name); }
+        else if(OPS(di)->unlink) (void)OPS(di)->unlink(di,name);
+        ax_inode_put(ni); return -AX_ENOMEM;
+    }
     nd->flags|=AX_DENTRY_CACHED;
     if(out) ax_dentry_get(nd); /* caller's reference */
     else { /* cache keeps it */ }
@@ -119,10 +126,17 @@ int ax_vfs_link(ax_dentry *dir,const char *name,ax_inode *tgt,ax_dentry **out){
     if(!OPS(di)->link) return -AX_ENOSYS;
     if((r=ax_name_ok_(name))) return r;
     if((old=ax_dentry_find(dir,name))){ int ex=old->inode!=NULL; ax_dentry_put(old); if(ex) return -AX_EEXIST; }
-    if((r=OPS(di)->link(di,name,tgt))) return r;
+    if((r=OPS(di)->link(di,name,tgt))){
+        if(r==-AX_EEXIST) ax_dentry_invalidate(dir,name);   /* see mk_ */
+        return r;
+    }
     ax_dentry_invalidate(dir,name);                 /* drop a negative entry */
     nd=ax_dentry_new(dir,name,ax_inode_get(tgt));
-    if(!nd){ ax_inode_put(tgt); return 0; }          /* link exists on disk; just not cached */
+    if(!nd){                                         /* undo the link: a failed call changes nothing */
+        ax_inode_put(tgt);
+        if(OPS(di)->unlink) (void)OPS(di)->unlink(di,name);
+        return -AX_ENOMEM;
+    }
     nd->flags|=AX_DENTRY_CACHED;
     if(out) *out=ax_dentry_get(nd);
     return 0;
@@ -159,4 +173,43 @@ int ax_vfs_ioctl(ax_file *f,unsigned long cmd,void *karg){
     i=f->dentry->inode;
     if(!OPS(i)->ioctl) return -AX_ENOTTY;
     return OPS(i)->ioctl(i,f,cmd,karg);
+}
+
+/* ---- poll, fallocate, statfs --------------------------------------------------------------- */
+void ax_poll_wait(struct ax_poll_table *pt,void *chan){
+    if(!pt||!chan) return;
+    for(unsigned i=0;i<pt->n;i++) if(pt->chan[i]==chan) return;
+    if(pt->n>=AX_POLL_MAX_CHANS){ pt->overflow=1; return; }
+    pt->chan[pt->n++]=chan;
+}
+unsigned ax_vfs_poll(ax_file *f,unsigned events,struct ax_poll_table *pt){
+    ax_inode *i; unsigned acc,r=0;
+    if(!f||!f->dentry||!f->dentry->inode) return AX_POLLNVAL;
+    i=f->dentry->inode;
+    if(OPS(i)->poll) return OPS(i)->poll(i,f,events,pt);
+    acc=f->flags&AX_VFS_O_ACCMODE;
+    if(acc!=AX_O_WRONLY) r|=events&(AX_POLLIN|AX_POLLRDNORM);
+    if(acc!=AX_O_RDONLY) r|=events&(AX_POLLOUT|AX_POLLWRNORM);
+    return r;
+}
+int ax_vfs_fallocate(ax_file *f,int mode,uint64_t off,uint64_t len){
+    ax_inode *i;
+    if(!f||!f->dentry||!f->dentry->inode) return -AX_EBADF;
+    i=f->dentry->inode;
+    if((f->flags&AX_VFS_O_ACCMODE)==AX_O_RDONLY) return -AX_EBADF;
+    if(ax_sb_rdonly_(i->sb)) return -AX_EROFS;
+    if(!AX_S_ISREG(i->mode)) return -AX_ENODEV;
+    if(!OPS(i)->fallocate) return -AX_ENOSYS;
+    return OPS(i)->fallocate(i,mode,off,len);
+}
+int ax_vfs_statfs(ax_super *sb,struct ax_statfs *out){
+    unsigned char *p; int r;
+    if(!sb||!out) return -AX_EINVAL;
+    if(!sb->ops->statfs) return -AX_ENOSYS;
+    p=(unsigned char *)out; for(size_t k=0;k<sizeof *out;k++) p[k]=0;
+    if((r=sb->ops->statfs(sb,out))) return r;
+    out->f_fsid.val[0]=(int32_t)(uint32_t)(sb->dev & 0xffffffffu);
+    out->f_fsid.val[1]=(int32_t)(uint32_t)(sb->dev >> 32);
+    out->f_flags=ax_sb_rdonly_(sb)?AX_ST_RDONLY:0;
+    return 0;
 }

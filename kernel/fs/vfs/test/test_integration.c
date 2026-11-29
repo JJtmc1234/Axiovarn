@@ -13,7 +13,7 @@ static long live; static int warns;
 void *ax_alloc(size_t n){ void *p=calloc(1,n); if(p) live++; return p; }
 void  ax_free(void *p){ if(p){ live--; free(p);} }
 void  ax_log(int l,const char *f,...){ (void)f; if(l<=AX_LOG_WARN) warns++; }
-void  ax_panic(const char *f,...){ va_list a; va_start(a,f); fprintf(stderr,"PANIC: "); vfprintf(stderr,f,a); va_end(a); fputc('\n',stderr); abort(); }
+void  ax_panic(const char *f,...){ va_list a; va_start(a,f); fprintf(stderr,"PANIC: "); vfprintf(stderr,f,a); va_end(a); fputc('\n',stderr); exit(1); }
 uint64_t ax_time_now(void){ return 1700000000u; }
 int tmpfs_register(void); int ax_fat32_init(void);
 
