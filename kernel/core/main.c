@@ -12,6 +12,7 @@
 #endif
 #include <ax/klog.h>
 #include <ax/pci.h>
+#include <ax/power.h>
 #include <ax/boot.h>
 #include <ax/boot_requests.h>
 #include <ax/fb.h>
@@ -105,6 +106,7 @@ void kmain(void)
 #endif
 	console_bringup();
 	ax_pci_init();                  /* T022 (L01): after mm bring-up (ECAM needs mapping, else legacy 0xCF8); never fatal */
+	(void)ax_power_init();            /* T031 (L01): FADT/S5 for shutdown+reboot (needs mm: maps the DSDT); one ax_power: line, never fatal */
 #ifdef AX_USERSPACE_BOOT  /* default OFF: runs /init from the initramfs and never returns */
 	userspace_boot();
 #endif
@@ -113,6 +115,9 @@ void kmain(void)
 	(void)ax_pci_selftest();        /* prints AXV-TEST pci suite; failures show in its END line */
 #ifdef AXV_SELFTEST
 	{ extern unsigned axv_test_mmio_pci(void); (void)axv_test_mmio_pci(); }   /* L04-W06: high BAR via PCI */
+#endif
+#ifdef AX_POWER_SELFTEST_MODE   /* test builds only (-DAX_POWER_SELFTEST_MODE=shutdown|reboot|reboot_counter): powers the guest off, never returns */
+	ax_power_selftest();
 #endif
 #endif
 #ifdef CONFIG_KLOG_DEBUG
