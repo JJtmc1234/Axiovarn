@@ -15,8 +15,9 @@
 #   BOOT_TIMEOUT Limine menu timeout in seconds, 0..9999, applied to the staged config
 #                only (boot/limine.conf is never modified). Default: keep the
 #                value in the config. Use BOOT_TIMEOUT=0 for fast test ISOs.
-#   INITRAMFS    optional initramfs file, staged as /boot/initramfs.cpio.gz and added
-#                as a Limine module to the staged config only
+#   INITRAMFS    optional initramfs file, added as a Limine module to the staged config
+#                only. Staged as /boot/initramfs.cpio, or /boot/initramfs.cpio.gz when the
+#                file starts with the gzip magic 1f 8b (by content, not by file name)
 #   ISO_ROOT     staging directory    (default $BUILD/iso_root). OUT and ISO_ROOT must
 #                resolve inside $BUILD. ISO_ROOT is deleted only if it holds the
 #                marker file written by this script.
@@ -147,14 +148,16 @@ if [ -n "${BOOT_TIMEOUT:-}" ]; then
     conf="$ISO_ROOT/boot/limine/limine.conf"
     sed -i "s/^timeout:.*/timeout: $BOOT_TIMEOUT/" "$conf"
 fi
-# Stage the initramfs as /boot/initramfs.cpio.gz (fixed name) and add a module_path
-# line to the STAGED config only; boot/limine.conf is never changed. The line goes
-# at the end, so it belongs to the last entry in the config.
+# Stage the initramfs as /boot/initramfs.cpio (raw newc) or /boot/initramfs.cpio.gz (gzip magic 1f 8b) and
+# add a module_path line to the STAGED config only; boot/limine.conf is never changed. The line goes at the
+# end, so it belongs to the last entry in the config.
 if [ -n "${INITRAMFS:-}" ]; then
-    cp -- "$INITRAMFS" "$ISO_ROOT/boot/initramfs.cpio.gz"
+    initrd_name=initramfs.cpio
+    [ "$(head -c2 -- "$INITRAMFS" | od -An -tx1 | tr -d ' \n')" = 1f8b ] && initrd_name=initramfs.cpio.gz
+    cp -- "$INITRAMFS" "$ISO_ROOT/boot/$initrd_name"
     conf="$ISO_ROOT/boot/limine/limine.conf"
     [ -z "$(tail -c1 "$conf")" ] || printf '\n' >> "$conf"
-    printf '    module_path: boot():/boot/initramfs.cpio.gz\n' >> "$conf"
+    printf '    module_path: boot():/boot/%s\n' "$initrd_name" >> "$conf"
     echo "mkiso.sh: staged config line: $(tail -n1 "$conf" | sed 's/^ *//') (from $INITRAMFS)" >&2
 fi
 cp "$LIMINE_DIR/limine-bios.sys" "$LIMINE_DIR/limine-bios-cd.bin" \

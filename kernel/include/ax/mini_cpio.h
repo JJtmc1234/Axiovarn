@@ -7,6 +7,10 @@
  * test does not change when the real reader replaces this one.
  *
  * Format: "070701" newc only (no CRC "070702", no gzip: the module must be an uncompressed archive).
+ * LIMITS (found by L16-W04/L07): gzip is NOT understood (mkiso stages a gzip file as /boot/initramfs.cpio.gz so
+ * the boot code can say so), and neither is "070702" (CRC newc). Duplicate names: this reader returns the FIRST
+ * match, L07's unpacker the LAST (newc hard-link groups carry the data on the last link), so a first-match
+ * result can be a size-0 entry: never use it for a trust decision; the real rootfs replaces it.
  * Names are matched after dropping leading "/" and "./". Only regular files are returned.
  * Every offset and size is bounds-checked against len with overflow-safe arithmetic; a malformed
  * archive returns an error, never reads outside [buf, buf+len). Entries after "TRAILER!!!" are ignored.

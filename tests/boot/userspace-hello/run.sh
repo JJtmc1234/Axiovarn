@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do
 	*) echo "usage: $0 [-f uefi|bios|both] [-k] [-v CASE]..." >&2; exit 2;;
 	esac
 done
-[ -n "$CASES" ] || CASES="hello exit7 fault noinit nomodule"
+[ -n "$CASES" ] || CASES="hello exit7 fault noinit nomodule gzip"
 case $FW in uefi) FWS=uefi;; bios) FWS=bios;; both) FWS="uefi bios";; *) echo "bad -f" >&2; exit 2;; esac
 for t in make xorriso gcc cpio; do command -v $t >/dev/null || { echo "skip: $t missing"; exit 77; }; done
 [ -f userspace/tests/initmin/build.sh ] || { echo "skip: userspace/tests/initmin missing (L05 W07)"; exit 77; }
@@ -50,6 +50,10 @@ mkimg() {   # name initfile entryname  -> $T/NAME.iso
 }
 mkimg hello "$T/o/init" init && mkimg exit7 "$T/o/init_exit7" init && mkimg fault "$T/o/init_fault" init \
 	&& mkimg noinit "$T/o/init" notinit && mkimg nomodule "" "" || { echo "FAIL: building a test ISO"; exit 1; }
+# gzip module: mkiso stages it as /boot/initramfs.cpio.gz (by magic) and the early reader must say so, not fail obscurely
+command -v gzip >/dev/null && gzip -c "$T/hello.cpio" >"$T/gzip.cpio.gz" \
+	&& BOOT_TIMEOUT=0 INITRAMFS="$T/gzip.cpio.gz" OUT="$T/b/gzip.iso" ISO_ROOT="$T/b/root-gzip" BUILD="$T/b" bash scripts/mkiso.sh >"$T/mk-gzip.log" 2>&1 \
+	|| { echo "FAIL: building the gzip ISO"; exit 1; }
 
 fails=0 ran=0
 clean() { sed -E 's/\x1b\[[0-9;?=]*[A-Za-z]//g' "$1" | tr -d '\r'; }
@@ -63,6 +67,7 @@ verdict() {   # case fw rc  (reads $T/log-case-fw.txt)
 	exit7)    need 'init: hello'; need 'init: exit 7'; want 35;;
 	fault)    need 'init: hello'; need 'AXIOVARN PANIC: unrecoverable #'; forbid 'init: exit'; want 35;;
 	noinit)   need 'AXIOVARN PANIC: userspace: /init not found in initramfs'; forbid 'init: hello'; want 35;;
+	gzip)     need 'AXIOVARN PANIC: userspace: initramfs is gzip'; forbid 'init: hello'; want 35;;
 	nomodule) need 'AXIOVARN PANIC: userspace: no initramfs module'; forbid 'init: hello'; want 35;;
 	esac
 	ran=$((ran + 1))
