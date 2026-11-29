@@ -21,3 +21,4 @@ Each check prints `AXV-TEST PASS proto.<m>.<name>` or `AXV-TEST FAIL proto.<m>.<
 - Flags default OFF; the prototype build (`make proto`, L06 and L02) turns them on. The default image must stay byte-identical, or the difference must be labelled and QEMU-evidenced.
 - The initramfs is uncompressed newc until L07's inflate has run in a kernel.
 - Storage (T055 virtio-blk) is a separate gate and is not required for M1 to M5.
+- M5 is interactive, so the guest does not exit by itself. M5 PASS = the host-side expect verdict (typed `echo hi`, expected `hi`, read from the guest's serial output) AND, if the guest prints one, `AXV-TEST PASS proto.m5.interactive`. QEMU's exit status is recorded (as "harness-killed") but not required. A guest-initiated exit 35 or an `AXV-TEST FAIL` marker is a FAIL. Negative controls: no input typed must FAIL, and a wrong expected text must FAIL. M1 to M4 still require their markers AND exit 33.
