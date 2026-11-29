@@ -237,10 +237,11 @@ T(h3_region_cap_65th)
 }
 T(h3_cap_replace_needs_two_slots)
 {
-	/* one big region + 63 small ones = 64; a FIXED replace in the middle of the big one needs +2 and must be refused whole */
+	/* one big region + 62 small ones = 63: a FIXED replace in the middle of the big one leaves 3 pieces (+2 = 65) and must be
+	 * refused whole; with +1 only the array would overflow by one slot */
 	CK(mm(8 * PGSZ, RW, RW_FIXED, 0x20000000ull) == 0x20000000ll);
-	for (unsigned i = 0; i < AX_UVM_MAX_REGIONS - 1; i++) CK(mm(PGSZ, RW, RW_FIXED, slot(i)) == (int64_t)slot(i));
-	CK(S.nregions == AX_UVM_MAX_REGIONS);
+	for (unsigned i = 0; i < AX_UVM_MAX_REGIONS - 2; i++) CK(mm(PGSZ, RW, RW_FIXED, slot(i)) == (int64_t)slot(i));
+	CK(S.nregions == AX_UVM_MAX_REGIONS - 1);
 	KEEP(k);
 	CK(mm(PGSZ, RW, RW_FIXED, 0x20000000ull + 3 * PGSZ) == -AX_ENOMEM);
 	CK(SAME(k));
