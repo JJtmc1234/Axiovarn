@@ -2,6 +2,7 @@
 /* perm glue through the real VFS core and W04's tmpfs. Host unit test, not a kernel test. */
 #include <stdarg.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #include "perm_vfs.h"
@@ -10,7 +11,7 @@
 int tmpfs_register(void);
 void ax_log(int l, const char *f, ...) { (void)l; (void)f; }
 void ax_panic(const char *f, ...)
-{ va_list a; va_start(a, f); fprintf(stderr, "PANIC: "); vfprintf(stderr, f, a); va_end(a); abort(); }
+{ va_list a; va_start(a, f); fprintf(stderr, "PANIC: "); vfprintf(stderr, f, a); va_end(a); fflush(stderr); _exit(70); }
 
 static int checks, failures;
 #define EQ(a, b) do { long long _a = (long long)(a), _b = (long long)(b); checks++; \
@@ -49,6 +50,25 @@ int main(void)
     EQ(ax_perm_create(&alice, adir, "notes", 0666, 022, &f), 0);
     ax_vfs_stat_t s = st_of(f);
     EQ(s.uid, 1000); EQ(s.gid, 100); EQ(s.mode, AX_S_IFREG | 0644);   /* umask applied */
+
+    /* hostile modes and umasks from the syscall layer: type bits never leak, umask above 0777 only masks 0777 */
+    { ax_dentry *g = NULL; ax_vfs_stat_t gs;
+      EQ(ax_perm_create(&alice, adir, "m_all", 0xFFFFFFFFu, 0xFFFFFFFFu, &g), 0); gs = st_of(g);
+      EQ(gs.mode & AX_S_IFMT, AX_S_IFREG); EQ(gs.mode & 07777, 07000); ax_dentry_put(g); g = NULL;      /* 0777 fully masked, suid/sgid/sticky kept */
+      EQ(ax_perm_create(&alice, adir, "m_zero", 0xFFFFFFFFu, 0, &g), 0); gs = st_of(g);
+      EQ(gs.mode, AX_S_IFREG | 07777); ax_dentry_put(g); g = NULL;
+      EQ(ax_perm_create(&alice, adir, "m_type", AX_S_IFDIR | AX_S_IFLNK | 0644, 022, &g), 0); gs = st_of(g);
+      EQ(gs.mode, AX_S_IFREG | 0644); ax_dentry_put(g); g = NULL;                                       /* caller's type bits ignored */
+      EQ(ax_perm_create(&alice, adir, "m_hiumask", 0777, 0xFFFFFE00u, &g), 0); gs = st_of(g);
+      EQ(gs.mode, AX_S_IFREG | 0777); ax_dentry_put(g); g = NULL;                                       /* bits above 0777 of umask do nothing */
+      EQ(ax_perm_create(&alice, adir, "m_suid", 04755, 022, &g), 0); gs = st_of(g);
+      EQ(gs.mode, AX_S_IFREG | 04755); ax_dentry_put(g); g = NULL;
+      EQ(ax_perm_mkdir(&alice, adir, "d_all", 0xFFFFFFFFu, 0xFFFFFFFFu, &g), 0); gs = st_of(g);
+      EQ(gs.mode & AX_S_IFMT, AX_S_IFDIR); EQ(gs.mode & 07777, 01000); ax_dentry_put(g); g = NULL;     /* sticky kept, suid/sgid dropped */
+      EQ(ax_perm_mkdir(&alice, adir, "d_sg", 02755, 022, &g), 0); gs = st_of(g);
+      EQ(gs.mode, AX_S_IFDIR | 0755); ax_dentry_put(g); g = NULL;                                      /* setgid not taken from the request */
+      EQ(ax_perm_mkdir(&alice, adir, "d_type", AX_S_IFREG | 0700, 0, &g), 0); gs = st_of(g);
+      EQ(gs.mode, AX_S_IFDIR | 0700); ax_dentry_put(g); g = NULL; }
 
     /* read / write */
     char b[16] = {0};
