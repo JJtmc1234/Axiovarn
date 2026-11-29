@@ -83,6 +83,16 @@ config KASLR
 	  Placeholder. Selecting it currently has no effect; the kernel is
 	  still loaded at a fixed address.
 
+config PANIC_HARDENED
+	bool "Hardened panic/exception output"
+	default y if !DEBUG
+	default n if DEBUG
+	help
+	  Print kernel addresses in panic and exception dumps as kimg+0xOFFSET (code in the image), <kaddr> (other
+	  kernel addresses), <phys> (CR3) and as offsets for the stack dump, instead of raw values. Default: on for
+	  non-debug builds, off for debug builds. AX_BOOT_TEST builds always print raw values. Costs crash-triage
+	  detail for data pointers.
+
 endmenu
 
 menu "Loadable module support"

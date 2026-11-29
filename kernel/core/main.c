@@ -82,6 +82,16 @@ void kmain(void)
 	klog_init();   /* static ring, no allocator; banner below stays the first line */
 	printk("Axiovarn kernel booted\n");
 	arch_init();                    /* GDT/IDT, mm bring-up (AX_ARCH_ENABLE_MM) */
+#ifdef AX_PANIC_TEST_FAULT   /* test builds only (tests/qemu/panic-hardened.sh): a deliberate kernel fault to exercise the panic dump; 1 = #PF at an unmapped user-range address, 2 = #UD */
+	{
+#if AX_PANIC_TEST_FAULT == 1
+		volatile unsigned long *p = (volatile unsigned long *)0x1000;
+		(void)*p;
+#else
+		__asm__ volatile("ud2");
+#endif
+	}
+#endif
 	random_boot_init();             /* L16 T020: seed the RNG, before anything needs random bytes */
 #ifdef AX_KSTACK_RAND_PROBE   /* test builds only (tests/qemu/kstack-rand.sh): prints the first stack VA, so never in a normal build */
 	{ extern void ax_kstack_rand_probe(void); ax_kstack_rand_probe(); }
