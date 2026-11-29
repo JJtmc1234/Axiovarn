@@ -60,6 +60,7 @@ else echo "AXV-TEST PASS syscall.random_signature_negative_control (wrong-signat
 # registered/removed, the ENOSYS set, backend ops or counts changed); only WARNS when just line numbers or test counts moved.
 if command -v python3 >/dev/null 2>&1; then
   python3 tests/host/syscall/test_gate_scan.py || exit 1   # Makefile.inc KSRC_EXCLUDE gate detection used by the table wording
+  python3 tests/host/syscall/test_wirefiles.py || exit 1    # second (third...) wiring file support: per-file gate, strongest claim wins
   python3 tests/host/syscall/status_table.py --check || exit 1
 else
   echo "status table check skipped: no python3"
