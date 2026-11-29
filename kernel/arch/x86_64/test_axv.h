@@ -67,6 +67,7 @@ static inline void axv_end(struct axv_suite *s)
 }
 
 /* Suites; each returns its fail count. Run via ax_arch_selftest(). */
+unsigned axv_test_ist(void);    /* L04-W01 test_ist.c: live IDT/TSS IST wiring */
 unsigned axv_test_fpu(void);    /* W05 test_fpu.c; needs ax_cpu_fpu_init() */
 unsigned axv_test_lapic(void);
 unsigned axv_test_ipi(void);   /* W05 test_ipi.c (T034); needs ax_ipi_init and a running LAPIC */
