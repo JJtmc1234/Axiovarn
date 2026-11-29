@@ -19,6 +19,10 @@
 #   --device NAME     attach a device preset (repeatable). Closed list: virtio-blk = private 8M zeroed raw image in
 #                     $AXV_RUN_DIR, -drive ...,snapshot=on + virtio-blk-pci (host image is never modified).
 #                     Unknown NAME -> exit 125 listing the allowed names.
+#   --serial-input FILE --input-after MARKER [--input-delay-ms N]
+#                     feed FILE (bytes) to the guest's COM1 once MARKER shows on serial (see serial_feed.py).
+#                     COM1 becomes a private unix chardev socket (server, in the 0700 qmp dir, never /tmp,
+#                     logfile= still writes $AXV_SERIAL_LOG). Status: $AXV_RUN_DIR/input.status. --input-after is required.
 #   --dry-run         print the command line, do not start QEMU
 # env (all optional if flags given; flags override env):
 #   AXV_IMAGE         image path; *.iso cdrom, *.img --disk, otherwise -kernel
@@ -29,6 +33,7 @@
 #                     13% of runs, W05/L02/L08-W01 evidence). Hypothesis (unproven): a lost timer tick
 #                     stops the menu countdown. kernel_irqchip=split removed it: 0/90 hangs vs 4/30 in an
 #                     interleaved A/B. Revisit when the real cause is known or the ISO has `timeout: 0`.
+#   AXV_SERIAL_INPUT (file) | AXV_SERIAL_INPUT_TEXT (bytes), AXV_INPUT_AFTER, AXV_INPUT_DELAY_MS   env forms of the --serial-input flags
 #   AXV_ACCEL AXV_MEMORY AXV_SMP AXV_DEBUG_EXIT(0|1)   defaults for the flags above
 #   AXV_RUN_DIR       per-run directory (default: fresh dir under ${XDG_CACHE_HOME:-~/.cache}/axiovarn/runs, never /tmp). VARS copy lives here.
 #   AXV_SERIAL_LOG    serial output file (default $AXV_RUN_DIR/serial.log)
@@ -39,7 +44,7 @@ set -euo pipefail
 
 die() { echo "run.sh: $*" >&2; exit 125; }
 
-iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} cpu=${AXV_CPU:-} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} irqchip=${AXV_IRQCHIP:-split} dry=0 devices=()
+iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} cpu=${AXV_CPU:-} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} irqchip=${AXV_IRQCHIP:-split} dry=0 devices=() sinput=${AXV_SERIAL_INPUT:-} iafter=${AXV_INPUT_AFTER:-} idelay=${AXV_INPUT_DELAY_MS:-200} sinput_text=${AXV_SERIAL_INPUT_TEXT-__unset__}
 ALLOWED_DEVICES='virtio-blk'
 # AXV_IMAGE (env-only mode, used by axv-test): *.iso -> cdrom, anything else -> -kernel
 if [ -n "${AXV_IMAGE:-}" ]; then
@@ -57,10 +62,13 @@ while [ $# -gt 0 ]; do
     --memory) mem=${2:?}; shift 2 ;;
     --smp) smp=${2:?}; shift 2 ;;
     --device) devices+=("${2:?}"); shift 2 ;;
+    --serial-input) sinput=${2:?}; shift 2 ;;
+    --input-after) iafter=${2:?}; shift 2 ;;
+    --input-delay-ms) idelay=${2:?}; shift 2 ;;
     --debug-exit) dbgexit=1; shift ;;
     --dry-run) dry=1; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '3,40p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,46p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -69,6 +77,14 @@ for d in ${devices[@]+"${devices[@]}"}; do
   case " $ALLOWED_DEVICES " in *" $d "*) ;; *) die "unknown --device '$d'; allowed: $ALLOWED_DEVICES" ;; esac
 done
 
+if [ "$sinput_text" != __unset__ ] && [ -z "$sinput" ]; then
+  sinput=__text__
+fi
+if [ -n "$sinput" ]; then
+  [ -n "$iafter" ] || die "--serial-input needs --input-after MARKER (input is never sent blindly)"
+  [ "$sinput" = __text__ ] || [ -f "$sinput" ] || die "not a regular file: $sinput"
+  case $idelay in ''|*[!0-9]*) die "bad --input-delay-ms: $idelay" ;; esac
+fi
 [ -n "$iso$kernel$disk" ] || die "need --iso, --kernel or --disk (or AXV_IMAGE)"
 img=${iso:-${kernel:-$disk}}
 case $fwtype in uefi|bios) ;; *) die "bad --firmware: $fwtype (uefi|bios)" ;; esac
@@ -95,6 +111,13 @@ if [ -z "${AXV_RUN_DIR:-}" ]; then
 fi
 mkdir -p -- "$AXV_RUN_DIR"
 AXV_SERIAL_LOG=${AXV_SERIAL_LOG:-$AXV_RUN_DIR/serial.log}
+if [ -n "$sinput" ]; then
+  case $AXV_SERIAL_LOG in *,*) die "serial log path must not contain a comma with --serial-input: $AXV_SERIAL_LOG" ;; esac
+  if [ "$sinput" = __text__ ]; then
+    printf '%s' "$sinput_text" > "$AXV_RUN_DIR/input.txt"
+    sinput=$AXV_RUN_DIR/input.txt
+  fi
+fi
 
 here=$(dirname -- "$(realpath -- "$0")")
 code='' vars=''
@@ -137,9 +160,15 @@ if [ "$fwtype" = uefi ]; then
   cmd+=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$code"
         -drive "if=pflash,format=raw,unit=1,file=$vars")
 fi
+if [ -n "$sinput" ]; then
+  # COM1 = private unix server socket; logfile= keeps the usual serial log (same bytes as -serial file:)
+  serial_args=(-chardev "socket,id=axvser,path=$qmpdir/ser.sock,server=on,wait=off,logfile=$AXV_SERIAL_LOG" -serial chardev:axvser)
+else
+  serial_args=(-serial "file:$AXV_SERIAL_LOG")
+fi
 cmd+=(
   -display none -monitor none -no-reboot
-  -serial "file:$AXV_SERIAL_LOG"
+  "${serial_args[@]}"
   -nic none
   -qmp "unix:$qmpdir/qmp.sock,server=on,wait=off"
   -d cpu_reset,guest_errors -D "$AXV_RUN_DIR/qemu.log"
@@ -175,8 +204,8 @@ printf '%q ' "${cmd[@]}" > "$AXV_RUN_DIR/qemu.cmdline"; echo >> "$AXV_RUN_DIR/qe
 
 # Not exec: we must remove $qmpdir afterwards. Signals are forwarded to qemu, and the
 # exit status is qemu's.
-qpid=''
-cleanup() { rm -rf -- "$qmpdir"; }
+qpid='' fpid=''
+cleanup() { [ -n "$fpid" ] && kill "$fpid" 2>/dev/null; rm -rf -- "$qmpdir"; }
 fwd() { [ -n "$qpid" ] && kill -"$1" "$qpid" 2>/dev/null; }
 trap cleanup EXIT
 trap 'fwd TERM' TERM
@@ -184,6 +213,11 @@ trap 'fwd INT' INT
 trap 'fwd HUP' HUP
 "${cmd[@]}" &
 qpid=$!
+if [ -n "$sinput" ]; then
+  python3 -I "$here/serial_feed.py" --sock "$qmpdir/ser.sock" --log "$AXV_SERIAL_LOG" --after "$iafter" \
+    --input "$sinput" --status "$AXV_RUN_DIR/input.status" --delay-ms "$idelay" --connect-timeout "${AXV_INPUT_CONNECT_TIMEOUT:-30}" &
+  fpid=$!
+fi
 rc=0
 while :; do
   wait "$qpid" && rc=0 || rc=$?

@@ -282,6 +282,34 @@ GUI_OPTS = {'vnc': 'VNC server', 'spice': 'SPICE server', 'sdl': 'SDL window',
             'curses': 'curses display', 'gtk': 'GTK window'}
 
 
+def _check_chardev(value, out):
+    """Narrow chardev rule (serial input): only a unix-domain *server* socket with an
+    absolute path. Host character devices, ptys, stdio, pipes, files and TCP/UDP/fd sockets are
+    rejected; the socket path and logfile still go through the /dev and /proc path scan."""
+    items = parse_opts(value)
+    if not items:
+        out.append('-chardev is missing its backend: %r' % value)
+        return
+    backend = items[0][0] if items[0][1] is None else None
+    # `-chardev socket,id=x,...`: the first bare item is the backend; `backend=` is not a QEMU spelling
+    d = dict(items[1:])
+    if backend is None:
+        out.append('-chardev backend must be the first item: %r' % value)
+        return
+    if backend != 'socket':
+        out.append('-chardev backend %r not allowed (only unix socket): %r' % (backend, value))
+        return
+    if any(k in d for k in ('host', 'port', 'fd', 'tls-creds', 'websocket', 'reconnect')):
+        out.append('-chardev socket must be a unix-domain path, no host/port/fd: %r' % value)
+    path = d.get('path')
+    if not path or not path.startswith('/'):
+        out.append('-chardev socket needs an absolute path=: %r' % value)
+    if (d.get('server') or '').lower() not in TRUE:
+        out.append('-chardev socket must be server=on: %r' % value)
+    if 'abstract' in d:
+        out.append('-chardev abstract sockets not allowed: %r' % value)
+
+
 def _check_headless(argv, out):
     """Agents never open GUI windows: require -display none or -nographic and
     reject every other display/remote-display option."""
@@ -326,6 +354,11 @@ def check(argv, rw_dirs=(), cwd=None):
             continue
         if name in FORBIDDEN_OPTS:
             out.append('-%s not allowed: %s' % (name, FORBIDDEN_OPTS[name]))
+        if name == 'chardev':
+            if i + 1 >= len(argv):
+                out.append('-chardev is missing its value')
+            else:
+                _check_chardev(argv[i + 1], out)
         if name in SIMPLE_DRIVES or name in ('drive', 'blockdev', 'cdrom',
                                               'fsdev', 'virtfs'):
             if i + 1 >= len(argv):

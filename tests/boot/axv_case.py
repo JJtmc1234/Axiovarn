@@ -28,6 +28,15 @@ Blank lines and lines starting with '#' are ignored. Keys:
                 really fails. Requires fail_marker (and fail_marker requires it).
   fail_marker   text (rest of line, spaces allowed, non-empty) that must be on serial
                 for an expect_result=fail case.
+  serial_input  path (relative to the case file) of a file whose bytes are sent to the guest's COM1.
+                Needs input_after. Exactly one of serial_input / serial_input_text.
+  serial_input_text  inline input; escapes \\n \\r \\t \\\\ are decoded. A final newline is added if missing.
+  input_after   text (rest of line) that must appear on serial before any input is sent. Required with
+                serial_input*. If it never appears the case FAILS ("input never sent"), it never passes.
+  input_delay_ms  pause between input lines, 0..10000, default 200.
+  input_control text that MUST appear on serial after the input is sent, while expect_banner must NOT
+                (negative control for the input path: proves a missing echo fails). Needs serial_input*,
+                expect_banner and expect_exit=debug; passes only on a real guest exit 33.
   memory        guest RAM: integer MiB, optionally suffixed M or G. Default 256M.
   smp           CPU count, integer 1..64. Default 1.
 
@@ -51,7 +60,8 @@ from dataclasses import dataclass, asdict, field
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 SUITE_RE = re.compile(r"^\S+$")
 KEYS = {"name", "image", "timeout", "expect_suites", "expect_banner", "accel", "firmware", "memory", "smp", "devices",
-        "expect_exit", "expect_result", "fail_marker"}
+        "expect_exit", "expect_result", "fail_marker",
+        "serial_input", "serial_input_text", "input_after", "input_delay_ms", "input_control"}
 DEVICES = ("virtio-blk",)   # closed vocabulary of run.sh --device presets; never free-form QEMU args
 VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 REQUIRED = {"name", "image"}
@@ -76,6 +86,11 @@ class Case:
     expect_exit: object = None     # "debug" or None
     expect_result: object = None   # "fail" or None
     fail_marker: object = None     # str or None
+    serial_input: object = None    # absolute path or None
+    serial_input_text: object = None   # decoded str or None
+    input_after: object = None     # str or None
+    input_delay_ms: int = 200
+    input_control: object = None   # str or None
     path: str = ""
     unresolved: list = field(default_factory=list)   # env vars unset in image
 
@@ -103,6 +118,22 @@ def _int(key, val, lo, hi):
     if not lo <= n <= hi:
         raise CaseError(f"{key}: {n} out of range {lo}..{hi}")
     return n
+
+
+def _unescape(val):
+    out, i = [], 0
+    while i < len(val):
+        c = val[i]
+        if c == "\\" and i + 1 < len(val):
+            n = val[i + 1]
+            if n not in "nrt\\":
+                raise CaseError(f"serial_input_text: bad escape \\{n}")
+            out.append({"n": "\n", "r": "\r", "t": "\t", "\\": "\\"}[n])
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 def _memory(val):
@@ -192,12 +223,50 @@ def parse_case(text, source="<string>", base_dir=None):
             raise CaseError("expect_result=fail requires fail_marker")
         if fail_marker is not None and expect_result != "fail":
             raise CaseError("fail_marker requires expect_result=fail")
+        sin, sit = raw.get("serial_input"), raw.get("serial_input_text")
+        if sin is not None and sit is not None:
+            raise CaseError("serial_input and serial_input_text are mutually exclusive")
+        if sin == "" or sit == "":
+            raise CaseError("serial_input/serial_input_text: empty")
+        after = raw.get("input_after")
+        if (sin is not None or sit is not None) and not after:
+            raise CaseError("serial_input needs input_after (input is never sent blindly)")
+        if after is not None and sin is None and sit is None:
+            raise CaseError("input_after needs serial_input or serial_input_text")
+        if "input_delay_ms" in raw and sin is None and sit is None:
+            raise CaseError("input_delay_ms needs serial_input or serial_input_text")
+        sin_abs = None
+        if sin is not None:
+            sin_abs = sin if os.path.isabs(sin) else os.path.join(base_dir or os.getcwd(), sin)
+            sin_abs = os.path.normpath(sin_abs)
+            if sin_abs == "/dev" or sin_abs.startswith("/dev/"):
+                raise CaseError(f"serial_input: device paths are forbidden: {sin_abs}")
+        text = None
+        if sit is not None:
+            text = _unescape(sit)
+            if not text.endswith(("\n", "\r")):
+                text += "\n"
+        if (sin is not None or sit is not None) and expect_exit != "debug":
+            raise CaseError("serial_input needs expect_exit=debug (QEMU buffers the chardev log, so the run must end "
+                            "by the guest's isa-debug-exit, not by watching the log)")
+        ctl = raw.get("input_control")
+        if ctl is not None:
+            if not ctl:
+                raise CaseError("input_control: must not be empty")
+            if sin is None and sit is None:
+                raise CaseError("input_control needs serial_input or serial_input_text")
+            if not raw.get("expect_banner") or expect_exit != "debug" or raw.get("expect_suites"):
+                raise CaseError("input_control needs expect_banner and expect_exit=debug (and no expect_suites)")
+            if expect_result is not None:
+                raise CaseError("input_control and expect_result are mutually exclusive")
         if not (raw.get("expect_banner") or suites or expect_result == "fail"):
             raise CaseError("nothing to judge: need expect_banner, expect_suites, "
                             "or expect_result=fail with fail_marker")
         return Case(
             expect_exit=expect_exit, expect_result=expect_result, fail_marker=fail_marker,
             devices=devices,
+            serial_input=sin_abs, serial_input_text=text, input_after=after, input_control=ctl,
+            input_delay_ms=_int("input_delay_ms", raw["input_delay_ms"], 0, 10000) if "input_delay_ms" in raw else 200,
             name=raw["name"], image=image,
             timeout=float(_int("timeout", raw["timeout"], 1, 3600)) if "timeout" in raw else 60.0,
             expect_suites=suites, expect_banner=raw.get("expect_banner") or None, unresolved=unresolved, accel=accel, firmware=firmware,

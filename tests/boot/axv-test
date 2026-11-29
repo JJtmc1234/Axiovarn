@@ -98,6 +98,54 @@ def control_wanted(case):
     return getattr(case, "expect_result", None) == "fail"
 
 
+def has_input(case):
+    return bool(getattr(case, "serial_input", None) or getattr(case, "serial_input_text", None))
+
+
+def input_status(run_dir):
+    try:
+        with open(os.path.join(run_dir, "input.status")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"state": "missing", "sent_lines": 0, "detail": "no input.status"}
+
+
+def apply_input(case, res, text):
+    """Serial-input cases: the input must really have been sent. A run whose marker never
+    appeared is a FAIL (or a harness error if the feeder broke), never a pass.
+    input_control: pass only if the guest ran to exit 33 having seen the input, and the
+    expected echo (expect_banner) is absent."""
+    st = input_status(res["run_dir"]) if res["run_dir"] else {"state": "missing"}
+    res["input"] = {"state": st.get("state"), "sent_lines": st.get("sent_lines", 0)}
+    under = res["outcome"]
+    ctl = getattr(case, "input_control", None)
+    if st.get("state") != "sent":
+        if st.get("state") == "error":
+            res["outcome"], res["reason"] = "harness_error", "serial input error: %s" % st.get("detail")
+        elif under in ("pass", "fail", "timeout"):
+            res["outcome"] = "fail"
+            res["reason"] = "input never sent: marker %r not seen on serial (underlying %s: %s)" % (
+                case.input_after, under, res["reason"])
+        return res
+    if not ctl:
+        return res
+    res["underlying_outcome"], res["underlying_reason"] = under, res["reason"]
+    clean = strip_ansi(text)
+
+    def done(outcome, control, reason):
+        res["outcome"], res["control"], res["reason"] = outcome, control, reason
+        return res
+    if under in ("timeout", "harness_error", "crash") or res.get("child_exit") != 33:
+        return done("fail" if under == "pass" else under, "not_exercised: underlying %s" % under,
+                    "input control not exercised: %s (guest exit %s)" % (res["reason"], res.get("child_exit")))
+    if case.expect_banner in clean:
+        return done("fail", "unexpected_pass", "input control: the echo %r appeared but must not" % case.expect_banner)
+    if ctl not in clean:
+        return done("fail", "wrong_reason: input_control %r not in serial" % ctl,
+                    "guest did not process the input (input_control %r not seen)" % ctl)
+    return done("pass", "ok", "input control: input sent, %r seen, echo %r absent as expected" % (ctl, case.expect_banner))
+
+
 def banner_only(case):
     return bool(getattr(case, "expect_banner", None)) and \
         not getattr(case, "expect_suites", None)
@@ -190,6 +238,13 @@ def prepare_job(case):
         if banner_only(case):
             argv += ["--until-contains", case.expect_banner]
     env["AXV_DEBUG_EXIT"] = "1"
+    if has_input(case):
+        env["AXV_INPUT_AFTER"] = case.input_after
+        env["AXV_INPUT_DELAY_MS"] = str(getattr(case, "input_delay_ms", 200))
+        if getattr(case, "serial_input", None):
+            env["AXV_SERIAL_INPUT"] = case.serial_input
+        else:
+            env["AXV_SERIAL_INPUT_TEXT"] = case.serial_input_text
     argv += ["--", _run_sh()]
     for dev in (getattr(case, "devices", None) or []):
         argv += ["--device", dev]
@@ -207,6 +262,8 @@ def judge_case(case, jr, parse):
             pass
     res = _judge_underlying(case, jr, parse, text)
     res["child_exit"] = _child_exit(jr.run_dir) if jr.run_dir else None
+    if has_input(case):
+        res = apply_input(case, res, text)
     if control_wanted(case):
         res = apply_control(case, res, text)
     return res
