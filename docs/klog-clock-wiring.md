@@ -111,7 +111,7 @@ L04 accepted this. W09 lands it, and L04's version is the authority; the sketch 
  	uint32_t a, b, c, d, maxleaf;
 ```
 
-W09's version also (a) stores `tsc_freq` last, closing the torn window of section 2, (b) makes `soft_ns` an atomic add, and (c) adds a host test (call twice, ns does not decrease). A failed first call leaves `tsc_freq == 0`, so a retry still runs. Run D below was done with the one-line sketch only and must be reproduced on W09's commit before it counts for the real P2.
+L04's version is `agent/L04-W09-clock-idem` 90fa561d (2 commits on main 4ece4424). It also (a) stores `tsc_freq` last, closing the torn window of section 2, (b) makes `soft_ns` an atomic add, and (c) adds a host test (call twice, ns does not decrease). A failed first call leaves `tsc_freq == 0`, so a retry still runs. Runs A to D below used my one-line sketch on main d860b5c4; the reproduction on L04's real commit is the second table.
 
 ### What changes for the existing test hook
 
@@ -140,7 +140,17 @@ Runs I did (QEMU, TCG or KVM as chosen by `scripts/run-qemu.sh`, scratch worktre
 | A | main, unmodified | 33 | **FAIL** (nonzero, advances) | 51 records, all `ts` 0. This is the negative control on a real boot. |
 | B | + P1 | 33 | PASS | 51 records, every `ts == seq * 1000`: synthetic. |
 | C | + P1, `-DAX_ARCH_ENABLE_INTERRUPTS=1` | 33 | **FAIL** (monotone) | `ts decreases after seq 8: 9539 -> 9459`. Two `tsc:` lines logged (4200637657 Hz, then 4201082869 Hz), i.e. `ax_clock_init` ran twice. |
-| D | + P1 + P2, interrupts on | 33 | PASS | 55 records, one `tsc:` line, `ts` 1000 up to 104798272 with no decrease. |
+| D | + P1 + P2 (my one-line sketch), interrupts on | 33 | PASS | 55 records, one `tsc:` line, `ts` 1000 up to 104798272 with no decrease. |
+
+Reproduced on the real stack (QEMU, headless, same flags as above, `-DAX_BOOT_TEST=1 -DCONFIG_KLOG_DEBUG=1`). Stack = scratch commit 26594e70 = main 4ece4424 + L04's `agent/L04-W09-clock-idem` 90fa561d + this P1 cherry-picked. Measured on that hash, not on the branch tip of this doc:
+
+| Run | Kernel | QEMU exit | check_ts.py | Facts |
+|---|---|---|---|---|
+| B | stack, default flags | 33 | PASS | 51 records, every `ts == seq * 1000`, 0 `tsc:` lines (no calibration in the default kernel). |
+| C' / D | stack, `-DAX_ARCH_ENABLE_INTERRUPTS=1` | 33 | PASS | 55 records, 1 `tsc:` line, `ts` 1000 up to 110083626, no decrease. C' and D are the same configuration. |
+| negative control | main 4ece4424 + P1 **without** P2, interrupts on | 33 | **FAIL** (monotone) | 56 records, 2 `tsc:` lines, `ts decreases after seq 8: 10489 -> 9869`. The P2 dependency is real. |
+
+`make defconfig && make test` on the stack: rc 0, 4 of 4 pass (boot-smoke, kernel-smoke-bios, kernel-smoke-uefi, kernel-smp).
 
 Not run or not proven:
 
@@ -155,6 +165,6 @@ Suggested acceptance once P1 and P2 land: runs B and D must pass, and A (before 
 ## 5. Open items
 
 - L06: no objection to P1. Choice between the default inside `klog_init` (what is prepared) and an explicit `klog_use_refclk()` call in `kmain` is theirs; the default needs no change in their files.
-- L04: P2 accepted, owned by W09. klog side: reproduce run D on top of W09's commit, then send P1.
+- L04: P2 accepted, owned by W09 (90fa561d). Run D reproduced on it, see section 4. Do not merge P1 without P2 in interrupts-enabled builds.
 - Whoever starts the APs: the `ax_clock_init` before AP rule in section 2, and a TSC sync check if `ts` is to be comparable across CPUs.
 - If the default boot ever calls `ax_clock_init`/`ax_timer_init`, `ts` becomes real time in the default kernel with no klog change.
