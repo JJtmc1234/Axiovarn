@@ -38,7 +38,14 @@ void ax_dentry_put(ax_dentry *d){
     ax_dentry *p;
     if(!d) return;
     if(d->refcount==0) ax_panic("ax_dentry_put: refcount underflow (%s)", d->name);
-    if(--d->refcount) return;
+    if(--d->refcount){
+        /* A cache entry below a detached dentry is unreachable by lookup: the last outside holder
+         * letting go must free it, or it (and the detached parent) would pin the mount forever. */
+        if(d->refcount==1 && (d->flags&AX_DENTRY_CACHED) && d->parent && (d->parent->flags&AX_DENTRY_UNHASHED)){
+            d->flags&=~AX_DENTRY_CACHED; ax_dentry_put(d);
+        }
+        return;
+    }
     p=d->parent;
     if(d->children) ax_panic("ax_dentry_put: freeing dentry '%s' with children", d->name);
     unlink_child_(d);
@@ -109,12 +116,17 @@ again:
     ax_dentry_get(d);            /* the caller's reference */
     *out=d; return 0;
 }
+static void mark_detached_(ax_dentry *d){
+    ax_dentry *c;
+    d->flags|=AX_DENTRY_UNHASHED;
+    for(c=d->children;c;c=c->next_sibling) mark_detached_(c);
+}
 void ax_dentry_invalidate(ax_dentry *parent, const char *name){
     ax_dentry *d=ax_dentry_find(parent,name);
     if(!d) return;
     ax_dentry_prune_(d);         /* free cache-only children so the subtree cannot be orphaned */
     unlink_child_(d);            /* no later find() may return it */
-    d->flags|=AX_DENTRY_UNHASHED;
+    mark_detached_(d);           /* the held remainder of the subtree is detached with it */
     if(d->flags & AX_DENTRY_CACHED){ d->flags&=~AX_DENTRY_CACHED; ax_dentry_put(d); }
     ax_dentry_put(d);            /* the find reference; frees it unless still in use */
 }
