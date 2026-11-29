@@ -82,8 +82,17 @@ QEMU `-smp N`, KVM and TCG (W14's `ax_smp_run_on` payload; `test_smp.c` already 
 - Not covered by any of this: the CPU actually switching stacks on ring 3 -> 0 through the AP's rsp0 (needs an AP
   running user code, L05 work).
 
-## 7. Decisions needed
+## 6a. Known limits
 
-1. Approve `ax_gdt_set_rsp0_on` plus the BSP-only fallback guard (section 2).
-2. Approve the IST3/#MC change as an ungated default-image change (section 5); W02 owns the idt.c line.
-3. L05: confirm `ax_usermode_cpu_init(self, top)` will use `ax_gdt_set_rsp0_on(self, top)`.
+- The BSP's IST stacks (#DF, NMI, and IST3 if approved) are static BSS arrays with NO guard page. An overflow runs
+  into the neighbouring BSS object. AP IST stacks have a guard page (`ax_kstack_alloc`).
+- The BSP-only fallback guard uses IA32_APIC_BASE bit 8. In the code it is marked "FROM MEMORY, UNVERIFIED AGAINST
+  THE SDM", and it is proven in QEMU, not assumed: via `ax_smp_run_on`, the BSP must read 1 and every AP 0.
+- No SMP TLB or other per-CPU state is touched here.
+
+## 7. Decisions (status)
+
+1. APPROVED by L04: `ax_gdt_set_rsp0_on` plus the BSP-only fallback guard (section 2), with `gdt_pick_tss` host-tested for all four combinations.
+2. OPEN, with Archie via L04: the IST3/#MC change as an ungated default-image change (section 5); W02 owns the idt.c line. Do not code it until answered.
+3. OPEN: L05 to confirm `ax_usermode_cpu_init(self, top)` will use `ax_gdt_set_rsp0_on(self, top)`.
+4. Implementation goes into a new branch on main after smp-m lands, on L04's word.
