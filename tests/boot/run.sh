@@ -28,6 +28,9 @@
 #                     sessions, typed input). Path recorded in $AXV_RUN_DIR/serial.path; logfile= still writes
 #                     $AXV_SERIAL_LOG (BUFFERED by QEMU: read guest output from the socket, judge the log after exit).
 #                     Env AXV_SERIAL_SOCKET=1. Connect early: output before a client connects is dropped on the socket.
+#   --serial-wait     like --serial-socket but wait=on: QEMU does not start the guest until a client connects, so
+#                     no early output is dropped. A client that never connects hangs the run until its supervisor
+#                     timeout kills it (the caller must have one). Env AXV_SERIAL_WAIT=1. Not valid with --serial-input.
 #   --dry-run         print the command line, do not start QEMU
 # env (all optional if flags given; flags override env):
 #   AXV_IMAGE         image path; *.iso cdrom, *.img --disk, otherwise -kernel
@@ -49,7 +52,7 @@ set -euo pipefail
 
 die() { echo "run.sh: $*" >&2; exit 125; }
 
-iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} cpu=${AXV_CPU:-} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} irqchip=${AXV_IRQCHIP:-split} dry=0 devices=() sinput=${AXV_SERIAL_INPUT:-} iafter=${AXV_INPUT_AFTER:-} idelay=${AXV_INPUT_DELAY_MS:-200} ikey=${AXV_INPUT_KEY_MS:-0} sinput_text=${AXV_SERIAL_INPUT_TEXT-__unset__} sersock=${AXV_SERIAL_SOCKET:-0}
+iso='' kernel='' disk='' fwtype=${AXV_FIRMWARE:-uefi} cpu=${AXV_CPU:-} accel=${AXV_ACCEL:-auto} mem=${AXV_MEMORY:-512M} smp=${AXV_SMP:-1} dbgexit=${AXV_DEBUG_EXIT:-0} irqchip=${AXV_IRQCHIP:-split} dry=0 devices=() sinput=${AXV_SERIAL_INPUT:-} iafter=${AXV_INPUT_AFTER:-} idelay=${AXV_INPUT_DELAY_MS:-200} ikey=${AXV_INPUT_KEY_MS:-0} sinput_text=${AXV_SERIAL_INPUT_TEXT-__unset__} sersock=${AXV_SERIAL_SOCKET:-0} serwait=${AXV_SERIAL_WAIT:-0}
 ALLOWED_DEVICES='virtio-blk'
 # AXV_IMAGE (env-only mode, used by axv-test): *.iso -> cdrom, anything else -> -kernel
 if [ -n "${AXV_IMAGE:-}" ]; then
@@ -68,6 +71,7 @@ while [ $# -gt 0 ]; do
     --smp) smp=${2:?}; shift 2 ;;
     --device) devices+=("${2:?}"); shift 2 ;;
     --serial-socket) sersock=1; shift ;;
+    --serial-wait) sersock=1; serwait=1; shift ;;
     --serial-input) sinput=${2:?}; shift 2 ;;
     --input-after) iafter=${2:?}; shift 2 ;;
     --input-key-ms) ikey=${2:?}; shift 2 ;;
@@ -75,7 +79,7 @@ while [ $# -gt 0 ]; do
     --debug-exit) dbgexit=1; shift ;;
     --dry-run) dry=1; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '3,51p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,54p' "$0"; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -87,6 +91,7 @@ done
 if [ "$sinput_text" != __unset__ ] && [ -z "$sinput" ]; then
   sinput=__text__
 fi
+if [ -n "$sinput" ] && [ "$serwait" = 1 ]; then die "--serial-wait cannot be combined with --serial-input (the feeder connects on its own)"; fi
 if [ -n "$sinput" ]; then
   [ -n "$iafter" ] || die "--serial-input needs --input-after MARKER (input is never sent blindly)"
   [ "$sinput" = __text__ ] || [ -f "$sinput" ] || die "not a regular file: $sinput"
@@ -170,7 +175,8 @@ if [ "$fwtype" = uefi ]; then
 fi
 if [ -n "$sinput" ] || [ "$sersock" = 1 ]; then
   # COM1 = private unix server socket; logfile= keeps the usual serial log (same bytes as -serial file:)
-  serial_args=(-chardev "socket,id=axvser,path=$qmpdir/ser.sock,server=on,wait=off,logfile=$AXV_SERIAL_LOG" -serial chardev:axvser)
+  waitv=off; [ "$serwait" = 1 ] && waitv=on
+  serial_args=(-chardev "socket,id=axvser,path=$qmpdir/ser.sock,server=on,wait=$waitv,logfile=$AXV_SERIAL_LOG" -serial chardev:axvser)
 else
   serial_args=(-serial "file:$AXV_SERIAL_LOG")
 fi

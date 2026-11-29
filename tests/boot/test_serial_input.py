@@ -62,6 +62,37 @@ class Guard(unittest.TestCase):
             self.assertTrue(guard.check(self.Q + ["-chardev", bad]), bad)
 
 
+class RunShDry(unittest.TestCase):
+    def dry(self, *args):
+        d = tempfile.mkdtemp(prefix="rsd.")
+        self.addCleanup(subprocess.call, ["rm", "-rf", d])
+        k = os.path.join(d, "k.bin")
+        with open(k, "wb") as f:
+            f.write(b"\0" * 16)
+        return subprocess.run(["bash", os.path.join(HERE, "run.sh"), "--dry-run", "--kernel", k, "--firmware", "bios",
+                               "--accel", "tcg", *args], capture_output=True, text=True,
+                              env=dict(os.environ, AXV_RUN_DIR=d + "/run"))
+
+    def test_socket_modes(self):
+        self.assertIn("wait=off", self.dry("--serial-socket").stdout)
+        r = self.dry("--serial-wait")
+        self.assertIn("wait=on", r.stdout.replace("\\", ""))
+        self.assertNotIn("file:", r.stdout.split("-serial")[1][:20])
+
+    def test_default_is_file_serial(self):
+        self.assertNotIn("chardev", self.dry().stdout)
+
+    def test_wait_with_feeder_refused(self):
+        r = self.dry("--serial-wait", "--serial-input", __file__, "--input-after", "A")
+        self.assertEqual(r.returncode, 125)
+        self.assertIn("cannot be combined", r.stderr)
+
+    def test_input_needs_marker(self):
+        r = self.dry("--serial-input", __file__)
+        self.assertEqual(r.returncode, 125)
+        self.assertIn("--input-after", r.stderr)
+
+
 class Feeder(unittest.TestCase):
     def test_split_lines(self):
         self.assertEqual(serial_feed.split_lines(b"a\nb"), [b"a\n", b"b\n"])
