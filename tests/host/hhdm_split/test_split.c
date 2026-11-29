@@ -114,6 +114,8 @@ int main(void)
 	  AXT_CHECK("enomem_returns_and_keeps_slot", rc == -12 && slot == before); }
 	fail_alloc = 0;
 
+	AXT_EQ("one_alloc_per_split_call", alloc_calls, 7);   /* 6 splits + 1 refused (ENOMEM) */
+
 	AXT_END();
 	return axt.fail ? 1 : 0;
 }
