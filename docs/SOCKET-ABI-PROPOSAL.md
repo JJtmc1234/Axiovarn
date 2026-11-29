@@ -266,7 +266,7 @@ main's `abi_types.h` has `AX_CLONE_VM/FS/FILES/SIGHAND/THREAD/SETTLS/PARENT_SETT
 #define AX_CLONE_DETACHED 0x00400000   /* obsolete in Linux (ignored since 2.6.2), still part of the flag word */
 ```
 
-The script compares both with `CLONE_SYSVSEM` and `CLONE_DETACHED` from `<linux/sched.h>`, and requires that main's `abi_types.h` does not already define them.
+The script compares both with `CLONE_SYSVSEM` and `CLONE_DETACHED` from `<linux/sched.h>`, and, per name, either requires that main's `abi_types.h` value (if it already defines the name, as it does now) equals both the host value and the value above, or (if main does not define it) checks the value above against the host.
 
 ## Checks
 

@@ -88,13 +88,24 @@ _Static_assert(AX_SOCK_TYPE_MASK == 0xf, "mask is 0xf");
 EOT
   } >"$c"
   $AXT_CC -std=gnu11 -Wall -Wextra -Werror -fsyntax-only -I "$ROOT/kernel/include" "$c" 2>&1 | grep -m5 'error' && bad=$((bad+1))
-  # 3b. clone flags against the kernel uapi header; must not already exist in main's abi_types.h
+  # 3b. clone flags against the kernel uapi header. Two modes per name, decided by main's abi_types.h:
+  #  - main already defines AX_<name> (the proposal was absorbed): main's value must equal BOTH the host kernel-uapi value and the
+  #    proposal's value (the literal in clone.h), so main drifting from either is caught;
+  #  - main does not define it yet: the proposal's value is defined here and checked against the host value.
+  # A name defined in main with a different value than the proposal, or a proposal value that differs from the host, fails.
   c=$D/clone.c
   { echo '#include <linux/sched.h>'; echo "#include <ax/abi_types.h>"
-    echo '#if defined(AX_CLONE_SYSVSEM) || defined(AX_CLONE_DETACHED)'; echo '#error "already defined in main abi_types.h"'; echo '#endif'
-    echo "#include \"$D/clone.h\""
-    sed -n 's/^#define AX_\([A-Z0-9_]*\)[[:space:]]\{1,\}[0-9].*/\1/p' "$D/clone.h" | sort -u | while read -r n; do echo "_Static_assert((long long)AX_$n == (long long)$n, \"AX_$n != $n\");"; done
-    echo '_Static_assert(AX_CLONE_SYSVSEM == 0x40000 && AX_CLONE_DETACHED == 0x400000, "proposed clone values");'
+    sed -n 's/^#define AX_\([A-Z0-9_]*\)[[:space:]]\{1,\}\(0x[0-9A-Fa-f]*\|[0-9][0-9]*\).*/\1 \2/p' "$D/clone.h" | sort -u | while read -r n v; do
+      if grep -Eq "^#define[[:space:]]+AX_$n[[:space:]]" "$ROOT/kernel/include/ax/abi_types.h"; then
+        echo "#ifndef AX_$n"; echo "#error \"AX_$n is defined in main abi_types.h by the textual check but not visible to the compiler\""; echo "#endif"
+        echo "_Static_assert((long long)AX_$n == (long long)$v, \"main AX_$n != proposal $v\");"
+      else
+        echo "#ifdef AX_$n"; echo "#error \"AX_$n is defined in main in a form the textual check does not see\""; echo "#endif"
+        echo "#define AX_$n $v"
+      fi
+      echo "_Static_assert((long long)AX_$n == (long long)$n, \"AX_$n != $n\");"
+    done
+    echo '_Static_assert(AX_CLONE_SYSVSEM == 0x40000 && AX_CLONE_DETACHED == 0x400000, "expected clone values");'
   } >"$c"
   $AXT_CC -std=gnu11 -Wall -Wextra -Werror -fsyntax-only -I "$ROOT/kernel/include" "$c" 2>&1 | grep -m5 'error' && bad=$((bad+1))
   # 4. CMSG arithmetic, run on the host: AX_CMSG_* against glibc CMSG_*
