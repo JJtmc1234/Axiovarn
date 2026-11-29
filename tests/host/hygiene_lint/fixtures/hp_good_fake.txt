@@ -1,0 +1,2 @@
+root=$HOME/Projects/x
+fake=/home/user/x C:\\Users\\user /Users/user /home/zz-fake-user/y

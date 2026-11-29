@@ -72,6 +72,16 @@ done
 cp "$fx/py_good_other_classes_not_applied.txt" "$PY/good.py"
 out=$(TMPDIR="$A" sh $L/lint.sh --scan "$PY/good.py" 2>&1); rc=$?; [ "$rc" = 0 ] && ok py_good_other_classes_not_applied-passes || no "py_good_other_classes_not_applied-passes (rc=$rc)"
 rm -rf -- "$PY"      # our own mktemp dir
+# home-path rule (homepath.sh): a real-looking /home/<name>, /Users/<name> or C:\\Users\\<name> fails, fake names pass, the repo is clean
+for f in $fx/hp_bad_*.txt; do
+	n=$(basename "$f" .txt)
+	if sh $L/homepath.sh --scan "$f" >/dev/null 2>&1; then no "$n-fails"; else ok "$n-fails"; fi
+done
+for f in $fx/hp_good_*.txt; do
+	n=$(basename "$f" .txt)
+	if sh $L/homepath.sh --scan "$f" >/dev/null 2>&1; then ok "$n-passes"; else no "$n-passes"; fi
+done
+if sh $L/homepath.sh >/dev/null 2>&1; then ok homepath-repo-scan-clean; else no homepath-repo-scan-clean; sh $L/homepath.sh | head; fi
 # fixtures must not be executable
 [ -z "$(find $fx -type f -perm /111)" ] && ok fixtures-not-executable || no fixtures-not-executable
 # the real repo scan: every hit is allowlisted (NEW/EXPIRED/STALE would be red), nothing printed as NEW
