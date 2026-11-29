@@ -32,9 +32,9 @@ the BSP's TSS. Two fixes, use both:
 | `ax_gdt_init` (BSP) | early boot | fills the static TSS: IST1 #DF, IST2 NMI, (IST3 #MC, section 5) |
 | `ax_smp_start` (W14) | BSP | `ax_percpu_claim(bsp_id, ax_gdt_bsp_tss())`, `ax_percpu_install(bsp)` |
 | `ax_smp_start` per AP | BSP | `ax_percpu_claim(apic, NULL)`, then `ax_gdt_ap_prepare(p)` (allocates TSS + IST stacks, sets `p->tss`) |
-| `smp_ap_entry` | AP, IF=0 | `ax_gdt_ap_load(p)`, `ax_idt_load_ap()`, `ax_percpu_install(p)` (order is required: null GS wipes GS base) |
-| `ax_usermode_cpu_init(self, top)` (L05, planned) | AP after install | `ax_gdt_set_rsp0_on(self, top)` |
-| scheduler switch hook | every switch to a user thread | `ax_usermode_set_kstack(top)` -> `ax_gdt_set_rsp0(top)` (after install) |
+| `smp_ap_entry` | AP, IF=0 | `ax_gdt_ap_load(p)`, `ax_idt_load_ap()`, `ax_percpu_install(p)` (order is required: null GS wipes GS base). `ax_percpu_install` is the ONLY writer of the GS MSRs on a CPU: GS_BASE = p, KERNEL_GS_BASE = 0 (with W02's panic guard) |
+| `ax_usermode_cpu_init(self, top)` (L05, planned) | AP after install | per-CPU SYSCALL state only (EFER.SCE, STAR, LSTAR, SFMASK), `self->kstack_top`, and `ax_gdt_set_rsp0_on(self, top)`. It never touches the GS MSRs when an install already ran. Only a BSP with the scheduler booted but no percpu install: `cpu_init` calls `ax_percpu_install(self)` itself (still one writer) |
+| scheduler switch hook | every switch to a user thread | `ax_usermode_set_kstack(top)`, which calls `ax_gdt_set_rsp0_on(self, top)`, never the global setter. Only AFTER L05's step 14.2: in the default build ring 0 runs with GS_BASE = 0, `gs:40` faults and `ax_percpu_installed()` is 0; until then only `ax_percpu_of(0)` is usable (L05-W12) |
 
 `ax_usermode_set_kstack` is BSP-only today (writes the single static `percpu` in usermode.c and the static TSS). Making
 it per CPU is L05's change; it needs `ax_percpu()->kstack_top` and the rule above. This note does not touch usermode.c.
@@ -46,7 +46,11 @@ it per CPU is L05's change; it needs `ax_percpu()->kstack_top` and the rule abov
 2. `p->tss` must be set before install (claim with a TSS, or prepare). `ax_gdt_ap_prepare` returns -22 if `p->tss`
    is already set.
 3. Gate IST fields are indices into the CPU's own TSS, so one IDT works for all CPUs.
-4. rsp0 for a CPU is set before its first ring 3 entry, never before its install.
+4. rsp0 for a CPU is set before its first ring 3 entry, never before its install. `ax_enter_user*` do not touch RSP0 in
+   the default build (usermode.c, L05-W12): a first ring 3 entry on a CPU whose `TSS.rsp0` is 0 would #DF on the first
+   interrupt. Add an assert `rsp0 != 0` before `ax_enter_user*`, or a test (L05's code, not this note's).
+5. IA32_TSC_AUX (0xC0000103) = cpu_index, written per CPU at install time (needed by the paranoid entry's RDPID compare
+   once FSGSBASE/arch_prctl exist). It belongs in `ax_percpu_install` (W02's file), not needed yet.
 
 ## 5. IST3 for #MC (finding from W12, relayed by L04; I have not reproduced it)
 
@@ -88,11 +92,13 @@ QEMU `-smp N`, KVM and TCG (W14's `ax_smp_run_on` payload; `test_smp.c` already 
   into the neighbouring BSS object. AP IST stacks have a guard page (`ax_kstack_alloc`).
 - The BSP-only fallback guard uses IA32_APIC_BASE bit 8. In the code it is marked "FROM MEMORY, UNVERIFIED AGAINST
   THE SDM", and it is proven in QEMU, not assumed: via `ax_smp_run_on`, the BSP must read 1 and every AP 0.
+- NMI IST2 reuse stays OPEN: per-CPU stacks do not solve a second NMI arriving inside the NMI handler (an `iretq` in
+  the handler re-enables NMIs, so the same IST2 stack can be reused while still in use).
 - No SMP TLB or other per-CPU state is touched here.
 
 ## 7. Decisions (status)
 
 1. APPROVED by L04: `ax_gdt_set_rsp0_on` plus the BSP-only fallback guard (section 2), with `gdt_pick_tss` host-tested for all four combinations.
-2. OPEN, with Archie via L04: the IST3/#MC change as an ungated default-image change (section 5); W02 owns the idt.c line. Do not code it until answered.
-3. OPEN: L05 to confirm `ax_usermode_cpu_init(self, top)` will use `ax_gdt_set_rsp0_on(self, top)`.
+2. APPROVED by Archie: IST3/#MC as an ungated default-image change (section 5, +16 KiB .bss, idt.c vector 18). Implementation: branch `agent/L04-W01-ist-mc`; W02 agreed to the idt.c change.
+3. CONFIRMED by L05-W12 (review): `ax_usermode_cpu_init(self, top)` and `ax_usermode_set_kstack` use `ax_gdt_set_rsp0_on(self, top)`.
 4. Implementation goes into a new branch on main after smp-m lands, on L04's word.
