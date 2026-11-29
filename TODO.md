@@ -59,3 +59,4 @@ State AVAILABLE. musl posix_spawn, system() and popen() use clone(CLONE_VM|CLONE
 | T056 | P1 | CLAIMED | L15 | Prototype ISO licence notices: THIRD-PARTY and notices for dash, toybox, musl in the ISO; website draft W08 delivered a77fe06d (not published) |
 | T057 | P0 | CLAIMED | L01 | PROTOTYPE USB HID boot keyboard producer over xHCI into the console input claim (own ring AX_CONIN_USB, usage to byte table), QEMU test with qemu-xhci + usb-kbd via QMP sendkey, negative control |
 | T058 | P0 | CLAIMED | L05 | PROTOTYPE regs stage 2: dispatcher and proc adapters take the real ax_user_regs frame (fork child return value through it); design note first (W10 dispatcher, W11 proc) |
+| T059 | P0 | CLAIMED | L13 | PROTOTYPE expect driver: tests/boot/axv_expect.py Session API and `axv_expect run <case>` CLI over the serial console (feed lines, match output, timeouts, fail-closed, exit 0/1/2/77), M1..M5 cases; interface agreed with L08 T050 and L09 gate runner |
