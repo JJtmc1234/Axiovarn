@@ -67,19 +67,36 @@ _start:
 6:	wfe
 	b	6b
 
-/* Every exception vector lands here: report ESR/ELR/FAR and power off. */
+/* VBAR_EL1 table: 16 entries of 0x80 bytes, 0x800 aligned. Entry i loads its index into x0 and
+ * joins a64_exc. Order: {sync, irq, fiq, serror} x {current EL SP0, current EL SPx, lower EL A64,
+ * lower EL A32}. Nothing returns: the C handler prints a banner and powers off. */
 	.balign	2048
 	.global a64_vectors
 a64_vectors:
+	.set	idx, 0
 	.rept	16
 	.balign	128
+	mov	x0, #idx
 	b	a64_exc
+	.set	idx, idx + 1
 	.endr
 
 a64_exc:
-	mrs	x0, esr_el1
-	mrs	x1, elr_el1
-	mrs	x2, far_el1
-	bl	a64_fatal
+	mrs	x1, esr_el1
+	mrs	x2, elr_el1
+	mrs	x3, far_el1
+	bl	a64_exception
 7:	wfe
 	b	7b
+
+/* Test-only fault sites (used by main.c only when AX_A64_TEST_FAULT is defined). Each faults on its
+ * first instruction, so ELR_EL1 must equal the symbol's address. */
+	.text
+	.global a64_fault_brk
+a64_fault_brk:
+	brk	#0
+	ret
+	.global a64_fault_load
+a64_fault_load:			/* x0 = address to load from */
+	ldr	x0, [x0]
+	ret
