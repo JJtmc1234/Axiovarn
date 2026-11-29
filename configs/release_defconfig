@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Release profile used by `make release` and `make release-check` (make/release.mk, RELEASE_DEFCONFIG).
+# Not tied to any machine (unlike mother_defconfig / vulcanus_defconfig). DEBUG is off; with DEBUG off the Kconfig
+# default turns CONFIG_PANIC_HARDENED on, and make release refuses a profile that does not end up DEBUG=n, PANIC_HARDENED=y.
+CONFIG_ARCH_X86_64=y
+# CONFIG_DEBUG is not set
+CONFIG_SERIAL_CONSOLE=y
+CONFIG_SERIAL_BAUD=115200
+CONFIG_LOG_LEVEL=6
+CONFIG_TELEMETRY_LEVEL=0
+CONFIG_MODULES=y
+CONFIG_MODULE_UNLOAD=y
