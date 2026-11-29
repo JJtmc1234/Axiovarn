@@ -54,6 +54,8 @@ it per CPU is L05's change; it needs `ax_percpu()->kstack_top` and the rule abov
 
 ## 5. IST3 for #MC (finding from W12, relayed by L04; I have not reproduced it)
 
+IMPLEMENTED on branch `agent/L04-W01-ist-mc` (see docs/gdt-ist.md there); the text below is the original plan.
+
 Reported: #MC (vector 18) without an IST, taken in the SYSCALL window (after SYSCALL, before the kernel stack is
 loaded), pushes its frame at the user-chosen rsp. Fix: vector 18 uses IST3.
 
