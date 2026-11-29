@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# sys01.expect: expected output of sys01.c (Linux AArch64 syscall ABI, user mode).
+# Every value below was DERIVED BY HAND from the Linux AArch64 ABI, not copied from QEMU output:
+#  - write(1, msg, 19) returns the byte count written: 19 = 0x13.                       [derived]
+#  - write(99, ...) on a closed/never-opened fd returns -EBADF; EBADF = 9, so -9 = 0xfffffffffffffff7. [derived]
+#  - close(99) likewise returns -EBADF = 0xfffffffffffffff7.                             [derived]
+#  - syscall number 9999 is unassigned: -ENOSYS; ENOSYS = 38, so -38 = 0xffffffffffffffda. [derived]
+#  - AArch64 convention: errors are returned as -errno in x0 (no separate flag, unlike some other ABIs).
+# Errno numbers and syscall numbers (64, 57, 94) are from the generic Linux uapi table as recalled, not
+# re-read this session. qemu-aarch64 only ran the program to compare; it is NOT an independent oracle
+# for the Linux syscall ABI (it implements that ABI itself), so a match shows consistency, not truth.
+S hello from sys01
+V write_stdout_ret 0000000000000013
+V write_badfd_ret fffffffffffffff7
+V close_badfd_ret fffffffffffffff7
+V nosys_ret ffffffffffffffda
+END sys01
