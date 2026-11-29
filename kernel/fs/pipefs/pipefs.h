@@ -30,9 +30,7 @@
 #include <axfs/wait.h>
 
 /* errno and AX_O_* come from <ax/syscall.h> and <ax/abi_types.h> through axfs/vfs.h. */
-#ifndef AX_O_DIRECT
-#define AX_O_DIRECT 0x4000u     /* Linux x86-64 O_DIRECT (040000): packet mode, not supported */
-#endif
+/* AX_O_DIRECT (packet mode) is in abi_types.h; pipe2 rejects it with -AX_EINVAL. */
 
 #define PIPEFS_PIPE_BUF 4096u
 #define PIPEFS_DEFAULT_CAPACITY 65536u

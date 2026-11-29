@@ -40,6 +40,7 @@ typedef struct pend {
     pipe_t *p;
     int canread, canwrite;
     int nonblock;
+    uint64_t wgen0;                 /* p->wgen before this end counted itself: POLLHUP only after a writer came and went */
 } pend;
 
 #define KIND(ino) (*(int *)(ino)->priv)
@@ -137,6 +138,7 @@ static int end_new(ax_super *sb, pipe_t *p, int rd, int wr, int nonblock, uint64
     e->canread = rd;
     e->canwrite = wr;
     e->nonblock = nonblock;
+    e->wgen0 = p->wgen;
     ax_inode *i = ax_inode_new(sb, ino, AX_S_IFIFO | (rd ? 0400 : 0) | (wr ? 0200 : 0));
     if (!i) {
         ax_free(e);
@@ -569,6 +571,38 @@ static int p_open(ax_inode *ino, uint32_t flags, ax_inode **replace)
     return pipefs_open_fifo(ino, flags, replace);
 }
 
+/* poll(2). Loads and compares only: it runs inside the scheduler's wait condition with IRQs off.
+ * Reader end: POLLIN|POLLRDNORM while data is buffered; POLLHUP once no writer is left, but (for a
+ * FIFO) only after some writer has been there, so a reader opened before any writer waits instead
+ * of reporting HUP. Writer end: POLLOUT|POLLWRNORM while a PIPE_BUF write fits (POSIX: a ready
+ * writer's write of PIPE_BUF bytes does not block); POLLERR when no reader is left (the next write
+ * would be EPIPE). A reader is woken through rchan, a writer through wchan, so those are the
+ * channels registered. IN/OUT are reported only if asked for; HUP and ERR always. */
+static unsigned e_poll(ax_inode *ino, ax_file *file, unsigned events, struct ax_poll_table *pt)
+{
+    if (KIND(ino) != K_END) { /* the root directory (and anything else): ready for what the open mode allows */
+        unsigned acc = file->flags & AX_VFS_O_ACCMODE, r = 0;
+        if (acc != AX_O_WRONLY) r |= events & (AX_POLLIN | AX_POLLRDNORM);
+        if (acc != AX_O_RDONLY) r |= events & (AX_POLLOUT | AX_POLLWRNORM);
+        return r;
+    }
+    pend *e = ino->priv;
+    pipe_t *p = e->p;
+    unsigned r = 0;
+    if (e->canread) {
+        ax_poll_wait(pt, &p->rchan);
+        if (p->count > 0 && (events & (AX_POLLIN | AX_POLLRDNORM))) r |= AX_POLLIN | AX_POLLRDNORM;
+        if (p->writers == 0 && p->wgen != e->wgen0) r |= AX_POLLHUP;
+    }
+    if (e->canwrite) {
+        ax_poll_wait(pt, &p->wchan);
+        size_t need = p->cap < PIPEFS_PIPE_BUF ? p->cap : PIPEFS_PIPE_BUF;
+        if (p->cap - p->count >= need && (events & (AX_POLLOUT | AX_POLLWRNORM))) r |= AX_POLLOUT | AX_POLLWRNORM;
+        if (p->readers == 0) r |= AX_POLLERR;
+    }
+    return r;
+}
+
 /* fcntl(F_SETFL): the VFS passes the file's new flag word; only O_NONBLOCK matters here. */
 static int p_setflags(ax_inode *ino, uint32_t flags)
 {
@@ -579,7 +613,7 @@ static int p_setflags(ax_inode *ino, uint32_t flags)
 const ax_fs_ops pipefs_ops = {
     .mount = p_mount, .unmount = p_unmount,
     .lookup = p_lookup, .read = e_read, .write = e_write, .readdir = p_readdir,
-    .create = p_create, .unlink = p_unlink, .stat = e_stat, .open = p_open, .setflags = p_setflags, .release = p_release,
+    .create = p_create, .unlink = p_unlink, .stat = e_stat, .open = p_open, .setflags = p_setflags, .release = p_release, .poll = e_poll,
 };
 
 static ax_fs_type pipefs_type = {

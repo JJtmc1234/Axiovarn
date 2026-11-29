@@ -510,6 +510,69 @@ static void t_space(void)
 }
 
 /* Randomized single-file test against a flat byte model. */
+static void t_fallocate(void)
+{
+    const uint64_t P = TMPFS_PAGE_SIZE;
+    tmpfs_fs *fs = newfs(6 * P);
+    tmpfs_node *root = tmpfs_root(fs), *f, *d;
+    tmpfs_statbuf st;
+    EQ(tmpfs_create(root, "f", 0644, &f), 0);
+    EQ(tmpfs_mkdir(root, "d", 0755, &d), 0);
+    EQ(tmpfs_fallocate(d, 0, 0, P), -TMPFS_EISDIR);
+    EQ(tmpfs_fallocate(f, 0, 0, 0), -TMPFS_EINVAL);
+    EQ(tmpfs_fallocate(f, 0, 100, 2 * P), 0);                 /* pages 0..2 (offset 100 spills into a third) */
+    tmpfs_stat(f, &st);
+    EQ(st.size, 100 + 2 * P);
+    EQ(tmpfs_used_pages(fs), 3);
+    EQ(tmpfs_fallocate(f, 0, 0, P), 0);                       /* already allocated: no change */
+    EQ(tmpfs_used_pages(fs), 3);
+    EQ(tmpfs_fallocate(f, 1, 3 * P, P), 0);                   /* KEEP_SIZE */
+    tmpfs_stat(f, &st);
+    EQ(st.size, 100 + 2 * P);
+    EQ(tmpfs_used_pages(fs), 4);
+    /* data written into preallocated pages needs no space and survives */
+    char b[4];
+    EQ(tmpfs_write(f, 3 * P, "abc", 3), 3);
+    EQ(tmpfs_used_pages(fs), 4);
+    EQ(tmpfs_read(f, 3 * P, b, 3), 3);                        /* the write extended the size past the KEEP_SIZE area */
+    EQ(memcmp(b, "abc", 3), 0);
+    EQ(tmpfs_read(f, 150, b, 4), 4);
+    EQ(b[0] == 0 && b[3] == 0, 1);
+    /* all or nothing: 6-page limit, 4 used; 3 more pages do not fit */
+    EQ(tmpfs_fallocate(f, 0, 4 * P, 3 * P), -TMPFS_ENOSPC);
+    EQ(tmpfs_used_pages(fs), 4);
+    tmpfs_stat(f, &st);
+    EQ(st.size, 3 * P + 3);                                   /* unchanged by the failure */
+    EQ(tmpfs_fallocate(f, 0, 4 * P, 2 * P), 0);               /* exactly the remaining 2 */
+    EQ(tmpfs_used_pages(fs), 6);
+    EQ(tmpfs_fallocate(f, 0, 6 * P, 1), -TMPFS_ENOSPC);
+    EQ(tmpfs_fallocate(f, 0, 1ULL << 40, 1), -TMPFS_EFBIG);
+    EQ(tmpfs_truncate(f, 0), 0);
+    EQ(tmpfs_used_pages(fs), 0);
+    /* an allocation failure after some pages were obtained leaves the file untouched */
+    for (long k = 0; k < 6; k++) {
+        host_fail_after = k;
+        int r = tmpfs_fallocate(f, 0, 0, 4 * P);
+        host_fail_after = -1;
+        if (r == 0) {
+            EQ(tmpfs_used_pages(fs), 4);
+            EQ(tmpfs_truncate(f, 0), 0);
+            EQ(tmpfs_used_pages(fs), 0);
+            continue;
+        }
+        EQ(r, -TMPFS_ENOMEM);
+        EQ(tmpfs_used_pages(fs), 0);
+        tmpfs_stat(f, &st);
+        EQ(st.size, 0);
+    }
+    tmpfs_release(f);
+    tmpfs_release(d);
+    EQ(tmpfs_unlink(root, "f"), 0);
+    EQ(tmpfs_rmdir(root, "d"), 0);
+    EQ(tmpfs_used_pages(fs), 0);
+    tmpfs_destroy_fs(fs);
+}
+
 static void t_model(void)
 {
     enum { MAX = 40000 };
@@ -603,7 +666,7 @@ int main(void)
     struct { const char *name; void (*fn)(void); } tests[] = {
         { "read/write/sparse", t_rw }, { "truncate", t_truncate }, { "directories", t_dirs },
         { "timestamps", t_times }, { "mknod", t_mknod }, { "names", t_names }, { "links+symlinks", t_links }, { "unlink while open", t_unlink_open },
-        { "rename", t_rename }, { "readdir cookies", t_readdir }, { "space limit", t_space },
+        { "rename", t_rename }, { "readdir cookies", t_readdir }, { "space limit", t_space }, { "fallocate", t_fallocate },
         { "random model", t_model }, { "oom injection", t_oom },
     };
     for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {

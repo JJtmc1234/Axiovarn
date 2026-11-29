@@ -14,7 +14,7 @@ void ax_log(int l, const char *f, ...) { (void)l; (void)f; }
 void ax_panic(const char *f, ...)
 {
     va_list a; va_start(a, f); fprintf(stderr, "PANIC: "); vfprintf(stderr, f, a); va_end(a);
-    fputc('\n', stderr); abort();
+    fputc('\n', stderr); exit(1);
 }
 #define EQ(a, b) do { long long _a = (long long)(a), _b = (long long)(b); checks++; \
     if (_a != _b) { failures++; printf("  FAIL line %d: %s == %lld, want %lld\n", __LINE__, #a, _a, _b); } } while (0)
