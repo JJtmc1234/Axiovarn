@@ -18,12 +18,14 @@ static const char *tsc_src = "none";
 static int tsc_inv;
 /* Synthetic clock for when no TSC frequency is known (before ax_clock_init or after a failed one):
  * each ax_refclk_ns() call advances it by SOFT_STEP_NS, each delay by its length. It is NOT real
- * time, only guarantees that bounded waits built on ax_refclk_ns() terminate. Not SMP-safe (BSP
- * boot code only). When the TSC is calibrated, real time continues from the synthetic value. */
+ * time, only guarantees that bounded waits built on ax_refclk_ns() terminate. Updated with relaxed
+ * atomic adds, so concurrent callers on several CPUs never lose a step (each add is one atomic
+ * RMW; only the total matters, no ordering against other memory is needed). When the TSC is
+ * calibrated, real time continues from the synthetic value. */
 static uint64_t soft_ns;
 static uint64_t ns_offset;
 
-uint64_t ax_tsc_hz(void) { return tsc_freq; }
+uint64_t ax_tsc_hz(void) { return __atomic_load_n(&tsc_freq, __ATOMIC_ACQUIRE); }
 int ax_tsc_invariant(void) { return tsc_inv; }
 uint64_t ax_tsc_read(void) { return rc_rdtsc(); }
 const char *ax_tsc_source(void) { return tsc_src; }
@@ -93,8 +95,17 @@ static int agrees(uint64_t a, uint64_t b)
 	return d * 100u <= b * AGREE_PCT;
 }
 
+#define COMPILER_BARRIER() __asm__ __volatile__("" ::: "memory")
+
+/* Idempotent: once a calibration succeeded, later calls return 0 and change nothing (the clock
+ * must not be rebased, or it would run backwards). tsc_freq != 0 is the "calibrated" flag, so a
+ * failed first call (tsc_freq still 0) can be retried. tsc_freq is published LAST, after
+ * ns_offset, tsc_base and tsc_src, so a reader that sees a nonzero tsc_freq (NMI, panic path,
+ * another CPU) also sees the matching base. */
 int ax_clock_init(void)
 {
+	if (__atomic_load_n(&tsc_freq, __ATOMIC_ACQUIRE))
+		return 0;
 	uint32_t a, b, c, d, maxleaf;
 	rc_cpuid(0, 0, &maxleaf, &b, &c, &d);
 	rc_cpuid(0x80000000u, 0, &a, &b, &c, &d);
@@ -128,39 +139,44 @@ int ax_clock_init(void)
 		meas_src = "pit";
 	}
 
+	uint64_t freq;
+	const char *src;
 	if (cpuid_hz && (!meas || agrees(cpuid_hz, meas))) {
-		tsc_freq = cpuid_hz;
-		tsc_src = cpuid_src;
+		freq = cpuid_hz;
+		src = cpuid_src;
 	} else if (meas) {
 		if (cpuid_hz)
 			ax_log(AX_LOG_WARN, "tsc: %s says %lu Hz but %s measured %lu Hz, using measured",
 			       cpuid_src, (unsigned long)cpuid_hz, meas_src, (unsigned long)meas);
-		tsc_freq = meas;
-		tsc_src = meas_src;
+		freq = meas;
+		src = meas_src;
 	} else {
-		/* Keep any earlier good calibration; on a first failure tsc_freq is already 0. */
+		/* tsc_freq is 0 here (a calibrated clock returned at the top), so a retry is allowed. */
 		ax_log(AX_LOG_ERR, "tsc: no usable frequency source");
 		return -1;
 	}
-	ns_offset = soft_ns;               /* never go backwards when real time takes over */
+	ns_offset = __atomic_load_n(&soft_ns, __ATOMIC_RELAXED);   /* never go backwards at takeover */
 	tsc_base = rc_rdtsc();
-	ax_log(AX_LOG_INFO, "tsc: %lu Hz via %s, invariant=%d", (unsigned long)tsc_freq, tsc_src, tsc_inv);
+	tsc_src = src;
+	COMPILER_BARRIER();
+	__atomic_store_n(&tsc_freq, freq, __ATOMIC_RELEASE);       /* publish last */
+	ax_log(AX_LOG_INFO, "tsc: %lu Hz via %s, invariant=%d", (unsigned long)freq, src, tsc_inv);
 	return 0;
 }
 
 uint64_t ax_refclk_ns(void)
 {
-	if (!tsc_freq) {
-		soft_ns += SOFT_STEP_NS;
-		return soft_ns;
-	}
-	return ns_offset + ax_cycles_to_ns(rc_rdtsc() - tsc_base, tsc_freq);
+	uint64_t hz = __atomic_load_n(&tsc_freq, __ATOMIC_ACQUIRE);
+	if (!hz)
+		return __atomic_add_fetch(&soft_ns, SOFT_STEP_NS, __ATOMIC_RELAXED);
+	return ns_offset + ax_cycles_to_ns(rc_rdtsc() - tsc_base, hz);
 }
 
 void ax_refclk_delay_us(uint32_t us)
 {
-	if (tsc_freq) {
-		uint64_t end = rc_rdtsc() + ax_tsc_hz_from_ticks(us, 1000000u, tsc_freq);
+	uint64_t hz = __atomic_load_n(&tsc_freq, __ATOMIC_ACQUIRE);
+	if (hz) {
+		uint64_t end = rc_rdtsc() + ax_tsc_hz_from_ticks(us, 1000000u, hz);
 		while ((int64_t)(rc_rdtsc() - end) < 0)
 			rc_pause();
 		return;
@@ -172,7 +188,7 @@ void ax_refclk_delay_us(uint32_t us)
 			break;                      /* no working PIT: give up waiting for real */
 		us -= n;
 	}
-	soft_ns += (uint64_t)us_total * 1000u;   /* keep the synthetic clock consistent with the request */
+	__atomic_add_fetch(&soft_ns, (uint64_t)us_total * 1000u, __ATOMIC_RELAXED);   /* keep the synthetic clock consistent with the request */
 }
 
 #ifdef AX_REFCLK_HOST_TEST
