@@ -97,6 +97,53 @@ class T(unittest.TestCase):
             self.assertEqual(E.suspected_firmware_hang(case, "", d),
                              "suspected_firmware_hang rip=0xef57a03")
 
+    # Shapes of the five real hangs: BdsDxe/Limine text of 330..2400 B, RIP in OVMF, HLT=0.
+    BDS = "BdsDxe: loading Boot0002 \"UEFI Limine\"\nBdsDxe: starting Boot0002 \"UEFI Limine\"\n"
+    LIMINE = "limine: Loading executable `boot():/boot/kernel`...\n"
+
+    def hang(self, serial, rip_lines, rc=124, firmware="uefi", banner="Axiovarn kernel booted"):
+        case = types.SimpleNamespace(name="c", timeout=5, expect_suites=[], expect_banner=banner,
+                                     firmware=firmware)
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "serial.log"), "w") as f:
+                f.write(serial)
+            if rip_lines is not None:
+                with open(os.path.join(d, "regs.txt"), "w") as f:
+                    f.write("".join("=== cpu %d ===\n\nCPU#%d\nRIP=%s RFL=00000246 [---Z-P-] "
+                                    "CPL=0 II=0 A20=1 SMM=0 HLT=0\n" % (i, i, r)
+                                    for i, r in enumerate(rip_lines)))
+            jr = types.SimpleNamespace(returncode=rc, run_dir=d, start=0, end=1, error="")
+            return E.judge_case(case, jr, axv_parse.parse)
+
+    def test_firmware_hang_rip_rule_catches_real_shapes(self):
+        for serial in (self.BDS * 2, self.BDS * 2 + self.LIMINE * 20, "x" * 2400):
+            for rip in ("000000000ef57a03", "000000000ef24a03", "000000000ef2482d",
+                        "000000000ef5782d"):
+                r = self.hang(serial, [rip])
+                self.assertEqual((r["outcome"], r["note"]),
+                                 ("timeout", "suspected_firmware_hang rip=0x" + rip.lstrip("0")), r)
+
+    def test_firmware_hang_multi_cpu_all_in_firmware(self):
+        r = self.hang(self.BDS, ["000000000ef24a03", "000000000ef2482d"])
+        self.assertEqual(r["note"], "suspected_firmware_hang rip=0xef24a03")
+
+    def test_kernel_higher_half_rip_is_not_firmware_hang(self):
+        for rips in (["ffffffff80101234"], ["000000000ef24a03", "ffff800000012345"]):
+            r = self.hang(self.BDS + self.LIMINE, rips)
+            self.assertEqual((r["outcome"], r["note"]), ("timeout", None), r)
+
+    def test_firmware_hang_rule_negatives(self):
+        fw = ["000000000ef57a03"]
+        self.assertIsNone(self.hang(self.BDS, fw, firmware="bios")["note"])       # BIOS
+        self.assertIsNone(self.hang(self.BDS + "AXV-TEST BEGIN boot\n", fw)["note"])  # guest ran
+        self.assertEqual(self.hang(self.BDS + "Axiovarn kernel booted\n", fw)["outcome"], "pass")
+        # rc 126 / 0 are never relabelled as hangs
+        self.assertIsNone(self.hang(self.BDS, fw, rc=126)["note"])
+
+    def test_firmware_hang_fallback_without_regs(self):
+        self.assertEqual(self.hang("", None)["note"], "suspected_firmware_hang")
+        self.assertIsNone(self.hang(self.BDS * 4 + "x" * 300, None)["note"])
+
     def test_no_expectations_is_harness_error(self):
         case = types.SimpleNamespace(name="c", timeout=5, expect_suites=[], expect_banner=None,
                                      image="x", accel="auto", memory="256M", smp=1)

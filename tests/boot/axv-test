@@ -303,25 +303,39 @@ def _judge_underlying(case, jr, parse, text):
     return _verdict(case, ok, reason, smoke, None, kw)
 
 
+KERNEL_HALF = 0xffff800000000000   # kernel higher half: RIP at or above this is the kernel
+
+
+def _rips(run_dir):
+    """RIP values (ints) from the QEMU register dump regs.txt, one per CPU; [] if none."""
+    try:
+        with open(os.path.join(run_dir, "regs.txt"), errors="replace") as f:
+            return [int(m, 16) for m in re.findall(r"\bRIP=([0-9a-fA-F]+)", f.read())]
+    except (OSError, ValueError):
+        return []
+
+
 def suspected_firmware_hang(case, text, run_dir):
-    """Note for a UEFI timeout where the guest never got past the firmware:
-    no banner and (after stripping escapes) under ~200 bytes with no Limine text.
-    Informational only; the outcome stays TIMEOUT."""
+    """Note for a UEFI timeout (the caller guarantees rc 124) where the guest never
+    got to the kernel: no banner, no AXV-TEST output, and the registers dump
+    (regs.txt) shows every CPU running below the kernel's higher half, i.e. inside
+    firmware (seen: OVMF RIP 0xef57a03, 0xef24a03, ...). A RIP in the higher half
+    is a kernel hang: no note. Without regs.txt, fall back to a tiny serial log
+    (< 200 B after stripping escapes, no Limine text). Informational only; the
+    outcome stays TIMEOUT."""
     fw = getattr(case, "firmware", None) or os.environ.get("AXV_FIRMWARE") or "uefi"
     clean = strip_ansi(text)
     banner = getattr(case, "expect_banner", None)
-    if fw != "uefi" or len(clean.strip()) >= 200 or "limine" in clean.lower() \
-            or (banner and banner in clean):
+    if fw != "uefi" or "AXV-TEST" in clean or (banner and banner in clean):
         return None
-    note = "suspected_firmware_hang"
-    try:
-        with open(os.path.join(run_dir, "regs.txt"), errors="replace") as f:
-            m = re.search(r"RIP=([0-9a-fA-F]+)", f.read())
-        if m:
-            note += " rip=0x%s" % m.group(1).lstrip("0")
-    except OSError:
-        pass
-    return note
+    rips = _rips(run_dir)
+    if rips:
+        if any(r >= KERNEL_HALF for r in rips):
+            return None
+        return "suspected_firmware_hang rip=0x%x" % rips[0]
+    if len(clean.strip()) >= 200 or "limine" in clean.lower():
+        return None
+    return "suspected_firmware_hang"
 
 
 def _child_exit(run_dir):
