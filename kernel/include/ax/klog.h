@@ -28,7 +28,9 @@ int ax_snprintk(char *buf, usize n, const char *fmt, ...) AX_PRINTF(3, 4);
 void klog_init(void);
 /* Nonzero once klog_init has run (ax_log falls back to the plain sink before that). */
 int klog_ready(void);
-/* Register a monotonic nanosecond clock. Until then ts is 0. */
+/* Register a monotonic nanosecond clock. x86_64 default: ax_refclk_ns (set in klog_init), an ordering
+ * stamp that is synthetic until ax_clock_init and not wall time. Other arches: ts stays 0 until set.
+ * See docs/klog-clock-wiring.md. */
 void klog_set_clock(u64 (*now_ns)(void));
 
 /* Store a record and echo "[LEVEL] msg\n" to the console if lvl <= console level. */
