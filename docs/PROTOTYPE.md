@@ -4,7 +4,7 @@
 Goal (CEO directive): an interactive Axiovarn in QEMU: bootable ISO, shell on the serial console, keyboard and serial input, ring 3, root filesystem, executable loading, basic Unix commands, process creation, persistent storage where ready. This file is the single source for the gate wording and marker strings. A gate that does not exist yet is SKIP (gate runner exit 10), never PASS.
 
 ## Marker convention
-Each check prints `AXV-TEST PASS proto.<m>.<name>` or `AXV-TEST FAIL proto.<m>.<name>` on the serial console. Each milestone ends with `AXV-TEST END proto.<m> pass=<P> fail=<F> skip=<S>`. The guest exits 33 on pass and 35 on fail (existing harness contract). The gate runner reads the serial log only; it never trusts a marker it did not read from the guest. Every gate needs a negative control that must FAIL (broken image, missing file, wrong expected text).
+Each milestone starts with `AXV-TEST BEGIN proto.<m>` (exactly one per suite; axv_parse counts cases only between BEGIN and END). Each check prints `AXV-TEST PASS proto.<m>.<name>` or `AXV-TEST FAIL proto.<m>.<name>` on the serial console. Each milestone ends with `AXV-TEST END proto.<m> pass=<P> fail=<F> skip=<S>`. The guest exits 33 on pass and 35 on fail (existing harness contract). The gate runner reads the serial log only; it never trusts a marker it did not read from the guest. Every gate needs a negative control that must FAIL (broken image, missing file, wrong expected text).
 
 ## Milestones
 | ID | What the guest does | Required markers | Owner |
