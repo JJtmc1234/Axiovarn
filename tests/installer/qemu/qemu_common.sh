@@ -16,7 +16,6 @@
 #   qc_expect_not_exit BAD GOT   0 only if GOT != BAD and GOT is not 124 (a hang is not a clean negative control).
 #   qc_log_has LOG REGEX         0 if the serial log matches REGEX.
 
-QC_ID=${QC_ID:-L09-W06}
 QC_BASE=${QC_BASE:-${AXV_SCRATCH:-${AXIOVARN_SCRATCH:-$HOME/.cache/axiovarn/scratch}}}
 QEMU=${QEMU:-qemu-system-x86_64}
 QC_SCRATCH=

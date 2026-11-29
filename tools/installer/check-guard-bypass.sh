@@ -94,7 +94,7 @@ selftest() {
   [ $drc -eq 1 ] || { echo "selftest: dumpscan expected rc 1, got $drc"; fail=1; }
   for must in bad_plain.c bad_comment.c bad_ctypes.py bad_ctypes_comment.py bad_prod_noget.py bad_prod_late.py other/linked.c; do echo "$dout" | rg -q "$must" || { echo "selftest: dumpscan missed $must"; fail=1; }; done
   for mustnot in good_ctor.c nodump.c unit/linked.c inc.c good_ctypes.py good_helper.py good_libc_only.py good_prod.py plain.py; do echo "$dout" | rg -q "/$mustnot:" && { echo "selftest: dumpscan false positive $mustnot"; fail=1; }; done
-  rm -f "$u/bad_ctypes.py" "$u/bad_ctypes_comment.py" "$d/tools/installer/bad_prod_noget.py" "$d/tools/installer/bad_prod_late.py"; rm -rf "$d/tests/installer/other"
+  rm -f "$u/bad_ctypes.py" "$u/bad_ctypes_comment.py" "$d/tools/installer/bad_prod_noget.py" "$d/tools/installer/bad_prod_late.py"; rm -rf "$t/dump/tests/installer/other"
   dumpscan "$d" >/dev/null || { echo "selftest: dumpscan fails on an all-good tree"; fail=1; }
   [ $fail -eq 0 ] && echo "selftest: ok (host-tested)"; exit $fail
 }
