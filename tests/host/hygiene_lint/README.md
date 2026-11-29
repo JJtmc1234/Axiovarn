@@ -1,4 +1,5 @@
 Hygiene lint (rule: scripts never `rm -rf` a path they did not create; no per-agent default dirs). Run: `sh tests/host/hygiene_lint/lint.sh` (run-all runs it via run.sh).
+Home-path rule: `sh tests/host/hygiene_lint/homepath.sh` fails on any /home/<name>, /Users/<name> or C:\Users\<name> whose name is not a listed fake (user, someone, u, alice, bob, example, nobody, zz-fake-user, Public, Default); run.sh runs it with fixtures hp_bad_*/hp_good_*. the lint fixtures are not scanned (agents/ is).
 allowlist.txt is keyed by path + class + hash of the matched line (not the line number), so line shifts never turn it red; a hit not listed fails, a listed entry that no longer matches is only a WARN.
 After merging fix branches or edits by other owners run `sh tests/host/hygiene_lint/lint.sh --regen`, review any entry marked NEW (set KNOWN/SAFE, owner, reason) and commit allowlist.txt.
 

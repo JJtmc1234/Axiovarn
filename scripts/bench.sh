@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # usage: bench.sh TERM N   (TERM is foot or alacritty, N agents from the registry, first N rows)
-term=$1; n=$2; root=/home/jj/Projects/Prometheus
+term=$1; n=$2; root=$HOME/Projects/Prometheus
 cpu() { # whole-machine busy percent over 20s
   read -r _ a1 b1 c1 d1 e1 f1 g1 h1 _ < /proc/stat; sleep 20; read -r _ a2 b2 c2 d2 e2 f2 g2 h2 _ < /proc/stat
   t1=$((a1+b1+c1+d1+e1+f1+g1+h1)); t2=$((a2+b2+c2+d2+e2+f2+g2+h2)); i1=$((d1+e1)); i2=$((d2+e2))

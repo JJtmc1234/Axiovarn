@@ -4,7 +4,7 @@
 # Reads agents/SESSIONS.tsv. Resumes the saved Claude session if there is one, else starts fresh.
 set -euo pipefail
 id=$1; term=${2:-foot}
-root=/home/jj/Projects/Prometheus
+root=$HOME/Projects/Prometheus
 IFS=$'\t' read -r _ sid wt ws < <(awk -F'\t' -v i="$id" '$1==i' "$root/agents/SESSIONS.tsv")
 [ -n "${wt:-}" ] || { echo "no registry row for $id" >&2; exit 1; }
 [ -d "$wt" ] || git -C "$root" worktree add -q -b "agent/$id" "$wt" main
