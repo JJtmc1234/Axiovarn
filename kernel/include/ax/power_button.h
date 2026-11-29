@@ -72,6 +72,11 @@ int  ax_power_button_storm(void);                      /* 1 if the SCI was maske
  * Returns 0 in SCI mode, 1 in POLL mode (IRQ route failed: call ax_power_button_poll() periodically),
  * negative AX_PB_E_* on failure. */
 int  ax_power_button_init(const struct ax_pwrbtn_cfg *cfg);
+/* kmain entry (power_button_start.c, built only with -DAX_ARCH_ENABLE_INTERRUPTS=1): ax_fadt_load, config,
+ * handler (logs "power: button event", never shuts down), ax_power_button_init. Call after ax_power_init().
+ * Prints exactly one line: "power: ready for button" on SCI mode (returns 0); a "power: button ..." failure line
+ * otherwise (returns the FADT or AX_PB_E_* error, or 1 in POLL mode). Never panics. */
+int  ax_power_button_start(void);
 /* Thread context. Same code as the SCI handler. Returns 1 if a press was seen. */
 int  ax_power_button_poll(void);
 
