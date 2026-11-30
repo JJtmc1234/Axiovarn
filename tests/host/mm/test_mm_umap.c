@@ -39,7 +39,7 @@ uint64_t ax_pte_cache_bits(enum ax_cache_type t, bool large)
 }
 /* W04's standalone pmm.c does not define the HHDM helper that mm-int adds; weak so either pmm.c links. */
 __attribute__((weak)) void *ax_phys_to_virt(uint64_t p) { return fake_p2v(p); }
-static unsigned flushes; static uint64_t last_flush __attribute__((unused));
+static unsigned flushes __attribute__((unused)); static uint64_t last_flush __attribute__((unused));
 void ax_tlb_flush_page(uint64_t v) { flushes++; last_flush = v; }
 
 struct ax_aspace { uint64_t root; };
