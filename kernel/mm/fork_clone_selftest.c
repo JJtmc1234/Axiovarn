@@ -100,8 +100,12 @@ __asm__(
 	".popsection\n");
 extern const uint8_t ax_fc_start[], ax_fc_end[];
 
-struct report { uint64_t cs, data, huge, brk, mmap, stack, shared; int seen; };
+struct report { uint64_t cs, data, huge, brk, mmap, stack, shared; int seen; uint64_t arg[6]; };
 static struct report rep;
+#ifdef FC_HAVE_UVM
+static struct ax_aspace *cur_as;            /* the "process" whose brk/mmap/munmap the test hook serves */
+static struct ax_uvm_state *cur_st;
+#endif
 static void *jb[5];
 static uint8_t kstack[16384] __attribute__((aligned(16)));
 
@@ -110,21 +114,71 @@ static ax_sysret_t hook(ax_syscall_frame_t *f)
 	if (f->nr == SYS_REPORT) {
 		rep.cs = f->arg[2]; rep.data = f->arg[0]; rep.huge = f->arg[1]; rep.brk = f->arg[3];
 		rep.mmap = f->arg[4]; rep.stack = f->arg[5]; rep.shared = f->rbx; rep.seen = 1;
+		for (int i = 0; i < 6; i++) rep.arg[i] = f->arg[i];
 		ax_aspace_switch(ax_aspace_kernel());      /* back to the kernel space before touching test state */
 		__builtin_longjmp(jb, 1);
 	}
+#ifdef FC_HAVE_UVM
+	/* Linux numbers, served by this TEST hook straight into ax_uvm_* for the current "process" (not the real dispatcher). */
+	if (f->nr == 12) return (ax_sysret_t)ax_uvm_brk(cur_st, cur_as, f->arg[0]);
+	if (f->nr == 9) return (ax_sysret_t)ax_uvm_mmap(cur_st, cur_as, f->arg[0], f->arg[1], f->arg[2], f->arg[3]);
+	if (f->nr == 11) return (ax_sysret_t)ax_uvm_munmap(cur_st, cur_as, f->arg[0], f->arg[1]);
+#endif
 	return -38;
 }
 
 /* Run the program in `as` until it reports. Returns with the kernel space loaded. */
-static __attribute__((noinline)) void run_ring3(struct ax_aspace *as)
+static __attribute__((noinline)) void run_ring3_sp(struct ax_aspace *as, uint64_t sp)
 {
 	rep.seen = 0;
 	if (__builtin_setjmp(jb) == 0) {
 		ax_aspace_switch(as);
-		ax_enter_user(TEXT_VA, STACK_VA + PG);
+		ax_enter_user(TEXT_VA, sp);
 	}
 }
+static void run_ring3(struct ax_aspace *as) { run_ring3_sp(as, STACK_VA + PG); }
+
+
+#ifdef FC_HAVE_UVM
+/* Chain program (mode word at 0x401000: 0 setup, 1 child, 2 parent verify; kernel puts b0 at 0x401008 and the mmap address at 0x401010).
+ * mode 0 (parent): brk +2 pages and mmap 2 pages through REAL syscalls, fill both with address-derived patterns, report b0, m, new brk.
+ * mode 1 (child): read first/last qwords of the copied pages, overwrite the first qword of both, munmap the mmap region, shrink brk by a page, report.
+ * mode 2 (parent): read the same words again, report (nothing is written). */
+__asm__(
+	".pushsection .rodata\n"
+	".global ax_ch_start\n.global ax_ch_end\n"
+	"ax_ch_start:\n"
+	"	movq 0x401000, %rax\n"
+	"	cmpq $1, %rax\n	je 10f\n"
+	"	cmpq $2, %rax\n	je 20f\n"
+	"	xorl %edi, %edi\n	movl $12, %eax\n	syscall\n"
+	"	movq %rax, %r14\n"
+	"	leaq 0x2000(%r14), %rdi\n	movl $12, %eax\n	syscall\n"
+	"	movq %rax, %r13\n"
+	"	movl $9, %eax\n	xorl %edi, %edi\n	movl $0x2000, %esi\n	movl $3, %edx\n	movl $0x22, %r10d\n"
+	"	movq $-1, %r8\n	xorl %r9d, %r9d\n	syscall\n"
+	"	movq %rax, %r15\n"
+	"	movabsq $0x9E3779B97F4A7C15, %rdx\n"
+	"	movq %r14, %rdi\n	leaq 0x2000(%r14), %rcx\n"
+	"1:	movq %rdi, %rax\n	xorq %rdx, %rax\n	movq %rax, (%rdi)\n	addq $8, %rdi\n	cmpq %rcx, %rdi\n	jb 1b\n"
+	"	movq %r15, %rdi\n	leaq 0x2000(%r15), %rcx\n"
+	"2:	movq %rdi, %rax\n	xorq %rdx, %rax\n	notq %rax\n	movq %rax, (%rdi)\n	addq $8, %rdi\n	cmpq %rcx, %rdi\n	jb 2b\n"
+	"	movq %r14, %rdi\n	movq %r15, %rsi\n	movq %r13, %rdx\n	movl $0x4f4, %eax\n	syscall\n	ud2\n"
+	"10:	movq 0x401008, %r14\n	movq 0x401010, %r15\n"
+	"	movq (%r14), %rbx\n	movq (%r15), %rbp\n	movq 0x1000(%r14), %r13\n	movq 0x1ff8(%r15), %r12\n"
+	"	movabsq $0xC1C1C1C1C1C1C1C1, %rax\n	movq %rax, (%r14)\n	movq %rax, (%r15)\n"
+	"	movq %r15, %rdi\n	movl $0x2000, %esi\n	movl $11, %eax\n	syscall\n"
+	"	movq %rax, %r10\n"
+	"	leaq 0x1000(%r14), %rdi\n	movl $12, %eax\n	syscall\n"
+	"	movq %rax, %r8\n	movq %r12, %r9\n"
+	"	movq %rbx, %rdi\n	movq %rbp, %rsi\n	movq %r13, %rdx\n	movl $0x4f4, %eax\n	syscall\n	ud2\n"
+	"20:	movq 0x401008, %r14\n	movq 0x401010, %r15\n"
+	"	movq (%r14), %rdi\n	movq (%r15), %rsi\n	movq 0x1000(%r14), %rdx\n	movq 0x1ff8(%r15), %r10\n"
+	"	xorl %r8d, %r8d\n	xorl %r9d, %r9d\n	movl $0x4f4, %eax\n	syscall\n	ud2\n"
+	"ax_ch_end:\n"
+	".popsection\n");
+extern const uint8_t ax_ch_start[], ax_ch_end[];
+#endif
 
 /* ---- helpers ---- */
 static uint8_t *alias(struct ax_aspace *as, uint64_t va)
@@ -348,7 +402,7 @@ static void uvm_fork_test(void)
 	group_bad = 0;
 	struct ax_aspace *P = ax_aspace_new();
 	struct ax_uvm_state ps, cs;
-	if (!P) { chk("uvm_parent_built", 0); group_end("fork_uvm_state"); return; }
+	if (!P) { chk("uvm_parent_built", 0); group_end("fork_uvm_bookkeeping"); return; }
 	{ struct ax_aspace *w = ax_aspace_clone(P); if (w) ax_aspace_destroy(w); }   /* warm */
 	uint64_t f0 = free_total();
 	ax_uvm_init(&ps, 0x410000ull);
@@ -356,7 +410,7 @@ static void uvm_fork_test(void)
 	chk("uvm_parent_brk_grown", brk0 == 0x410000ull + 2 * PG + 100);
 	int64_t pm = ax_uvm_mmap(&ps, P, 0, 3 * PG, AX_PROT_READ | AX_PROT_WRITE, AX_MAP_PRIVATE | AX_MAP_ANONYMOUS);
 	chk("uvm_parent_mmap_ok", pm > 0 && !AX_IS_ERR(pm));
-	if (pm <= 0) { ax_aspace_destroy(P); group_end("fork_uvm_state"); return; }
+	if (pm <= 0) { ax_aspace_destroy(P); group_end("fork_uvm_bookkeeping"); return; }
 	fill(alias(P, 0x410000ull), PG, 41); fill(alias(P, 0x411000ull), PG, 42);
 	for (int i = 0; i < 3; i++) fill(alias(P, (uint64_t)pm + i * PG), PG, (uint8_t)(50 + i));
 	uint8_t keep_brk[PG], keep_mm[PG];
@@ -364,7 +418,7 @@ static void uvm_fork_test(void)
 
 	struct ax_aspace *C = ax_aspace_clone(P);
 	chk("uvm_clone_ok", C != 0);
-	if (!C) { ax_aspace_destroy(P); group_end("fork_uvm_state"); return; }
+	if (!C) { ax_aspace_destroy(P); group_end("fork_uvm_bookkeeping"); return; }
 	ax_uvm_fork(&cs, &ps);
 	int same = cs.brk_start == ps.brk_start && cs.brk_cur == ps.brk_cur && cs.mmap_cursor == ps.mmap_cursor && cs.nregions == ps.nregions;
 	for (uint32_t i = 0; same && i < ps.nregions; i++)
@@ -405,7 +459,75 @@ static void uvm_fork_test(void)
 	ax_aspace_destroy(P);
 	chk("uvm_destroy_both_returns_to_baseline", free_total() == f0 + 1 /* f0 was taken with the parent root already allocated */);
 	chk("uvm_no_bad_frees", ax_pmm_bad_frees() == 0);
-	group_end("fork_uvm_state");
+	group_end("fork_uvm_bookkeeping");
+}
+#endif
+
+
+#ifdef FC_HAVE_UVM
+#define CH_K 0x9E3779B97F4A7C15ull
+static void uvm_chain_test(void)
+{
+	group_bad = 0;
+	uint64_t fA = free_total();
+	struct ax_aspace *P = ax_aspace_new();
+	struct ax_uvm_state ps, cs;
+	if (!P || ax_map_alloc(P, TEXT_VA, PG, AX_MAP_USER | AX_MAP_EXEC) || ax_map_alloc(P, 0x401000ull, PG, AX_MAP_USER | AX_MAP_WRITE)) {
+		chk("uvm_chain_parent_built", 0); group_end("fork_uvm_chain"); return;
+	}
+	memcpy(alias(P, TEXT_VA), ax_ch_start, (size_t)(ax_ch_end - ax_ch_start));
+	ax_uvm_init(&ps, 0x402000ull);
+	cur_as = P; cur_st = &ps;
+	run_ring3_sp(P, 0x402000ull);                      /* mode 0: setup, through real brk/mmap syscalls */
+	uint64_t b0 = rep.arg[0], m = rep.arg[1];
+	chk("uvm_chain_parent_setup_reported", rep.seen == 1 && b0 == 0x402000ull && rep.arg[2] == b0 + 2 * PG && m != 0 && !(m & 0xfff) && !AX_IS_ERR((int64_t)m));
+	if (!rep.seen) { ax_aspace_destroy(P); group_end("fork_uvm_chain"); return; }
+	chk("uvm_chain_pattern_written_by_ring3", rd64(alias(P, b0)) == (b0 ^ CH_K) && rd64(alias(P, b0 + PG)) == ((b0 + PG) ^ CH_K) &&
+	    rd64(alias(P, m)) == ~(m ^ CH_K) && rd64(alias(P, m + 0x1ff8)) == ~((m + 0x1ff8) ^ CH_K));
+	static uint8_t snap[4][PG];
+	memcpy(snap[0], alias(P, b0), PG); memcpy(snap[1], alias(P, b0 + PG), PG);
+	memcpy(snap[2], alias(P, m), PG); memcpy(snap[3], alias(P, m + PG), PG);
+
+	struct ax_aspace *C = ax_aspace_clone(P);
+	chk("uvm_chain_clone_ok", C != 0);
+	if (!C) { ax_aspace_destroy(P); group_end("fork_uvm_chain"); return; }
+	ax_uvm_fork(&cs, &ps);
+	uint64_t pa, pc; int diff = 1, eq = 1;
+	const uint64_t va[4] = { b0, b0 + PG, m, m + PG };
+	for (int i = 0; i < 4; i++) {
+		diff &= ax_translate(P, va[i], &pa, 0) == 0 && ax_translate(C, va[i], &pc, 0) == 0 && pa != pc;
+		eq &= memcmp(alias(P, va[i]), alias(C, va[i]), PG) == 0;
+	}
+	chk("uvm_chain_clone_copies_brk_and_mmap_pages", diff && eq);
+	chk("uvm_chain_state_copied", cs.brk_cur == ps.brk_cur && cs.nregions == ps.nregions && ps.nregions == 1 && cs.regions[0].start == m);
+
+	wr64(alias(C, 0x401000ull), 1); wr64(alias(C, 0x401008ull), b0); wr64(alias(C, 0x401010ull), m);
+	uint64_t f_before_child = free_total();
+	cur_as = C; cur_st = &cs;
+	run_ring3_sp(C, 0x402000ull);                      /* mode 1: the child, in ring 3 */
+	chk("uvm_chain_child_saw_copies_at_clone_time", rep.seen == 1 && rep.arg[0] == (b0 ^ CH_K) && rep.arg[1] == ~(m ^ CH_K) &&
+	    rep.arg[2] == ((b0 + PG) ^ CH_K) && rep.arg[5] == ~((m + 0x1ff8) ^ CH_K));
+	chk("uvm_chain_child_munmap_and_brk_shrink_ok", rep.arg[3] == 0 && rep.arg[4] == b0 + PG);
+	chk("uvm_chain_child_state_changed", cs.nregions == 0 && cs.brk_cur == b0 + PG);
+	chk("uvm_chain_child_pages_gone", ax_translate(C, m, &pa, 0) == -2 && ax_translate(C, m + PG, &pa, 0) == -2 &&
+	    ax_translate(C, b0 + PG, &pa, 0) == -2 && ax_translate(C, b0, &pa, 0) == 0);
+	chk("uvm_chain_child_freed_exactly_3_frames", free_total() == f_before_child + 3);
+	chk("uvm_chain_child_wrote_its_own_brk_page", rd64(alias(C, b0)) == 0xC1C1C1C1C1C1C1C1ull);
+	chk("uvm_chain_parent_state_unchanged", ps.brk_cur == b0 + 2 * PG && ps.nregions == 1 && ps.regions[0].start == m);
+	chk("uvm_chain_parent_pages_unchanged_bytes", memcmp(alias(P, b0), snap[0], PG) == 0 && memcmp(alias(P, b0 + PG), snap[1], PG) == 0 &&
+	    memcmp(alias(P, m), snap[2], PG) == 0 && memcmp(alias(P, m + PG), snap[3], PG) == 0);
+
+	wr64(alias(P, 0x401000ull), 2); wr64(alias(P, 0x401008ull), b0); wr64(alias(P, 0x401010ull), m);
+	cur_as = P; cur_st = &ps;
+	run_ring3_sp(P, 0x402000ull);                      /* mode 2: the parent still sees ITS data from ring 3 */
+	chk("uvm_chain_parent_ring3_still_sees_its_data", rep.seen == 1 && rep.arg[0] == (b0 ^ CH_K) && rep.arg[1] == ~(m ^ CH_K) &&
+	    rep.arg[2] == ((b0 + PG) ^ CH_K) && rep.arg[3] == ~((m + 0x1ff8) ^ CH_K));
+	chk("uvm_chain_kernel_space_active", ax_aspace_current() == ax_aspace_kernel());
+	ax_aspace_destroy(C);
+	ax_aspace_destroy(P);
+	chk("uvm_chain_destroy_returns_to_baseline", free_total() == fA);
+	chk("uvm_chain_no_bad_frees", ax_pmm_bad_frees() == 0);
+	group_end("fork_uvm_chain");
 }
 #endif
 
@@ -488,6 +610,7 @@ void __wrap_kmain(void)
 	group_bad = 0;
 #ifdef FC_HAVE_UVM
 	uvm_fork_test();
+	uvm_chain_test();
 #endif
 	group_bad = 0;
 	oom_sweep(0, "oom_clone_fails_cleanly_then_succeeds", "oom_parent_untouched");
