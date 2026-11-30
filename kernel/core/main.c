@@ -13,6 +13,7 @@
 #include <ax/klog.h>
 #include <ax/pci.h>
 #include <ax/power.h>
+#include <ax/power_button.h>
 #include <ax/xhci.h>
 #include <ax/boot.h>
 #include <ax/boot_requests.h>
@@ -113,6 +114,16 @@ void kmain(void)
 	console_bringup();
 	ax_pci_init();                  /* T022 (L01): after mm bring-up (ECAM needs mapping, else legacy 0xCF8); never fatal */
 	(void)ax_power_init();            /* T031 (L01): FADT/S5 for shutdown+reboot (needs mm: maps the DSDT); one ax_power: line, never fatal */
+#ifdef AX_POWER_BUTTON_START   /* default OFF, run-time test of the ACPI power button (tests/boot/power-q35-run.sh button): arms the SCI, never shuts down */
+#if !defined(AX_ARCH_ENABLE_INTERRUPTS) || !AX_ARCH_ENABLE_INTERRUPTS
+#error "AX_POWER_BUTTON_START needs -DAX_ARCH_ENABLE_INTERRUPTS=1 (the SCI is routed through the I/O APIC)"
+#endif
+#if defined(AX_BOOT_TEST) || defined(AX_POWER_SELFTEST_MODE)
+#error "AX_POWER_BUTTON_START cannot be combined with AX_BOOT_TEST or AX_POWER_SELFTEST_MODE (their exit paths leave the CPU with interrupts off)"
+#endif
+	(void)ax_power_button_start();  /* after ax_power_init (else AX_PB_E_ACPI_MODE); one 'power:' line */
+	__asm__ volatile("sti" ::: "memory");   /* explicit and idempotent: presses are delivered while kmain idles in the hlt loop */
+#endif
 #ifdef AX_USERSPACE_BOOT  /* default OFF: runs /init from the initramfs and never returns */
 	userspace_boot();
 #endif
