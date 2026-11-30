@@ -61,10 +61,12 @@ static void console_bringup(void)
 static void userspace_boot(void)
 {
 	size_t mlen = 0, elen = 0;
-	const void *mod = ax_boot_module("/boot/initramfs.cpio.gz", &mlen);
+	const void *mod = ax_boot_module("/boot/initramfs.cpio", &mlen);
 	const void *elf = 0;
 	int r;
 
+	if (!mod && ax_boot_module("/boot/initramfs.cpio.gz", &mlen))
+		ax_panic("userspace: initramfs is gzip, the early reader needs a raw newc cpio");
 	if (!mod)
 		ax_panic("userspace: no initramfs module");
 	r = ax_mini_cpio_find(mod, mlen, "init", &elf, &elen);
