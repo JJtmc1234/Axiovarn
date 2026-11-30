@@ -90,7 +90,7 @@ int ax_map_alloc(struct ax_aspace *as, uint64_t virt, size_t len, uint32_t flags
 	last_flags = flags;
 	return 0;
 }
-int ax_unmap(struct ax_aspace *as, uint64_t virt, size_t len)
+int ax_unmap_user(struct ax_aspace *as, uint64_t virt, size_t len)
 {
 	unmap_calls++;
 	if (nulog < ULOG) { ulog[nulog].v = virt; ulog[nulog].l = len; nulog++; }

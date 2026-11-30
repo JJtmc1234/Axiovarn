@@ -83,7 +83,7 @@ try skip_rollback '		if (rc == 0) {
 try overlap_undetected 'return a < b + blen && b < a + alen;' 'return 0;'
 try brk_below_start '|| addr < s->brk_start ||' '||'
 try fork_no_region_copy '		child->regions[i] = parent->regions[i];' '		(void)i;'
-try brk_shrink_without_unmap 'if (ax_unmap(as, new_top, old_top - new_top) != 0)' 'if (0)'
+try brk_shrink_without_unmap 'if (ax_unmap_user(as, new_top, old_top - new_top) != 0)' 'if (0)'
 try nx_log_every_time '!__atomic_exchange_n(&nx_logged, 1, __ATOMIC_RELAXED)' '1'
 try munmap_loader_allowed '	if (sc.brk || sc.loader)
 		return -AX_EINVAL;
