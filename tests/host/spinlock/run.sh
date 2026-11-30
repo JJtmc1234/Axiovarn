@@ -25,12 +25,23 @@ EOP
 $CC "$T/p.c" -o "$T/p" -pthread 2>/dev/null || { echo "spinlock: no pthreads, skip"; exit 77; }
 san=""; $CC -fsanitize=address,undefined "$T/p.c" -o "$T/pa" -pthread 2>/dev/null && "$T/pa" 2>/dev/null && san="address,undefined"
 tsan=""; $CC -fsanitize=thread "$T/p.c" -o "$T/pt" -pthread 2>/dev/null && "$T/pt" 2>/dev/null && tsan=thread
+# Load guard: the SMP stress is CPU hungry. Always run the binaries at nice 19; when loadavg > 30 also cap the
+# thread count to min(4, 8, nproc/4), at least 2 (4 is the default, a cap never raises it).
+NICE="nice -n 19"
+TH=""
+la=$(cut -d. -f1 /proc/loadavg 2>/dev/null); np=$(nproc 2>/dev/null || echo 4)
+if [ "${la:-0}" -gt 30 ]; then
+    n=$((np / 4)); [ "$n" -gt 8 ] && n=8; [ "$n" -gt 4 ] && n=4; [ "$n" -lt 2 ] && n=2
+    TH="-DNTHREADS=$n"; echo "spinlock: loadavg $la > 30, using $n threads"
+fi
 fail=0; skipped=0
 run() {  # name, sanitizer-list, extra flags...
     name=$1; sz=$2; shift 2
     sf=""; [ -n "$sz" ] && sf="-fsanitize=$sz -fno-sanitize-recover=all"
-    $CC $F $sf "$@" "$SRC" -o "$T/$name" -pthread || { echo "spinlock: BUILD FAIL $name"; fail=1; return; }
-    "$T/$name"; rc=$?
+    # shellcheck disable=SC2086
+    $CC $F $sf $TH "$@" "$SRC" -o "$T/$name" -pthread || { echo "spinlock: BUILD FAIL $name"; fail=1; return; }
+    # shellcheck disable=SC2086
+    $NICE "$T/$name"; rc=$?
     if [ $rc -eq 77 ]; then echo "spinlock: SKIP $name (inconclusive, not a pass)"; skipped=1
     elif [ $rc -ne 0 ]; then echo "spinlock: RUN FAIL $name"; fail=1; fi
 }

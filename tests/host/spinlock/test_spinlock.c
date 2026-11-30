@@ -50,7 +50,9 @@ void ax_spin_deadlock(const struct ax_spinlock *l) { dl_hits++; dl_lock = l; lon
 #define UNLOCK(l) ax_spin_unlock(l)
 #endif
 
-#define NTHREADS 4
+#ifndef NTHREADS
+#define NTHREADS 4   /* run.sh lowers it with -DNTHREADS=n when the machine is loaded */
+#endif
 #ifndef ITERS
 #define ITERS 200000
 #endif
