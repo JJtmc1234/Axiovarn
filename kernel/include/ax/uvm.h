@@ -46,8 +46,9 @@
  *    mmap is atomic for non-FIXED: ax_map_alloc rolls back its own pages; state is updated only after it succeeded.
  *    FIXED over uvm regions cuts first: if the map then fails the state records the hole (regions[] and PTEs agree).
  *    brk shrink unmaps whole pages above the rounded new break (frames freed), so regrowth is zero filled.
- *    v1 LIMIT: freed holes are not reused and the cursor only moves down, so mmap/munmap loops exhaust the window
- *    (1 GiB below the top minus the brk gap). Reuse is T048b/c. The only global in uvm.c is the log-once flag for no-NX.
+ *    v1 LIMIT: freed holes are not reused and the cursor only moves down. The 1 GiB is only the gap kept free at the TOP
+ *    (stack reserve); the window is the whole user VA below the cursor down to the brk gap (~128 TiB, about 3e10 single-page
+ *    mmap/munmap pairs; measured by W11 in QEMU: 400000 pairs moved the cursor ~1.63 GB with no -ENOMEM). Reuse is T048b/c. The only global in uvm.c is the log-once flag for no-NX.
  *  - munmap: addr page aligned, len > 0 (else -AX_EINVAL), whole range inside the user range. Holes are fine (0, Linux).
  *    A range that touches the brk area or a loader mapping (a mapped page that uvm does not own) -> -AX_EINVAL and NOTHING
  *    is unmapped. Sub-ranges split a region; a split needs a free slot (-AX_ENOMEM, nothing done). Holes larger than
