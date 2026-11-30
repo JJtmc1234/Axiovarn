@@ -58,6 +58,7 @@ static void qemu_exit(int ok) { outb(0xf4, ok ? 0x10 : 0x11); for (;;) __asm__ v
 
 static int fails;
 static int group_bad;                  /* failures inside the current aggregate group */
+static int last_group_bad;             /* result of the group that ended last */
 static void chk(const char *name, int ok)
 {
 	printk("AXV-TEST %s uvm.%s\n", ok ? "PASS" : "FAIL", name);
@@ -67,6 +68,7 @@ static void group_end(const char *agg)
 {
 	printk("AXV-TEST %s uvm.%s\n", group_bad ? "FAIL" : "PASS", agg);
 	if (group_bad) fails++;
+	last_group_bad = group_bad;
 	group_bad = 0;
 }
 
@@ -270,6 +272,11 @@ static int run_main_test(void)
 		chk("child_data_writable_and_nx", (fd & AX_MAP_WRITE) && !(fd & AX_MAP_EXEC));
 	}
 	group_end("fork_clone_structure");
+	if (last_group_bad) {   /* never run a ring-3 program on a clone that is already known to be wrong (garbage text would hang the VM) */
+		printk("AXV-TEST FAIL uvm.fork_clone_independent (not run: structure checks failed)\n");
+		fails++;
+		goto after_ring3;
+	}
 
 	/* --- independence through a real ring-3 program --- */
 	group_bad = 0;
@@ -318,6 +325,7 @@ static int run_main_test(void)
 	chk("kernel_space_active_again", ax_aspace_current() == K);
 	group_end("fork_clone_independent");
 
+after_ring3:
 	/* --- destroy accounting --- */
 	group_bad = 0;
 	chk("not_active_before_destroy", ax_aspace_current() != C && ax_aspace_current() != P);
