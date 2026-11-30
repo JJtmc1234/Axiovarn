@@ -26,6 +26,13 @@
 #      CC (host compiler, default clang), TEST_TIMEOUT (seconds, default 120),
 #      AX_HOST_TESTS_DIR (test root to scan, default tests/host; built-in
 #      printk/serial are only run when this is unset).
+#
+# Machine-wide lock: many agents share Mother, and one run-all (spinlock SMP stress, builds) can use
+# several cores, so only ONE run-all runs at a time. It takes flock on ~/.cache/axiovarn/run-all.lock
+# (override the path with AX_RUNALL_LOCK_FILE, for tests), waits up to 7200 s printing
+# "run-all: waiting for lock held by <pid>", and writes its own pid into the lock file while it holds it.
+# AX_NO_RUNALL_LOCK=1 skips the lock (single suite, or a run-all nested in a locked run-all).
+# The lock holder exports AX_NO_RUNALL_LOCK=1 so nested callers never deadlock on their parent's lock.
 
 cd "$(dirname "$0")/../.." || exit 2
 ROOT=$(pwd -P)
@@ -40,6 +47,18 @@ printk_test() {
 
 # internal: re-exec entry so the built-in printk test runs under timeout
 if [ "$1" = "--printk" ]; then printk_test; exit $?; fi
+
+if [ -z "$AX_NO_RUNALL_LOCK" ]; then
+  LOCK=${AX_RUNALL_LOCK_FILE:-$HOME/.cache/axiovarn/run-all.lock}
+  mkdir -p "$(dirname "$LOCK")" || { echo "run-all: cannot create lock dir for $LOCK" >&2; exit 2; }
+  exec 9>>"$LOCK" || { echo "run-all: cannot open $LOCK" >&2; exit 2; }
+  if ! flock -n 9; then
+    echo "run-all: waiting for lock held by $(cat "$LOCK" 2>/dev/null | head -n 1)"
+    flock -w 7200 9 || { echo "run-all: gave up waiting for $LOCK after 7200 s" >&2; exit 2; }
+  fi
+  printf '%s\n' "$$" >"$LOCK"
+  AX_NO_RUNALL_LOCK=1; export AX_NO_RUNALL_LOCK
+fi
 
 PARENT=${AX_CACHE:-$HOME/.cache/axiovarn}
 mkdir -p "$PARENT" || { echo "run-all: cannot create $PARENT" >&2; exit 2; }
@@ -78,7 +97,7 @@ run_one() {
   name=$1; shift
   AX_TMP=$T/$name; mkdir -p "$AX_TMP"; log=$T/$name.log
   AX_TMP=$AX_TMP TMPDIR=$AX_TMP AX_CACHE=$AX_TMP \
-    timeout -k 5 "$TEST_TIMEOUT" "$@" >"$log" 2>&1 &
+    timeout -k 5 "$TEST_TIMEOUT" "$@" >"$log" 2>&1 9>&- &
   child=$!
   wait "$child"; rc=$?
   child=
