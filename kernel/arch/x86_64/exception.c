@@ -18,6 +18,7 @@
 #include "arch_internal.h"
 #include "panic_fmt.h"
 #include "panic_addr.h"
+#include "user_fault.h"
 
 /* T034/T042 follow-up (L04-W03): hardened panic output. ON only when CONFIG_PANIC_HARDENED (Kconfig: default y when !DEBUG) or
  * -DAX_PANIC_HARDENED=1, and never in AX_BOOT_TEST builds (tests and the harness read the raw text). OFF = the code below compiles to
@@ -287,6 +288,11 @@ void ax_exception_dispatch(struct ax_regs *r)
 	if (hooks[v] && hooks[v](r))
 		return;
 
+	/* Ring-3 faults go to the user-fault hook (weak default: not handled, so #BP below still logs and resumes). #PF is offered
+	 * after ax_pf_handle, below. Routing table: user_fault.h. */
+	if (v != 14 && ax_uf_dispatch(ax_exception_user_fault_hook, ax_read_cr2, r, r->cs, v, r->error_code))
+		return;
+
 	switch (v) {
 	case 3: /* #BP: report and resume after the int3. */
 		if (AX_PANIC_HARD) {
@@ -301,6 +307,8 @@ void ax_exception_dispatch(struct ax_regs *r)
 	case 14:
 		if (ax_pf_handle(r))
 			return;   /* handler or fixup resolved it */
+		if (ax_uf_dispatch(ax_exception_user_fault_hook, ax_read_cr2, r, r->cs, v, r->error_code))
+			return;   /* ring-3 fault handled by the user-fault hook */
 		panic_begin();
 		panic_puts("EXCEPTION #PF Page Fault\n");
 		dump_pf(r);

@@ -40,10 +40,10 @@ void ax_idt_init(void)
 {
 	for (int v = 0; v < 256; v++) {
 		uint8_t ist = ax_gdt_ist_for_vector((unsigned)v);   /* #DF 1, NMI 2, #MC 3, else 0 */
-		/* Interrupt gates, DPL 0. int3 (3) and into (4) get DPL 3
-		 * later when userspace exists. */
+		/* Interrupt gates, DPL 0, except #BP (3): DPL 3, so a ring-3 int3 raises #BP (vector 3) and not #GP(0x1a), which is what
+		 * the gate's DPL 0 gave (measured in tests/qemu/userfault.sh). `into` (4) is invalid in 64-bit mode and stays DPL 0. */
 		ax_idt_set_gate(&ax_idt[v], ax_isr_stub_table[v], AX_SEL_KCODE,
-				ist, AX_IDT_TYPE_INTERRUPT, 0);
+				ist, AX_IDT_TYPE_INTERRUPT, v == 3 ? 3 : 0);
 	}
 	struct ax_idtr idtr = { sizeof(ax_idt) - 1, (uint64_t)(uintptr_t)ax_idt };
 	__asm__ volatile("lidt %0" : : "m"(idtr) : "memory");
