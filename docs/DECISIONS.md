@@ -116,3 +116,20 @@ Evidence labels:
 - Not run: real hardware, real guest writes to a drive, anything beyond QEMU 11.1.2.
 
 Incidents today: two core-dump entries from L10 workers (strace fault injection 15:33:22, a probe without PR_SET_DUMPABLE 15:36:13); L13 W08/W07 also ran strace before the ban; L03-W11 mutant fork chain (killed, TasksMax guard added); two pattern pkill runs that may have killed other agents' processes. Rules reaffirmed: no strace/ltrace/gdb, nodump first in every test main, kill only your own PIDs. The root checkout was briefly on agent/L10-W07; my PROTOTYPE BEGIN commit was cherry-picked to main (c301892c).
+
+## 2026-11-29 Integration 66
+
+Round 10, 9 branches, fast-forward from main 2ce17897 after a scratch-worktree gate (the team was relaunched on workspace 9 for the night; Archie integrates).
+
+Branches: L04 neg-det (spinlock negative control made deterministic), heap-oom, exec-qemu (exec op QEMU test), userfault-hook (4 commits, ring-3 faults reach the hook; includes #BP DPL3), uvm chain tip c0569001 (uvm v1 + range-checked umap wrappers + adversarial suites + QEMU uvm and fork-clone tests) plus one fix commit ef00e09e (unused variable broke the clang mm host suite); L08 serial-input harness (tests/boot only); L06 initramfs-name and button-wire.
+
+Evidence labels:
+- Fast gate (builds default and AXFS_KERNEL=1, lint, homepath lint, make test, check-make, tests/boot check, translation, socket ABI, test-aarch64): rc 0. Host suite had one failure (mm, clang -Werror unused variable); fixed by ef00e09e and re-run: mm pass, host_mm_umap 56/0.
+- QEMU-TESTED by me on this tree (KVM, plus TCG where stated): exec-op (KVM, TCG, negative control rc 35), fork-clone, userfault, userspace-hello matrix, sched-user, syscall-ring3: all rc 0. No new coredumps from these runs.
+- NOT run on this tree: the L06 button runner, serial-input QEMU fixtures (L08 harness is test infrastructure; its guest hook is not in main), -smp 2/4 (smp-m3 not merged).
+- Superseded and skipped: L04 heap-page 237fad5d (contained a merge; replaced by heap-page2 45da91d5, round 11).
+- Known: L08 harness feeder race gives false FAILs (never false PASS), fix requested.
+
+Incidents: three QEMU SIGABRT core-dump entries at 19:16-19:17 from L01-W13 (QMP input-send-event with a device id aimed at usb-kbd makes QEMU 11.1.2 abort itself); closed, rule: only QMP send-key, no device_del, unplug checks mock.
+
+Decisions: AT_RANDOM insecure flag stays OFF in default and release images (proto dev image only if dash needs it, loud warning, release refuses); proto ISO is labelled PROTOTYPE, NOT FOR DISTRIBUTION; L04 workers write the thin ops_wire adapters over L07's ax_sys_* on L05's s1b; CR3 switch on schedule() is the M3 critical path (L05-W08 aspace hook B).
