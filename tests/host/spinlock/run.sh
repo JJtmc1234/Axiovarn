@@ -25,12 +25,14 @@ EOP
 $CC "$T/p.c" -o "$T/p" -pthread 2>/dev/null || { echo "spinlock: no pthreads, skip"; exit 77; }
 san=""; $CC -fsanitize=address,undefined "$T/p.c" -o "$T/pa" -pthread 2>/dev/null && "$T/pa" 2>/dev/null && san="address,undefined"
 tsan=""; $CC -fsanitize=thread "$T/p.c" -o "$T/pt" -pthread 2>/dev/null && "$T/pt" 2>/dev/null && tsan=thread
-fail=0
+fail=0; skipped=0
 run() {  # name, sanitizer-list, extra flags...
     name=$1; sz=$2; shift 2
     sf=""; [ -n "$sz" ] && sf="-fsanitize=$sz -fno-sanitize-recover=all"
     $CC $F $sf "$@" "$SRC" -o "$T/$name" -pthread || { echo "spinlock: BUILD FAIL $name"; fail=1; return; }
-    "$T/$name" || { echo "spinlock: RUN FAIL $name"; fail=1; }
+    "$T/$name"; rc=$?
+    if [ $rc -eq 77 ]; then echo "spinlock: SKIP $name (inconclusive, not a pass)"; skipped=1
+    elif [ $rc -ne 0 ]; then echo "spinlock: RUN FAIL $name"; fail=1; fi
 }
 run smp_O1 "" -O1 -DT_SMP -DAX_ARCH_ENABLE_SMP=1
 run smp_O2 "" -O2 -DT_SMP -DAX_ARCH_ENABLE_SMP=1
@@ -44,7 +46,7 @@ fi
 run dbg_smp "" -O1 -DT_DBG -DAX_SPIN_DEBUG -DAX_SPIN_LIMIT=2000 -DAX_ARCH_ENABLE_SMP=1
 run dbg_up  "" -O1 -DT_DBG -DAX_SPIN_DEBUG -DAX_ARCH_ENABLE_SMP=0
 [ -n "$tsan" ] && run smp_dbg_tsan thread -O1 -DT_SMP -DAX_SPIN_DEBUG -DAX_ARCH_ENABLE_SMP=1 -DITERS=20000   # the T_DBG deadlock-hook suite (longjmp) is NOT run under TSan: TSan cannot follow longjmp
-# Negative control: lock compiled out must lose increments (the test asserts >= 19 of 20 trials lose).
+# Negative control: lock compiled out; the forced interleaving loses an update in every trial, deterministically.
 run neg "" -O1 -DT_NEG -DNO_LOCK -DAX_ARCH_ENABLE_SMP=1
 # Freestanding compile of a TU that includes the header (kernel flags; SMP off, SMP on, SMP on + debug).
 cat >"$T/fs.c" <<'EOP'
@@ -65,5 +67,6 @@ for v in "0" "1" "1 -DAX_SPIN_DEBUG"; do
         -mno-red-zone -mno-sse -mno-mmx -mno-80387 -mcmodel=kernel -Wall -Wextra -Werror -O2 -Ikernel/include \
         -DAX_ARCH_ENABLE_SMP=$v -c "$T/fs.c" -o "$T/fs.o" || { echo "spinlock: freestanding compile FAIL smp=$v"; fail=1; }
 done
+[ $fail -eq 0 ] && [ $skipped -eq 1 ] && { echo "spinlock: no failures but a control was inconclusive: SKIP"; exit 77; }
 [ $fail -eq 0 ] && echo "spinlock: all passed (asan/ubsan: ${san:-none}; tsan: ${tsan:-none})"
 exit $fail

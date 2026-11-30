@@ -3,7 +3,8 @@
  *   -DT_SMP -DAX_ARCH_ENABLE_SMP=1   threads, fairness, trylock, irqsave
  *   -DT_UP  (-DAX_ARCH_ENABLE_SMP=0) UP semantics: no shared state touched, irqsave still works
  *   -DT_DBG -DAX_SPIN_DEBUG ...      deadlock watchdog, recursion, assert_held (SMP=1 and SMP=0)
- *   -DT_NEG -DNO_LOCK                negative control: the same counter test without the lock
+ *   -DT_NEG -DNO_LOCK                negative control: deterministic forced interleaving without the lock (every trial must
+ *                                    lose an update; inconclusive = exit 77 SKIP, never a chance FAIL)
  * Output uses AXV-TEST markers. Exit 0 = all passed. */
 #define AX_HOST_TEST 1
 #define _GNU_SOURCE
@@ -12,6 +13,7 @@
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <ax/spinlock.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
@@ -77,6 +79,59 @@ __attribute__((unused)) static long trial(void)
     return (long)NTHREADS * ITERS - counter;
 }
 
+
+/* FORCED interleaving (deterministic, independent of machine load): thread A reads the counter inside the
+ * critical section and then WAITS until thread B has finished its own increment; only then A writes back.
+ *  - no mutual exclusion (NO_LOCK): B always completes in A's window, so A's store overwrites it: final == 1,
+ *    every time, on any load. A is bounded by FORCED_WAIT_MS; if B is never scheduled in that time the
+ *    run is INCONCLUSIVE (-1), never a pass or a fail.
+ *  - real lock: B cannot enter while A holds the lock, A's bounded wait expires (short), final == 2.
+ * Returns the final counter (1 or 2), or -1 when inconclusive. */
+#ifdef NO_LOCK
+#define FORCED_WAIT_MS 20000
+#else
+#define FORCED_WAIT_MS 20
+#endif
+static struct ax_spinlock flk = AX_SPINLOCK_INIT;
+static volatile long fcounter;
+static int a_loaded, b_done;
+static long now_ms(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L; }
+__attribute__((unused)) static void *forced_a(void *arg)
+{
+    (void)arg;
+    LOCK(&flk);
+    long v = fcounter;
+    __atomic_store_n(&a_loaded, 1, __ATOMIC_SEQ_CST);
+    long end = now_ms() + FORCED_WAIT_MS;
+    while (!__atomic_load_n(&b_done, __ATOMIC_SEQ_CST) && now_ms() < end) sched_yield();
+    fcounter = v + 1;
+    UNLOCK(&flk);
+    return NULL;
+}
+__attribute__((unused)) static void *forced_b(void *arg)
+{
+    (void)arg;
+    while (!__atomic_load_n(&a_loaded, __ATOMIC_SEQ_CST)) sched_yield();
+    LOCK(&flk);
+    long v = fcounter;
+    fcounter = v + 1;
+    UNLOCK(&flk);
+    __atomic_store_n(&b_done, 1, __ATOMIC_SEQ_CST);
+    return NULL;
+}
+__attribute__((unused)) static long forced_trial(void)
+{
+    pthread_t a, b;
+    fcounter = 0; a_loaded = 0; b_done = 0; ax_spin_init(&flk);
+    pthread_create(&a, NULL, forced_a, NULL);
+    pthread_create(&b, NULL, forced_b, NULL);
+    pthread_join(a, NULL); pthread_join(b, NULL);
+#ifdef NO_LOCK
+    if (!b_done) return -1;      /* B never ran inside A's window: inconclusive */
+#endif
+    return fcounter;
+}
+
 #if defined(T_SMP)
 static struct ax_spinlock fl = AX_SPINLOCK_INIT;
 static int order[8], norder; static int ids[8];
@@ -130,6 +185,7 @@ int main(void)
     for (int k = 0; k < 5; k++) lost_total += trial();
     CHECK(lost_total == 0);
     CHECK(counter == (long)NTHREADS * ITERS);
+    { long bad = 0; for (int k = 0; k < 20; k++) if (forced_trial() != 2) bad++; CHECK(bad == 0); }   /* forced interleaving: the real lock keeps both increments */
 
     /* fairness: FIFO ticket order with 3 waiters, arrival order forced via ticket counter */
     ax_spin_init(&fl);
@@ -271,11 +327,18 @@ int main(void)
 #elif defined(T_NEG)
     suite_ = "spinlock_neg";
     printf("AXV-TEST BEGIN %s\n", suite_);
-    int trials = 20, failed = 0; long worst = 0;
-    for (int k = 0; k < trials; k++) { long lost = trial(); if (lost) failed++; if (lost > worst) worst = lost; }
-    printf("NEG-CONTROL: lock compiled out, %d of %d trials lost increments (worst %ld of %ld)\n",
-           failed, trials, worst, (long)NTHREADS * ITERS);
-    CHECK(failed >= trials - 1);                 /* the control must fail reliably, else it proves nothing */
+    /* Deterministic control: the forced interleaving must lose exactly one update in EVERY trial. */
+    int trials = 20, lost_n = 0, inconclusive = 0;
+    for (int k = 0; k < trials; k++) { long r = forced_trial(); if (r < 0) inconclusive++; else if (r == 1) lost_n++; }
+    printf("NEG-CONTROL (forced interleaving): %d of %d trials lost the update, %d inconclusive\n", lost_n, trials, inconclusive);
+    if (inconclusive) {
+        printf("AXV-TEST SKIP %s.inconclusive (thread B not scheduled within %d ms)\n", suite_, FORCED_WAIT_MS);
+        printf("AXV-TEST END %s pass=0 fail=0 skip=1\n", suite_);
+        return 77;
+    }
+    CHECK(lost_n == trials);                     /* no chance involved: any other value means the control is broken */
+    /* Informational only (never a check, load dependent): the free-running race. */
+    { long lost = trial(); printf("NEG-CONTROL (free-running, informational): lost %ld of %ld\n", lost, (long)NTHREADS * ITERS); }
 #else
 #error define one of T_SMP T_UP T_DBG T_NEG
 #endif
