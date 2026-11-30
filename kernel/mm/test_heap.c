@@ -4,6 +4,7 @@
 #include "test_mm.h"
 #include "../arch/x86_64/test_axv.h"
 #include <ax/heap.h>
+#include <ax/pmm.h>
 #include <ax/string.h>
 
 unsigned axv_test_heap(void)
@@ -84,6 +85,75 @@ unsigned axv_test_heap(void)
 	void *al = ax_kmalloc_aligned(100, 256);
 	axv_check(&s, "kmalloc_aligned_256", al != 0 && ((uintptr_t)al & 255) == 0);
 	ax_kfree(al);
+
+	/* out of memory (T005 failure path): take every order-0 page from the pmm, then the heap must return
+	 * NULL for anything that needs a new page, leak nothing, keep old blocks intact, and recover after the
+	 * pages are given back. Added by L04-W07; the chain of pages is linked through the pages themselves. */
+	{
+		uint8_t *keep = ax_kmalloc(100);
+		if (keep)
+			memset(keep, 0x5a, 100);
+		struct ax_heap_stats h0, h1;
+		uint64_t head = 0, n = 0;
+		for (;;) {
+			uint64_t pg = ax_page_alloc(0, 0);
+			if (!pg)
+				break;
+			*(uint64_t *)ax_phys_to_virt(pg) = head;
+			head = pg;
+			n++;
+		}
+		axv_check(&s, "oom_pmm_drained", n > 0 && ax_page_alloc(0, 0) == 0);
+		ax_heap_stats(&h0);
+		axv_check(&s, "oom_large_alloc_null", ax_kmalloc(100000) == 0);
+		axv_check(&s, "oom_page_alloc_null", ax_kzalloc(4096) == 0);
+		axv_check(&s, "oom_aligned_large_null", ax_kmalloc_aligned(3000, 2048) == 0);
+		void *grown = keep ? ax_krealloc(keep, 200000) : (void *)1;
+		axv_check(&s, "oom_realloc_grow_null", grown == 0);
+		int intact = keep != 0;
+		for (int i = 0; keep && i < 100; i++)
+			if (keep[i] != 0x5a)
+				intact = 0;
+		axv_check(&s, "oom_realloc_failure_keeps_old_block", intact);
+		ax_heap_stats(&h1);
+		axv_check(&s, "oom_failures_leak_no_pages", h1.pages_from_pmm == h0.pages_from_pmm);
+		axv_check(&s, "oom_failures_leak_no_bytes", h1.bytes_in_use == h0.bytes_in_use);
+		/* small allocations may be served from existing slab pages or fail: either is fine, never a crash,
+		 * and what we got must be usable and freeable */
+		void *sm[64];
+		int got = 0, usable = 1;
+		for (int i = 0; i < 64; i++) {
+			sm[i] = ax_kmalloc(40 + (i % 5) * 300);
+			if (sm[i]) {
+				memset(sm[i], 0x33, 40);
+				got++;
+			}
+		}
+		for (int i = 0; i < 64; i++)
+			if (sm[i]) {
+				if (((uint8_t *)sm[i])[39] != 0x33)
+					usable = 0;
+				ax_kfree(sm[i]);
+			}
+		axv_puts("heap oom: small allocs served while pmm drained: ");
+		axv_putu((unsigned long)got);
+		axv_puts("/64, pages drained: ");
+		axv_putu((unsigned long)n);
+		axv_puts("\n");
+		axv_check(&s, "oom_small_allocs_usable_or_null", usable);
+		while (head) {
+			uint64_t nx = *(uint64_t *)ax_phys_to_virt(head);
+			ax_page_free(head, 0);
+			head = nx;
+		}
+		void *big = ax_kmalloc(100000);
+		axv_check(&s, "oom_recovers_large_alloc", big != 0);
+		ax_kfree(big);
+		void *again = ax_kmalloc(100);
+		axv_check(&s, "oom_recovers_small_alloc", again != 0);
+		ax_kfree(again);
+		ax_kfree(keep);
+	}
 
 	axv_end(&s);
 	return s.fail;
