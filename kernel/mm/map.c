@@ -25,6 +25,7 @@
 #include <ax/paging.h>
 #include <ax/walk.h>
 #include <ax/mm_cpu.h>
+#include <ax/user_range.h>
 
 /* No kernel errno header yet: define any that are missing, individually. */
 #ifndef EINVAL
@@ -292,6 +293,42 @@ int ax_protect(struct ax_aspace *as, uint64_t virt, size_t len, uint32_t flags)
 		flush(as, v);
 	}
 	return 0;
+}
+
+/* Range-checked USER variants (T048). ax_unmap/ax_protect keep their kernel-caller semantics
+ * (they accept any canonical range); these two are what user-facing code (uvm, munmap/mprotect)
+ * must call. Rules: len == 0 and unaligned virt/len are -EINVAL, as in map.c; the whole range
+ * must lie in [AX_USER_RANGE_MIN, AX_USER_RANGE_MAX) (overflow-safe, ax_user_range_valid on an
+ * aligned range), otherwise -EINVAL and no PTE is touched. */
+static int user_range_check(uint64_t virt, size_t len)
+{
+	if (len == 0 || ((virt | (uint64_t)len) & (AX_PAGE_SIZE - 1)))
+		return -EINVAL;
+	if (!ax_user_range_valid(virt, (uint64_t)len))
+		return -EINVAL;
+	return 0;
+}
+
+int ax_unmap_user(struct ax_aspace *as, uint64_t virt, size_t len)
+{
+	int rc = user_range_check(virt, len);
+	if (rc)
+		return rc;
+	return ax_unmap(as, virt, len);
+}
+
+/* All-or-nothing: ax_protect pass 1 proves every page is present and a 4K leaf before pass 2
+ * changes any PTE; pass 2 only rewrites flags of present 4K leaves (no allocation), so it cannot
+ * fail short of walker corruption. flags must contain USER (a user range never gets kernel
+ * mappings); W+X is rejected by ax_protect's check(). */
+int ax_protect_user(struct ax_aspace *as, uint64_t virt, size_t len, uint32_t flags)
+{
+	int rc = user_range_check(virt, len);
+	if (rc)
+		return rc;
+	if (!(flags & AX_MAP_USER))
+		return -EINVAL;
+	return ax_protect(as, virt, len, flags);
 }
 
 /* Works for 4K, 2M and 1G leaves: the walker's result.phys is the exact address
